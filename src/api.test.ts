@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -49,4 +49,12 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
   assert.equal(init.headers!['Idempotency-Key' as never], 'k1')
   assert.deepEqual(JSON.parse(init.body as string), { clientMessageId: 'k1', text: '볼트' })
   assert.deepEqual(events, ['turn.completed'])
+})
+
+test('목록은 다음 쪽과 일부 조회 여부를 함께 줌', async () => {
+  reply(200, '{"data":[],"meta":{"nextCursor":"n","partial":true}}')
+  assert.deepEqual(await apiPage('/x'), { items: [], nextCursor: 'n', partial: true })
+  mock.restoreAll()
+  reply(200, '{"data":[1]}')
+  assert.deepEqual(await apiPage('/x'), { items: [1], nextCursor: null, partial: false })
 })

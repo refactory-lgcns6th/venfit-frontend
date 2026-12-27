@@ -8,17 +8,18 @@ const SUGGESTIONS: Record<Channel, string[]> = {
 }
 
 type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string }
-type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
+type Failure = { text: string; calm?: boolean; info?: boolean; action?: { label: string; run: () => void } }
 
 type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
   onCreated: (conversationId: string) => void
+  onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -39,8 +40,10 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
       setPhase(c.isReadOnly ? 'closed' : 'idle')
-      if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
+      const again = c.resumable ? { label: '이어쓰기', run: () => void resume(c.isReadOnly ? 'closed' : 'idle') } : undefined
+      if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? (again ? '지난 대화예요. 이어쓰기를 누르면 하던 업무를 이어 갈 수 있어요.' : '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.'), calm: true, info: true, action: again })
       else if (c.messages.at(-1)?.role === 'USER') setFailure({ text: '아직 답변이 없어요. 만드는 중일 수 있으니 잠시 뒤 다시 불러와 주세요.', calm: true, action: { label: '다시 불러오기', run: load } })
+      else if (again) setFailure({ text: '하던 업무가 남아 있어요.', calm: true, info: true, action: again })
     } catch (e) {
       if (signal.aborted) return
       const { code, message } = e as ApiError
@@ -52,6 +55,24 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
         setPhase('failed')
         setFailure({ text: message, action: { label: '다시 불러오기', run: load } })
       }
+    }
+  }
+
+  // U-005. 버튼을 눌렀을 때만 부름
+  const resume = async (before: 'closed' | 'idle') => {
+    const signal = start()
+    setPhase('loading')
+    try {
+      await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {}, signal })
+      setPhase('idle')
+      setFailure({ text: '하던 업무를 이어 갈 수 있어요. 필요한 내용을 말씀해 주세요.', calm: true, info: true })
+    } catch (e) {
+      if (signal.aborted) return
+      const { code, message } = e as ApiError
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      setPhase(code === 'NOT_RESUMABLE' ? 'closed' : before)
+      if (code === 'NOT_RESUMABLE') setFailure({ text: '끝났거나 삭제된 업무라 이어 쓸 수 없어요. 새 대화를 시작해 주세요.', calm: true, info: true })
+      else setFailure({ text: message, info: true, action: code === 'FORBIDDEN' ? undefined : { label: '다시 시도', run: () => void resume(before) } })
     }
   }
 
@@ -81,6 +102,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       }
       if (!completed) throw new ApiError('CUT', '')
       setPhase('idle')
+      onTurnEnd()
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
@@ -103,7 +125,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
     lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
     setLines((all) => {
       const last = all.at(-1)
-      const kept = failure && last ? [...all.slice(0, -1), { ...last, note: last.from === 'user' ? '답변을 받지 못했어요' : '답변이 중간에 멈췄어요' }] : all
+      const kept = failure && !failure.info && last ? [...all.slice(0, -1), { ...last, note: last.from === 'user' ? '답변을 받지 못했어요' : '답변이 중간에 멈췄어요' }] : all
       return [...kept, { id: clientMessageId, from: 'user', text }]
     })
     void send(text, clientMessageId)
@@ -153,13 +175,13 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
               <span className="ai-mark" aria-hidden="true" />
-              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={failure.action.run}>{failure.action.label}</button>}</div>
+              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={(e) => { failure.action!.run(); e.currentTarget.closest('main')!.querySelector('textarea')?.focus() }}>{failure.action.label}</button>}</div>
             </div>
           )}
         </div>
       </div>
       <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
-      {phase !== 'closed' && (
+      {(phase === 'idle' || phase === 'working' || (phase !== 'closed' && lines.length > 0)) && (
         <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
       )}
     </main>

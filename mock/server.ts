@@ -1,6 +1,7 @@
 // 백엔드가 준비되기 전에 화면을 확인하는 가짜 응답. 모양은 API 명세 v0.6을 따름. 이미지에는 들어가지 않음
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
+// 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
@@ -12,12 +13,24 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
+
+type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
+const summaries = new Map<string, Summary>()
+const paused = new Set<string>()
+for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
+  const conversationId = randomUUID()
+  const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
+  const registered = i % 3 !== 0
+  summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i < 2, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 4 === 0 })
+  if (i < 2) paused.add(conversationId)
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
+}
 
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
@@ -26,23 +39,41 @@ createServer(async (req, res) => {
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
   const fail = (code: string, message: string) => json(status[code], { error: { code, message, details: [], traceId: 'mock' } })
 
-  const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages)?)?$/)
+  const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)
   if (chat) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const [, id, messages] = chat
+    const [, id, sub] = chat
+    const messages = sub === '/messages'
     if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (req.method === 'POST' && !id) {
       const conversationId = randomUUID()
       chats.set(conversationId, [])
+      summaries.set(conversationId, { conversationId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false })
       const { channel } = await readJson(req) as { channel: string }
       return json(200, { data: { conversationId, channel, expiresAt: new Date(Date.now() + 90 * 86400_000).toISOString() } })
+    }
+    if (!id) {
+      const q = url.searchParams
+      const [name, code, pr] = [q.get('itemName'), q.get('itemCode'), q.get('prNo')]
+      await wait(200)
+      if (name === '장애') return fail('ERP_UNAVAILABLE', '대화 목록을 불러오지 못했습니다.')
+      if (name === '일부') return json(200, { data: [], meta: { partial: true, failedSources: ['purchase_request'] } })
+      const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      const from = Number(q.get('cursor') ?? 0)
+      return json(200, { data: found.slice(from, from + 20), meta: { nextCursor: from + 20 < found.length ? String(from + 20) : null, partial: false } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
     if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
-    if (req.method === 'GET' && !messages) {
-      const isReadOnly = id === 'readonly'
-      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: false } })
+    if (req.method === 'POST' && sub === '/resume') {
+      const s = summaries.get(id)
+      if (!s || !paused.delete(id) || s.items[0].itemName.startsWith('삭제')) return fail('NOT_RESUMABLE', '이어 쓸 수 없는 업무입니다.')
+      s.isReadOnly = false
+      return json(200, { data: { conversationId: id, taskRunId: randomUUID(), stage: 'RECOMMEND' } })
+    }
+    if (req.method === 'GET' && !sub) {
+      const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
+      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: id === 'readonly' ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: paused.has(id) } })
     }
     if (req.method === 'POST' && messages) {
       const { clientMessageId, text } = await readJson(req) as { clientMessageId: string; text: string }
@@ -53,6 +84,7 @@ createServer(async (req, res) => {
       const say = (role: Message['role'], content: string) => log.push({ chatMessageId: randomUUID(), turnId, role, content, refs: null, createdAt: new Date().toISOString() })
       if (!answered.has(clientMessageId)) say('USER', text)
       answered.set(clientMessageId, turnId)
+      if (summaries.has(id)) summaries.get(id)!.lastActiveAt = new Date().toISOString()
       const answer = `"${text}"라고 하셨네요. 지금은 가짜 응답이라 실제로 조회하거나 등록하지 않아요.` + (text.includes('긴 답') ? '\n\n화면이 따라 내려가는지 보는 줄이에요.'.repeat(30) : '')
       const event = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`)
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
