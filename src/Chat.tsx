@@ -190,7 +190,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const t = thread.current!
     if (t.scrollTop < lastTop.current) watch() // 스크롤 이벤트보다 새 글이 먼저 온 경우
     anchor()
-    if (stick.current) t.scrollTop = t.scrollHeight
+    if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
   // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음

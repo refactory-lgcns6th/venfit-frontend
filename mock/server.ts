@@ -172,11 +172,11 @@ createServer(async (req, res) => {
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
   if (detail && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    if (!detail[1] && !(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(200)
     const asOf = new Date().toISOString()
     if (detail[1]) {
-      const found = registered.find((r) => r.purchaseRequestId === detail[1])
+      const found = registered.find((r) => r.purchaseRequestId === detail[1] && me.roles.length)
       return found ? json(200, { data: { ...found, asOf } }) : fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
     }
     const mode = process.env.MOCK_BRIEFING
