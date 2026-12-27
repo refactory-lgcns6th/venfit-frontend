@@ -15,9 +15,11 @@ expect /healthz 200
 expect / 200 'id="root"'
 expect '/chat/1?token=secret' 200 'id="root"'
 expect /assets/none.js 404
+# 본문이 너무 큰 요청은 nginx 오류 로그에 요청 줄이 남기 쉬움
+head -c 2000000 /dev/zero | curl -sS -o /dev/null --data-binary @- "$url/chat/1?token=secret" || true
 curl -fsSI "$url/" | grep -qi '^content-security-policy:' || { echo '실패: 보안 헤더 없음'; exit 1; }
 
 logs=$(docker logs "$id" 2>/dev/null)
 echo "$logs" | jq -es 'length > 0 and all(.[]; .service == "frontend" and (.status | type) == "number")' >/dev/null || { echo '실패: 로그가 JSON 한 줄이 아님'; exit 1; }
-if grep -q secret <<<"$logs"; then echo '실패: 검색어가 로그에 남음'; exit 1; fi
+if docker logs "$id" 2>&1 | grep secret; then echo '실패: 검색어가 로그에 남음'; exit 1; fi
 echo 통과
