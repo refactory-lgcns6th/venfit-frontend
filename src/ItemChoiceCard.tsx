@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { nameOf, resultOf, type Draft, type DraftLine, type Item, type ItemChoice } from './draft'
 
@@ -21,7 +21,15 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
   const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const live = useRef<HTMLDivElement>(null)
   const name = nameOf(line)
+
+  // 누른 버튼이 사라지거나 막혀도 초점이 카드에 남고, 목록이 길어도 결과가 보임
+  useEffect(() => {
+    if (!done && !status?.error) return
+    if (document.activeElement === document.body || box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true })
+    live.current!.scrollIntoView({ block: 'nearest' })
+  }, [done, status])
 
   const pick = async (item: Item | null) => {
     const id = purchaseRequestId!
@@ -41,47 +49,41 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code !== 'VERSION_MISMATCH') return setStatus({ text: message, error: true })
       // 앞선 저장이 됐는데 응답만 못 받았을 수도 있어 먼저 확인하고, 아니면 자동으로 다시 저장하지 않음
-      const now = await readDraft(id).then((d) => d.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId), () => null)
-      if (now && (item ? now.erpItemCode === item.itemCode : now.lineStatus === 'ITEM_UNREGISTERED')) settle(now)
-      else setStatus({ text: now ? '그사이 구매요청 내용이 바뀌었어요. 확인하고 다시 골라 주세요.' : LOST, error: true })
+      const now = await readDraft(id).then((d) => d.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId), (e: ApiError) => e.code)
+      if (now === 'AUTH_REQUIRED') return onSignedOut()
+      if (typeof now === 'object' && (item ? now.erpItemCode === item.itemCode : now.lineStatus === 'ITEM_UNREGISTERED')) settle(now)
+      else setStatus({ text: typeof now === 'object' ? '그사이 구매요청 내용이 바뀌었어요. 확인하고 다시 골라 주세요.' : LOST, error: true })
     } finally {
       onSaving(false)
-      // 누른 버튼이 사라지거나 막혀도 초점이 카드에 남음
-      if (document.activeElement === document.body || box.current?.contains(document.activeElement)) box.current?.focus()
     }
   }
 
-  const say = (text: string) => <p>{name && <b>{name}: </b>}{text}</p>
+  const open = !done && !stale && !!purchaseRequestId
+  const prompt = stale ? '아래에 새로 찾은 결과가 있어요.'
+    : choice.result === 'LOOKUP_FAILED' ? 'ERP 품목을 조회하지 못했어요. 잠시 뒤 다시 찾아 달라고 말씀해 주세요.'
+    : choice.result === 'FORBIDDEN' ? 'ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.'
+    : !purchaseRequestId ? LOST
+    : choice.result === 'NONE' ? 'ERP에서 맞는 품목을 찾지 못했어요. 이름이나 규격을 더 자세히 말씀해 주시면 다시 찾아볼게요.'
+    : '맞는 품목을 골라 주세요.'
   return (
     <div className="choice" ref={box} tabIndex={-1} role="group" aria-label={`${name ?? '품목'} 고르기`}>
-      {done ? (
+      {!done && <p>{name && <b>{name}: </b>}{prompt}</p>}
+      <div ref={live} role="status">
+        {done ? <><p><b>{done.title}</b></p>{done.detail && <p className="note">{done.detail}</p>}</> : status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+      </div>
+      {done && !stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
+      {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
+      {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
+      {open && choice.result === 'MULTIPLE' && (
         <>
-          <p><b>{done.title}</b></p>
-          {done.detail && <p className="note">{done.detail}</p>}
-          {!stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
+          <ul>
+            {choice.items.map((i) => (
+              <li key={i.itemCode}><button type="button" disabled={locked} onClick={() => void pick(i)}><b>{i.standardName}</b><span>{[i.itemCode, i.spec, i.orderUnit].filter(Boolean).join(' · ')}</span></button></li>
+            ))}
+          </ul>
+          <p className="note">찾는 품목이 없으면 이름이나 규격을 더 자세히 말씀해 주세요.</p>
         </>
-      ) : stale ? say('아래에 새로 찾은 결과가 있어요.')
-        : choice.result === 'LOOKUP_FAILED' ? say('ERP 품목을 조회하지 못했어요. 잠시 뒤 다시 찾아 달라고 말씀해 주세요.')
-        : choice.result === 'FORBIDDEN' ? say('ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.')
-        : !purchaseRequestId ? say(LOST)
-        : choice.result === 'NONE' ? (
-          <>
-            {say('ERP에서 맞는 품목을 찾지 못했어요. 이름이나 규격을 더 자세히 말씀해 주시면 다시 찾아볼게요.')}
-            {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
-            {name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
-          </>
-        ) : (
-          <>
-            {say('맞는 품목을 골라 주세요.')}
-            <ul>
-              {choice.items.map((i) => (
-                <li key={i.itemCode}><button type="button" disabled={locked} onClick={() => void pick(i)}><b>{i.standardName}</b><span>{[i.itemCode, i.spec, i.orderUnit].filter(Boolean).join(' · ')}</span></button></li>
-              ))}
-            </ul>
-            <p className="note">찾는 품목이 없으면 이름이나 규격을 더 자세히 말씀해 주세요.</p>
-          </>
-        )}
-      <p className={status?.error ? 'err' : 'note'} role={status?.error ? 'alert' : 'status'}>{status?.text}</p>
+      )}
     </div>
   )
 }

@@ -37,7 +37,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const readDraft = async (purchaseRequestId: string) => {
     const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`)
     versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
-    setDraftLines((all) => ({ ...all, ...Object.fromEntries(d.lines.map((l) => [l.purchaseRequestLineId, l])) }))
+    setDraftLines((all) => ({ ...all, ...Object.fromEntries(d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId }])) }))
     return d
   }
 
@@ -119,7 +119,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           lastDraft.current = purchaseRequestId
           drafts.add(purchaseRequestId)
         } else if (type === 'item.choice') {
-          // 이벤트에 구매요청 ID가 없어 바로 앞의 draft.updated와 이음
+          // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
         } else if (type === 'clarification') {
@@ -184,11 +184,12 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
-  // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
+  // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함
   useEffect(() => {
     const t = thread.current!
     const resized = new ResizeObserver(() => { if (stick.current) t.scrollTop = t.scrollHeight })
     resized.observe(t)
+    resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
   }, [])
 
@@ -205,7 +206,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
-                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
@@ -213,7 +214,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
               <span className="ai-mark" aria-hidden="true" />
               <div><p>{failure.text}</p>{failure.actions?.map((a) => (
-                <button key={a.label} type="button" className="btn btn-sec" onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
+                <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
               ))}</div>
             </div>
           )}

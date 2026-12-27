@@ -25,7 +25,8 @@ type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boole
 const summaries = new Map<string, Summary>()
 const paused = new Set<string>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean }
-const drafts = new Map<string, { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean }>() // 대화마다 초안 하나
+type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean }
+const drafts = new Map<string, Draft>() // 대화마다 초안 하나
 for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
@@ -96,7 +97,7 @@ createServer(async (req, res) => {
       await wait(700)
       const result = text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
       if (result || text.includes('빠진')) {
-        const draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: itemName, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], hold: false })) }
+        const draft: Draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: `${itemName} 200개`, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], hold: false })) }
         drafts.set(id, draft)
         draft.versionNo += 1
         for (const l of draft.lines) l.hold = text.includes('환산')
