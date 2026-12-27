@@ -32,20 +32,25 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
   const [text, setText] = useState('')
   const running = useRef<AbortController>(undefined)
 
-  // how: 처음부터 새로, 다음 쪽 붙이기, 첫 쪽만 조용히 새로 고침
-  const load = async (q: Query, how: 'reset' | 'more' | 'refresh') => {
+  const loaded = useRef(false) // 지금 조건의 첫 쪽을 받았는지
+  const created = useRef<ConversationSummary[]>([]) // 만들기 전에 떠난 조회 결과가 늦게 와도 지워지지 않게 함
+  const box = useRef<HTMLDivElement>(null)
+
+  const load = async (q: Query, more = false) => {
     running.current?.abort()
     const { signal } = (running.current = new AbortController())
-    if (how === 'reset') { setList([]); setCursor(null); setPartial(false) }
+    if (!more) { loaded.current = false; setList(q ? [] : created.current); setCursor(null); setPartial(false) }
     setQuery(q)
     setPhase('loading')
     const params = new URLSearchParams(q ? { [q.field]: q.text } : {})
-    if (how === 'more' && cursor) params.set('cursor', cursor)
+    if (more && cursor) params.set('cursor', cursor)
     try {
       const page = await apiPage<ConversationSummary>(`/chat/sessions?${params}`, { signal })
-      setList((old) => how === 'more' ? [...old, ...page.items.filter((c) => !old.some((o) => o.conversationId === c.conversationId))] : how === 'refresh' ? merge(page.items, old) : page.items)
-      if (how !== 'refresh' || !list.length) setCursor(page.nextCursor)
-      setPartial((p) => page.partial || (how === 'more' && p))
+      loaded.current = true
+      setList((old) => more ? [...old, ...page.items.filter((c) => !old.some((o) => o.conversationId === c.conversationId))] : q ? page.items : merge(page.items, created.current))
+      if (!page.nextCursor && document.activeElement?.matches('.side-btn')) box.current!.focus() // 더 보기 버튼이 사라져도 초점이 목록에 남음
+      setCursor(page.nextCursor)
+      setPartial((p) => page.partial || (more && p))
       setPhase('idle')
     } catch (e) {
       if (signal.aborted) return
@@ -55,20 +60,36 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     }
   }
 
+  // 답변이 끝나면 첫 쪽만 조용히 다시 받음. 실패해도 보던 목록은 그대로 둠
+  const refresh = async () => {
+    if (!loaded.current) return load(null)
+    const { signal } = running.current!
+    try {
+      const page = await apiPage<ConversationSummary>('/chat/sessions?', { signal })
+      setList((old) => merge(page.items, old))
+      setPartial((p) => p || page.partial)
+    } catch (e) {
+      if (!signal.aborted && (e as ApiError).code === 'AUTH_REQUIRED') onSignedOut()
+    }
+  }
+
   useEffect(() => {
-    void load(null, 'reset')
+    void load(null)
     return () => running.current?.abort()
   }, [])
   useEffect(() => {
-    if (turns && !query) void load(null, 'refresh')
+    if (turns && !query) void refresh()
   }, [turns])
   useEffect(() => {
-    if (createdId && !query) setList((old) => merge([{ conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false }], old))
+    if (!createdId) return
+    const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false }
+    created.current = merge([row], created.current)
+    if (!query) setList((old) => merge([row], old))
   }, [createdId])
 
   const search = (e: FormEvent) => {
     e.preventDefault()
-    void load(text.trim() ? { field, text: text.trim() } : null, 'reset')
+    void load(text.trim() ? { field, text: text.trim() } : null)
   }
 
   const unsure = partial && phase === 'idle'
@@ -80,13 +101,13 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
         </select>
         <input
           type="search"
-          aria-label={`${FIELDS[field]}으로 대화 찾기`}
+          aria-label={`대화 찾기: ${FIELDS[field]}`}
           placeholder="대화 찾기"
           value={text}
-          onChange={(e) => { setText(e.target.value); if (!e.target.value && query) void load(null, 'reset') }}
+          onChange={(e) => { setText(e.target.value); if (!e.target.value && query) void load(null) }}
         />
       </form>
-      <div className="side-scroll" aria-busy={phase === 'loading'}>
+      <div className="side-scroll" ref={box} tabIndex={-1} aria-busy={phase === 'loading'}>
         <ul className="convs" aria-label={query ? '찾은 대화' : '지난 대화'}>
           {list.map((c) => (
             <li key={c.conversationId}>
@@ -103,8 +124,8 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
           {unsure && <p className="side-note">일부 대화를 불러오지 못했어요.</p>}
           {phase === 'failed' && <p className="side-note">{error}</p>}
         </div>
-        {(unsure || phase === 'failed') && <button type="button" className="side-btn" onClick={() => void load(query, 'reset')}>다시 불러오기</button>}
-        {cursor && phase !== 'failed' && <button type="button" className="side-btn" aria-disabled={phase === 'loading'} onClick={() => { if (phase !== 'loading') void load(query, 'more') }}>더 보기</button>}
+        {(unsure || phase === 'failed') && <button type="button" className="side-btn" onClick={() => { box.current!.focus(); void load(query) }}>다시 불러오기</button>}
+        {cursor && phase !== 'failed' && <button type="button" className="side-btn" aria-disabled={phase === 'loading'} onClick={() => { if (phase !== 'loading') void load(query, true) }}>더 보기</button>}
       </div>
     </>
   )

@@ -35,7 +35,8 @@ export function App() {
   }, [])
   const open = (id?: string) => {
     const path = id ? `/chat/${encodeURIComponent(id)}` : '/'
-    if (path !== location.pathname) history.pushState(null, '', path)
+    if (path === location.pathname) return // 보던 대화를 다시 누르면 쓰던 글과 받던 답변을 그대로 둠
+    history.pushState(null, '', path)
     setChat((c) => ({ id, opened: c.opened + 1 }))
   }
   const onCreated = (id: string) => {

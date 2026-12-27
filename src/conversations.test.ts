@@ -9,7 +9,9 @@ test('품목과 PR 번호가 없는 대화도 이름과 상태가 있음', () =>
   assert.equal(titleOf(c({})), '새 대화')
   assert.equal(linkOf(c({})), '등록 전')
   assert.equal(titleOf(c({ items: [{ itemCode: '1', itemName: '볼트' }, { itemCode: null, itemName: '너트' }] })), '볼트 외 1개')
-  assert.equal(linkOf(c({ prNos: ['PR-1'] })), 'PR-1')
+  assert.equal(linkOf(c({ prNos: ['PR-1'], linkStatus: 'LINKED' })), 'PR-1')
+  assert.equal(linkOf(c({ prNos: ['PR-1'], linkStatus: 'UNVERIFIED' })), 'PR-1 · 연결 미확인')
+  assert.equal(titleOf(c({ linkStatus: 'ITEM_UNIDENTIFIED' })), '품목 없는 대화')
 })
 
 test('날짜는 한국 시간으로 나눔', () => {

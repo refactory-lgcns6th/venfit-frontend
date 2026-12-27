@@ -78,7 +78,7 @@ a { color: inherit; text-decoration: none; }
 .new-btn { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--side-line); background: rgba(255,255,255,0.05); color: #fff; font-size: 14px; font-weight: 500; }
 .new-btn:hover { background: var(--side-2); }
 .side-err { margin: 0 10px; font-size: 12.5px; color: var(--side-text); }
-.side-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; }
+.side-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 4px; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; }
 .find { display: flex; margin-top: 6px; border: 1px solid var(--side-line); border-radius: var(--r-md); }
 .find:focus-within { border-color: var(--side-muted); }
 .find select, .find input { min-width: 0; height: 32px; border: 0; background: transparent; color: var(--side-text); font: inherit; font-size: 13px; }
@@ -132,7 +132,7 @@ a { color: inherit; text-decoration: none; }
 .msg-ai p { margin: 0; padding-top: 3px; white-space: pre-wrap; }
 .msg-ai .note, .msg-user + .note { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .msg-user + .note { align-self: flex-end; margin: -14px 0 0; }
-.msg-ai .btn { margin-top: 10px; }
+.msg-ai .btn { margin: 10px 8px 0 0; }
 .msg-ai.error p { color: var(--risk); }
 
 /* 마스코트. 모드마다 색이 다름 */

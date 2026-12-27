@@ -11,8 +11,8 @@ export type ConversationSummary = {
 const LINK = { LINKED: '연결됨', BEFORE_REGISTRATION: '등록 전', ITEM_UNIDENTIFIED: '품목 미식별', UNVERIFIED: '연결 미확인' }
 const more = (list: string[], unit: string) => list.length > 1 ? `${list[0]} 외 ${list.length - 1}${unit}` : list[0]
 
-export const titleOf = (c: ConversationSummary) => more(c.items.map((i) => i.itemName), '개') ?? '새 대화'
-export const linkOf = (c: ConversationSummary) => more(c.prNos, '건') ?? LINK[c.linkStatus]
+export const titleOf = (c: ConversationSummary) => more(c.items.map((i) => i.itemName), '개') ?? (c.linkStatus === 'BEFORE_REGISTRATION' ? '새 대화' : '품목 없는 대화')
+export const linkOf = (c: ConversationSummary) => [more(c.prNos, '건'), (!c.prNos.length || c.linkStatus === 'UNVERIFIED') && LINK[c.linkStatus]].filter(Boolean).join(' · ')
 
 // 서버 시각은 UTC. 오늘은 시각, 그 전은 날짜로 보여 줌
 export function whenOf(iso: string, now = new Date()) {
