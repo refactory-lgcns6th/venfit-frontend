@@ -127,7 +127,7 @@ createServer(async (req, res) => {
   if (hold && req.method === 'POST') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
-    if (!me.roles.includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     const { reason } = await readJson(req) as { reason?: string }
     const key = req.headers['idempotency-key'] as string | undefined
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 없습니다.')
