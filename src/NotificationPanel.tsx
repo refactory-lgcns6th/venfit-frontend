@@ -5,47 +5,69 @@ import { KINDS, merge, titleOf, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
+const TOASTS = 3 // 한꺼번에 와도 화면을 덮지 않게 함. 나머지는 목록에 있음
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
 export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversationId: string) => void; onSignedOut: () => void }) {
   const [list, setList] = useState<Notification[]>([])
   const [toasts, setToasts] = useState<Notification[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
+  const [moreUnread, setMoreUnread] = useState(false)
   const [phase, setPhase] = useState<'loading' | 'idle' | 'failed'>('loading')
-  const [partial, setPartial] = useState(false)
-  const [note, setNote] = useState('')
-  const [readError, setReadError] = useState('')
-  const known = useRef<Set<string>>(undefined) // 처음 받은 알림은 띄우지 않음
+  const [gap, setGap] = useState<string | null>(null) // 일부만 받은 쪽의 cursor. 첫 쪽은 ''
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [notes, setNotes] = useState<string[]>([])
+  const known = useRef(new Set<string>())
+  const ready = useRef(false) // 첫 쪽을 온전히 받기 전의 알림은 새 알림으로 띄우지 않음
+  const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const corner = useRef<HTMLDivElement>(null)
   const mounted = useRef<AbortController>(undefined)
+  const finding = useRef<AbortController>(undefined)
 
-  const failed = (e: unknown) => {
-    if (mounted.current!.signal.aborted) return ''
+  const messageOf = (e: unknown) => {
     if ((e as ApiError).code === 'AUTH_REQUIRED') onSignedOut()
     return (e as ApiError).message
   }
+  // 읽거나 누르려는 동안에는 지우지 않음
+  const expire = (remove: () => void, after = TOAST) => {
+    setTimeout(() => corner.current?.matches(':hover, :focus-within') ? expire(remove, 1000) : remove(), after)
+  }
 
-  const load = async (after?: string) => {
+  const load = async (after = '') => {
     const { signal } = mounted.current!
-    setPhase('loading')
+    const read = (query: Record<string, string>) => apiPage<Notification>(`/notifications?${new URLSearchParams(query)}`, { signal })
     try {
-      const page = await apiPage<Notification>(`/notifications?${new URLSearchParams(after ? { cursor: after } : {})}`, { signal })
-      const first = !known.current
-      const fresh = page.items.filter((n) => !known.current?.has(n.notificationId))
-      known.current = new Set([...(known.current ?? []), ...page.items.map((n) => n.notificationId)])
-      setList((old) => merge(page.items, old))
-      if (after || first) setCursor(page.nextCursor)
-      setPartial(page.partial)
-      setPhase('idle')
-      if (!after && !first) for (const n of fresh.filter((n) => !n.readAt)) {
-        setToasts((all) => [...all, n])
-        setTimeout(() => setToasts((all) => all.filter((t) => t !== n)), TOAST)
+      // 오래된 쪽에만 읽지 않은 알림이 있어도 수가 맞게 따로 받음
+      const [page, unread] = await Promise.all([read(after ? { cursor: after } : {}), after ? null : read({ unreadOnly: 'true' })])
+      const partial = page.partial || !!unread?.partial
+      const fresh = page.items.filter((n) => !known.current.has(n.notificationId))
+      if (ready.current && !after) {
+        const shown = fresh.filter((n) => !n.readAt).slice(0, TOASTS)
+        setToasts((all) => [...shown, ...all].slice(0, TOASTS))
+        expire(() => setToasts((all) => all.filter((n) => !shown.includes(n))))
       }
+      // 새 첫 쪽이 가진 것과 겹치지 않으면 그 사이가 비어 있어 거기서부터 다시 이어 받음
+      if (!partial && (after || !ready.current || fresh.length === page.items.length)) setCursor(page.nextCursor)
+      if (!partial) ready.current = true
+      if (unread) setMoreUnread(!!unread.nextCursor)
+      for (const n of page.items) known.current.add(n.notificationId)
+      setList((old) => merge([...page.items, ...(unread?.items ?? [])], old))
+      setGap((old) => partial ? after : old === after ? null : old)
+      setPhase('idle')
     } catch (e) {
       if (signal.aborted) return
+      messageOf(e)
       setPhase('failed')
-      failed(e)
     }
+  }
+  const press = async (after = '') => {
+    if (busy) return
+    panel.current!.focus({ preventScroll: true }) // 누른 버튼이 사라져도 초점이 목록에 남음
+    setBusy(true)
+    await load(after)
+    setBusy(false)
   }
 
   useEffect(() => {
@@ -68,50 +90,68 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
     connect()
     return () => {
       mounted.current!.abort()
+      finding.current?.abort()
       stream.close()
       clearTimeout(retry)
     }
   }, [])
 
-  // 누른 버튼이 사라져도 초점이 목록에 남음
-  const reload = (after?: string) => { panel.current!.focus({ preventScroll: true }); void load(after) }
+  // 목록이 닫혀 있으면 안내도 오른쪽 위에 잠깐 띄움
+  useEffect(() => {
+    if (!open && notes.length) expire(() => setNotes((now) => now === notes ? [] : now))
+  }, [open, notes])
 
-  const press = async (n: Notification) => {
-    setNote('')
-    setReadError('')
+  const choose = (n: Notification) => {
+    setNotes([])
     setToasts((all) => all.filter((t) => t.notificationId !== n.notificationId))
     if (!n.readAt) {
-      api<{ readAt: string }>('POST', `/notifications/${encodeURIComponent(n.notificationId)}/read`, { body: {} })
+      const { signal } = mounted.current!
+      api<{ readAt: string }>('POST', `/notifications/${encodeURIComponent(n.notificationId)}/read`, { body: {}, signal })
         .then(({ readAt }) => setList((all) => all.map((x) => x.notificationId === n.notificationId ? { ...x, readAt } : x)))
-        .catch((e) => setReadError(failed(e)))
+        .catch((e) => { if (!signal.aborted) setNotes((all) => [...all, `읽음으로 바꾸지 못했어요. ${messageOf(e)}`]) })
     }
+    void find(n)
+  }
+  // 알림에 대화 ID가 없어 PR 번호로 찾음. 찾는 동안 목록을 닫거나 다른 화면으로 가면 그만둠
+  const find = async (n: Notification) => {
+    finding.current?.abort()
+    const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
-    // 알림에 대화 ID가 없어 PR 번호로 찾음
+    const here = location.pathname
+    const left = () => signal.aborted || location.pathname !== here
     try {
-      const { erpPrNo } = await api<{ erpPrNo: string }>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`)
-      const page = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams({ prNo: erpPrNo })}`)
-      if (mounted.current!.signal.aborted) return
-      if (page.items.length === 1 && !page.partial) {
+      const { erpPrNo } = await api<{ erpPrNo: string }>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
+      const { items, partial } = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams({ prNo: erpPrNo })}`, { signal })
+      if (left()) return
+      if (items.length === 1 && !partial) {
         panel.current!.hidePopover()
-        return onOpen(page.items[0].conversationId)
+        ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
+        onOpen(items[0].conversationId)
+        return document.querySelector<HTMLElement>('.main textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
       }
-      setNote(page.items.length ? `${erpPrNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${erpPrNo} 대화를 찾지 못했어요.`)
+      setNotes((all) => [...all, partial ? `${erpPrNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.`
+        : items.length ? `${erpPrNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${erpPrNo} 대화를 찾지 못했어요.`])
     } catch (e) {
-      setNote(failed(e))
+      if (signal.aborted) return
+      const message = messageOf(e)
+      if (!left()) setNotes((all) => [...all, `대화를 찾지 못했어요. ${message}`])
     }
-    panel.current!.showPopover()
   }
 
   const unread = list.filter((n) => !n.readAt).length
   return (
     <>
-      <button type="button" className="new-btn alert-btn" popoverTarget="alerts">알림{unread > 0 && <span className="count">{unread}{cursor && '+'}<span className="sr">건 읽지 않음</span></span>}</button>
-      <div id="alerts" className="alerts" popover="auto" ref={panel} tabIndex={-1} role="dialog" aria-label="알림">
+      <button type="button" className="new-btn alert-btn" popoverTarget="alerts" ref={button}>알림{unread > 0 && <span className="count">{unread}{moreUnread && cursor && '+'}<span className="sr">건 읽지 않음</span></span>}</button>
+      <div id="alerts" className="alerts" popover="auto" ref={panel} tabIndex={-1} role="dialog" aria-label="알림" onToggle={(e) => {
+        setOpen(e.newState === 'open')
+        if (e.newState === 'open') setNotes([])
+        else finding.current?.abort()
+      }}>
         <h2>알림</h2>
         <ul>
           {list.map((n) => (
             <li key={n.notificationId}>
-              <button type="button" className={n.readAt ? 'read' : undefined} onClick={() => void press(n)}>
+              <button type="button" className={n.readAt ? 'read' : undefined} onClick={() => choose(n)}>
                 <b>{titleOf(n)}{!n.readAt && <span className="sr"> 읽지 않음</span>}</b>
                 <span>{n.message}</span>
                 <small>{whenOf(n.createdAt)}</small>
@@ -120,19 +160,19 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
           ))}
         </ul>
         <div role="status">
-          {phase === 'loading' && !list.length && <p>불러오는 중이에요.</p>}
-          {phase === 'idle' && !list.length && !partial && <p>아직 알림이 없어요.</p>}
-          {phase === 'idle' && partial && <p>일부 알림을 불러오지 못했어요.</p>}
+          {phase === 'loading' && <p>불러오는 중이에요.</p>}
+          {phase === 'idle' && !list.length && gap === null && <p>아직 알림이 없어요.</p>}
+          {phase === 'idle' && gap !== null && <p>일부 알림을 불러오지 못했어요.</p>}
           {phase === 'failed' && <p>알림을 불러오지 못했어요.</p>}
-          {readError && <p>읽음으로 바꾸지 못했어요. {readError}</p>}
-          {note && <p>{note}</p>}
+          {open && notes.map((text) => <p key={text}>{text}</p>)}
         </div>
-        {phase === 'failed' || partial
-          ? <button type="button" className="btn btn-sec" onClick={() => reload()}>다시 불러오기</button>
-          : cursor && <button type="button" className="btn btn-sec" onClick={() => reload(cursor)}>더 보기</button>}
+        {phase === 'failed' || gap !== null
+          ? <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => void press(gap ?? '')}>다시 불러오기</button>
+          : cursor && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => void press(cursor)}>더 보기</button>}
       </div>
-      <div className="toasts" role="status">
-        {toasts.map((n) => <button key={n.notificationId} type="button" onClick={() => void press(n)}><b>{titleOf(n)}</b><span>{n.message}</span></button>)}
+      <div className="toasts" role="status" ref={corner}>
+        {!open && notes.map((text) => <button key={text} type="button" onClick={() => setNotes([])}>{text}<span className="sr"> 닫기</span></button>)}
+        {toasts.map((n) => <button key={n.notificationId} type="button" onClick={() => { button.current!.focus(); choose(n) }}><b>{titleOf(n)}</b><span>{n.message}</span></button>)}
       </div>
     </>
   )

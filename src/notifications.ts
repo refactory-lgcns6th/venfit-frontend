@@ -9,7 +9,7 @@ export const KINDS: Record<string, string> = {
   SEND_LIMIT_REACHED: '메일 발송 한도 도달',
   LATE_QUOTE: '기한이 지나 온 견적',
   HUMAN_REVIEW: '확인이 필요한 일',
-  UNROUTED_EVENT: '연결할 곳을 찾지 못한 회신',
+  UNROUTED_EVENT: '연결할 곳을 찾지 못한 일',
 }
 export type Notification = { notificationId: string; kind: string; message: string; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
 
