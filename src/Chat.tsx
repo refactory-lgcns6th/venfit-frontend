@@ -172,15 +172,19 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const thread = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const lastTop = useRef(0)
+  // 브라우저의 위치 보정은 위를 읽을 때만 씀. 따라 내려가는 중에 켜 두면 위로 올린 것으로 잘못 봄
+  const anchor = () => { thread.current!.style.overflowAnchor = stick.current ? 'none' : 'auto' }
   const watch = () => {
     const t = thread.current!
     if (t.scrollHeight - t.scrollTop - t.clientHeight < 4) stick.current = true
     else if (t.scrollTop < lastTop.current) stick.current = false
+    anchor()
     lastTop.current = t.scrollTop
   }
   useLayoutEffect(() => {
     const t = thread.current!
     if (t.scrollTop < lastTop.current) watch() // 스크롤 이벤트보다 새 글이 먼저 온 경우
+    anchor()
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])

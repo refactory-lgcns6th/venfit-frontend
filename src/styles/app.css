@@ -126,7 +126,7 @@ a { color: inherit; text-decoration: none; }
 /* 대화 */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .muted { color: var(--muted); }
-.thread { position: relative; overflow-anchor: none; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.thread { position: relative; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .msg-user { align-self: flex-end; max-width: 78%; padding: 10px 15px; border-radius: 16px 16px 4px 16px; background: var(--soft); color: var(--ink); white-space: pre-wrap; }
 .msg-ai { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 12px; }
 .msg-ai p { margin: 0; padding-top: 3px; white-space: pre-wrap; }

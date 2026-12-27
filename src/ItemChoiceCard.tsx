@@ -69,7 +69,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
     <div className="choice" ref={box} tabIndex={-1} role="group" aria-label={`${name ?? '품목'} 고르기`}>
       {!done && <p>{name && <b>{name}: </b>}{prompt}</p>}
       <div ref={live} role="status">
-        {done ? <><p><b>{done.title}</b></p>{done.detail && <p className="note">{done.detail}</p>}</> : status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+        {done ? <><p><b>{done.title}</b></p>{done.detail && <p className="note">{done.detail}</p>}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
       {done && !stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
