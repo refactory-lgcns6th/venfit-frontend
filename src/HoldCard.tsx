@@ -18,31 +18,35 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
   const [reason, setReason] = useState('')
   const [done, setDone] = useState<{ title: string; notes: string[]; resumable: boolean } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
-  const last = useRef<{ reason: string; key: string } | null>(null)
-  const { box, live } = useResult(done ?? (status?.error && status))
+  const keys = useRef(new Map<string, string>())
+  const { box, live } = useResult((status?.error && status) || done)
   const id = useId()
   const verb = type === 'HOLD' ? '보류' : '재개'
   const scope = action.scope === 'LINE' ? '이 품목' : '구매요청 전체'
+  const asking = !stale && (!done || (done.resumable && type === 'RESUME'))
 
   const apply = async () => {
-    last.current = keyFor(last.current, reason.trim())
+    const why = reason.trim()
     onSaving(true)
     setStatus({ text: '저장하고 있어요.' })
     try {
-      const saved = await api<{ createdAt: string; reapprovalDraftIds?: string[] }>('POST', pathOf(action, type), { body: { reason: last.current.reason }, idempotencyKey: last.current.key })
+      const saved = await api<{ createdAt: string; reapprovalDraftIds?: string[] }>('POST', pathOf(action, type), { body: { reason: why }, idempotencyKey: keyFor(keys.current, why) })
       const again = saved.reapprovalDraftIds?.length
       setDone({
         title: `${scope} ${verb}함 · ${whenOf(saved.createdAt)}`,
-        notes: [`사유: ${last.current.reason}`, again ? `그사이 내용이 바뀐 ${again}건은 다시 승인해야 진행돼요.` : ''].filter(Boolean),
+        notes: [`사유: ${why}`, again ? `그사이 내용이 바뀐 ${again}건은 다시 승인해야 진행돼요.` : ''].filter(Boolean),
         resumable: type === 'HOLD',
       })
       setStatus(null)
       setReason('')
-      last.current = null
+      keys.current.clear()
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setStatus({ text: code === 'NOT_RESUMABLE' ? '끝났거나 삭제된 업무라 재개할 수 없어요.' : message, error: true })
+      if (code === 'NOT_RESUMABLE') {
+        setDone({ title: '끝났거나 삭제된 업무라 재개할 수 없어요.', notes: [], resumable: false })
+        setStatus(null)
+      } else setStatus({ text: message, error: true })
     } finally {
       onSaving(false)
     }
@@ -50,21 +54,25 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
 
   return (
     <div className="choice" ref={box} tabIndex={-1} role="group" aria-label={`${scope} ${verb}`}>
-      {!done && <p>{stale ? '아래에 새로 나온 버튼을 써 주세요.' : <b>{scope}{action.scope === 'LINE' ? '을' : '를'} {verb}할까요?</b>}</p>}
-      {!done && !stale && <p className="note">{type === 'HOLD'
-        ? '진행 중인 작업이 멈추고, 승인한 메일과 ERP 전송도 재개할 때까지 나가지 않아요.'
-        : action.scope === 'PR' ? '멈춘 곳부터 이어 가요. 따로 보류한 품목은 그대로 보류돼 있어요.' : '멈춘 곳부터 이어 가요.'}</p>}
+      {stale && !done && <p>아래에 새로 나온 버튼을 써 주세요.</p>}
       <div ref={live} role="status">
-        {done ? <><p><b>{done.title}</b></p>{done.notes.map((n) => <p key={n} className="note">{n}</p>)}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+        {done && <><p><b>{done.title}</b></p>{done.notes.map((n) => <p key={n} className="note">{n}</p>)}</>}
+        {!stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
-      {done?.resumable && !stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setType('RESUME'); setDone(null); box.current!.focus() }}>재개하기</button>}
-      {!done && !stale && (
-        <form onSubmit={(e) => { e.preventDefault(); if (!locked && reason.trim()) void apply() }}>
-          <label htmlFor={id}>{verb} 사유</label>
-          {/* 한글을 조합하는 중의 Enter로 적용되지 않게 함 */}
-          <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
-          <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()}>{scope} {verb}</button>
-        </form>
+      {!stale && !asking && done?.resumable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setType('RESUME'); box.current!.focus() }}>재개하기</button>}
+      {asking && (
+        <>
+          <p><b>{scope}{action.scope === 'LINE' ? '을' : '를'} {verb}할까요?</b></p>
+          <p className="note">{type === 'HOLD'
+            ? '진행 중인 작업이 멈추고, 승인한 메일과 ERP 전송도 재개할 때까지 나가지 않아요.'
+            : action.scope === 'PR' ? '멈춘 곳부터 이어 가요. 따로 보류한 품목은 그대로 보류돼 있어요.' : '멈춘 곳부터 이어 가요. 구매요청 전체도 보류했다면 전체를 재개해야 이어져요.'}</p>
+          <form onSubmit={(e) => { e.preventDefault(); if (!locked && reason.trim()) void apply() }}>
+            <label htmlFor={id}>{verb} 사유</label>
+            {/* 한글을 조합하는 중의 Enter로 적용되지 않게 함 */}
+            <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
+            <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()}>{scope} {verb}</button>
+          </form>
+        </>
       )}
     </div>
   )

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
 import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from './draft'
-import { isHold, type HoldAction } from './hold'
+import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
 
@@ -124,7 +124,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
-        } else if (type === 'action.suggested' && isHold(data)) {
+        } else if (type === 'action.suggested' && channel === 'BUYER' && isHold(data)) {
           answer((l) => ({ ...l, holds: [...l.holds ?? [], data] }))
         } else if (type === 'clarification') {
           answer((l) => ({ ...l, missing: [...l.missing ?? [], data as { purchaseRequestLineId: string; fields: string[] }] }))
@@ -202,7 +202,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   }, [])
 
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
-  const lastHold = new Map(lines.flatMap((l) => l.holds ?? []).map((h) => [`${h.scope} ${h.target}`, h]))
+  const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
@@ -216,7 +216,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
-                {l.holds?.map((h, i) => <HoldCard key={i} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {pressable(l.holds ?? []).map((h, i) => <HoldCard key={i} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}

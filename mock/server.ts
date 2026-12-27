@@ -2,7 +2,7 @@
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 // '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
-// '보류', '전체 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
+// '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -110,7 +110,7 @@ createServer(async (req, res) => {
           if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
         }
       }
-      if (/보류|재개/.test(text)) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target: id, scope: text.includes('전체') ? 'PR' : 'LINE' })
+      if (/보류|재개/.test(text)) for (const target of text.includes('두 품목') ? [id, randomUUID()] : [id]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target, scope: text.includes('전체') ? 'PR' : 'LINE' })
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
         if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
@@ -127,6 +127,7 @@ createServer(async (req, res) => {
   if (hold && req.method === 'POST') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!me.roles.includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     const { reason } = await readJson(req) as { reason?: string }
     const key = req.headers['idempotency-key'] as string | undefined
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 없습니다.')

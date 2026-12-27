@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHold, keyFor, pathOf } from './hold.ts'
+import { isHold, keyFor, pathOf, pressable, type HoldAction } from './hold.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
   assert.equal(pathOf({ type: 'HOLD', target: 'a/1', scope: 'LINE' }, 'HOLD'), '/purchase-request-lines/a%2F1/hold')
@@ -14,8 +14,18 @@ test('범위나 대상을 모르면 버튼을 만들지 않음', () => {
   assert.equal(isHold({ type: 'SUBMIT', target: 'a', scope: 'PR' }), false)
 })
 
+test('한 답변에 다른 품목이 둘 이상이면 품목 버튼을 만들지 않음', () => {
+  const a: HoldAction = { type: 'HOLD', target: 'a', scope: 'LINE' }
+  const b: HoldAction = { ...a, target: 'b' }
+  const pr: HoldAction = { type: 'HOLD', target: 'p', scope: 'PR' }
+  assert.deepEqual(pressable([a, pr]), [a, pr])
+  assert.deepEqual(pressable([a, { ...a }]), [a, a])
+  assert.deepEqual(pressable([a, b, pr]), [pr])
+})
+
 test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
-  const first = keyFor(null, '예산 확인')
-  assert.equal(keyFor(first, '예산 확인').key, first.key)
-  assert.notEqual(keyFor(first, '일정 변경').key, first.key)
+  const keys = new Map<string, string>()
+  const first = keyFor(keys, '예산 확인')
+  assert.notEqual(keyFor(keys, '일정 변경'), first)
+  assert.equal(keyFor(keys, '예산 확인'), first)
 })
