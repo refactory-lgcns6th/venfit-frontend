@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { api, type ApiError } from './api'
 import { nameOf, resultOf, type Draft, type DraftLine, type Item, type ItemChoice } from './draft'
+import { useResult } from './useResult'
 
 const LOST = '구매요청 초안을 확인하지 못했어요. 품목을 다시 말씀해 주세요.'
 
@@ -20,16 +21,8 @@ type Props = {
 export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked, versions, readDraft, onSaving, onSignedOut }: Props) {
   const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
-  const box = useRef<HTMLDivElement>(null)
-  const live = useRef<HTMLDivElement>(null)
+  const { box, live } = useResult(done ?? (status?.error && status))
   const name = nameOf(line)
-
-  // 누른 버튼이 사라지거나 막혀도 초점이 카드에 남고, 목록이 길어도 결과가 보임
-  useEffect(() => {
-    if (!done && !status?.error) return
-    if (document.activeElement === document.body || box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true })
-    live.current!.scrollIntoView({ block: 'nearest' })
-  }, [done, status])
 
   const pick = async (item: Item | null) => {
     const id = purchaseRequestId!
