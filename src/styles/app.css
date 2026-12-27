@@ -133,6 +133,18 @@ a { color: inherit; text-decoration: none; }
 .msg-ai .note, .msg-user + .note { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .msg-user + .note { align-self: flex-end; margin: -14px 0 0; }
 .msg-ai .btn { margin: 10px 8px 0 0; }
+.choice { margin-top: 12px; }
+.choice:focus { outline: none; }
+.choice ul { margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); overflow: hidden; }
+.choice li + li { border-top: 1px solid var(--line-soft); }
+.choice li button { width: 100%; padding: 11px 16px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.choice li button:hover { background: var(--accent-tint); }
+.choice li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.choice li button[disabled] { opacity: 0.55; cursor: default; background: none; }
+.choice li b, .choice li span { display: block; }
+.choice li b { font-weight: 600; }
+.choice li span { font-size: 13px; color: var(--muted); }
+.choice .err { margin-top: 6px; }
 .msg-ai.error p { color: var(--risk); }
 
 /* 마스코트. 모드마다 색이 다름 */

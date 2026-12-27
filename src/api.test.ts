@@ -35,6 +35,12 @@ test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () =>
   await assert.rejects(api('GET', '/me'), { code: 'NETWORK' })
 })
 
+test('고칠 때 본 초안 버전을 If-Match로 보냄', async () => {
+  const f = reply(200, '{"data":1}')
+  await api('POST', '/x', { body: {}, ifMatch: 0 })
+  assert.equal((f.mock.calls[0].arguments as unknown as [string, RequestInit])[1].headers!['If-Match' as never], '0')
+})
+
 test('돌아올 주소를 인코딩함', () => {
   assert.equal(loginUrl('/chat/1?a=b&c=d'), '/api/v1/auth/login?returnTo=%2Fchat%2F1%3Fa%3Db%26c%3Dd')
 })

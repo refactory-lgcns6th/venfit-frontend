@@ -16,15 +16,16 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
+type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number; signal?: AbortSignal }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-async function request(method: 'GET' | 'POST', path: string, accept: string, { body, idempotencyKey, signal }: Options) {
+async function request(method: 'GET' | 'POST', path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
   const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (ifMatch !== undefined) headers['If-Match'] = String(ifMatch)
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
   const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {

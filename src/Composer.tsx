@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 type Props = {
   suggestions: string[] // 입력과 앞부분이 같은 문장의 나머지를 회색으로 보여 줌
   working: boolean
-  blocked: boolean // 대화를 불러오는 중. 쓰던 글은 남기고 보내기만 막음
+  blocked: boolean // 대화를 불러오거나 고른 품목을 저장하는 중. 쓰던 글은 남기고 보내기만 막음
   onSend: (text: string) => void
   onStop: () => void
 }
