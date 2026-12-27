@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import type { Me, Role } from './api'
 import logo from './assets/logo.svg'
 import { flowMode, MODES, savedMode } from './mode'
@@ -17,12 +17,21 @@ function ModeSwitch() {
   )
 }
 
-export function Shell({ me, onLogout, error }: { me: Me; onLogout: () => void; error?: string }) {
+type Props = { me: Me; onNewChat?: () => void; onLogout: () => void; error?: string; children: ReactNode }
+
+export function Shell({ me, onNewChat, onLogout, error, children }: Props) {
+  const open = (e: MouseEvent) => {
+    if (!onNewChat || e.metaKey || e.ctrlKey || e.shiftKey) return // 새 탭으로 열기는 브라우저에 맡김
+    e.preventDefault()
+    onNewChat()
+  }
   return (
     <div className="app">
       <nav className="side" aria-label="벤핏">
-        <a className="brand" href="/" aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
+        <a className="brand" href="/" onClick={open} aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
+        {onNewChat && <a className="new-btn" href="/" onClick={open}>새 대화</a>}
         <div className="side-scroll" />
+        {error && <p role="alert" className="side-err">{error}</p>}
         <ModeSwitch />
         <div className="me">
           <span className="avatar" aria-hidden="true">{me.displayName.slice(-2)}</span>
@@ -30,14 +39,7 @@ export function Shell({ me, onLogout, error }: { me: Me; onLogout: () => void; e
           <button type="button" className="logout" onClick={onLogout}>로그아웃</button>
         </div>
       </nav>
-      <main className="main">
-        <div className="col home">
-          {error && <p role="alert" className="err">{error}</p>}
-          <div className="hello">
-            <h2>{me.displayName}님, 안녕하세요</h2>
-          </div>
-        </div>
-      </main>
+      {children}
     </div>
   )
 }

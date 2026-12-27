@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type Me } from './api'
+import { api, ApiError, type Channel, type Me } from './api'
+import { Chat } from './Chat'
 import { Login, Notice } from './Login'
 import { Shell } from './Shell'
 
 type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
 
+// 주소: / 새 대화 · /chat/{conversationId} 지난 대화
+const openChat = () => {
+  const id = location.pathname.match(/^\/chat\/([^/]+)$/)?.[1]
+  try { return id && decodeURIComponent(id) } catch { return id }
+}
+
 export function App() {
   const [state, setState] = useState<State>({ at: 'loading' })
+  const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
   const [logoutError, setLogoutError] = useState('')
 
   const load = useCallback(() => {
@@ -17,6 +25,19 @@ export function App() {
     )
   }, [])
   useEffect(load, [load])
+  useEffect(() => {
+    const onMove = () => setChat((c) => ({ id: openChat(), opened: c.opened + 1 }))
+    addEventListener('popstate', onMove)
+    return () => removeEventListener('popstate', onMove)
+  }, [])
+  const newChat = () => {
+    history.pushState(null, '', '/')
+    setChat((c) => ({ id: undefined, opened: c.opened + 1 }))
+  }
+  const onCreated = (id: string) => {
+    history.pushState(null, '', `/chat/${encodeURIComponent(id)}`)
+    setChat((c) => ({ ...c, id }))
+  }
 
   const logout = () => {
     setLogoutError('')
@@ -41,5 +62,14 @@ export function App() {
   if (!state.me.roles.length) {
     return <Notice title="아직 쓸 수 있는 역할이 없어요" body="벤핏 관리자에게 역할을 요청해 주세요." action="로그아웃" onAction={logout} error={logoutError} />
   }
-  return <Shell me={state.me} onLogout={logout} error={logoutError} />
+  const { me } = state
+  // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
+  const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
+  return (
+    <Shell me={me} onNewChat={channel && newChat} onLogout={logout} error={logoutError}>
+      {channel
+        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={onCreated} onSignedOut={() => setState({ at: 'login' })} />
+        : <main className="main"><div className="col home"><div className="hello"><h2>{me.displayName}님, 안녕하세요</h2><p>채팅은 요청자와 구매 담당만 쓸 수 있어요.</p></div></div></main>}
+    </Shell>
+  )
 }

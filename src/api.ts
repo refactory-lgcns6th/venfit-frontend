@@ -1,7 +1,12 @@
+import { readEvents, type SseEvent } from './sse.ts'
+
 // API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, traceId } }
 
 export type Role = 'REQUESTER' | 'BUYER' | 'ADMIN' | 'OPERATOR'
 export type Me = { empNo: string; displayName: string; roles: Role[]; erpScopes: string[] }
+export type Channel = 'REQUESTER' | 'BUYER'
+export type ChatMessage = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; createdAt: string }
+export type Conversation = { conversationId: string; isReadOnly: boolean; readOnlyReason: string | null; messages: ChatMessage[] }
 
 export class ApiError extends Error {
   code: string
@@ -11,21 +16,41 @@ export class ApiError extends Error {
   }
 }
 
+type Options = { body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
+
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-export async function api<T>(method: 'GET' | 'POST', path: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+async function request(method: 'GET' | 'POST', path: string, accept: string, { body, idempotencyKey, signal }: Options) {
+  const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
-  const res = await fetch(`/api/v1${path}`, { method, headers }).catch(() => {
+  const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
+    signal?.throwIfAborted()
     throw new ApiError('NETWORK', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.')
   })
+  if (res.ok) return res
+  // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
+  const error = (await res.json().catch(() => null))?.error
+  throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+}
+
+export async function api<T>(method: 'GET' | 'POST', path: string, options: Options = {}): Promise<T> {
+  const res = await request(method, path, 'application/json', options)
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => null)
-  if (res.ok && body) return body.data
-  // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
-  throw new ApiError(body?.error?.code ?? 'UNKNOWN', body?.error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  options.signal?.throwIfAborted()
+  if (!body) throw new ApiError('UNKNOWN', '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  return body.data
+}
+
+// U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
+export async function* sendMessage(conversationId: string, clientMessageId: string, text: string, signal: AbortSignal): AsyncGenerator<SseEvent> {
+  const path = `/chat/sessions/${encodeURIComponent(conversationId)}/messages`
+  const res = await request('POST', path, 'text/event-stream', { body: { clientMessageId, text }, idempotencyKey: clientMessageId, signal })
+  if (res.body) yield* readEvents(res.body)
 }
 
 export const loginUrl = (returnTo: string) => `/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`
