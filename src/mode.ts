@@ -31,5 +31,5 @@ export const flowMode = (m: Mode, from: HTMLElement) => {
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
       { duration: 650, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
     )
-  })
+  }, () => {}) // 연달아 누르거나 탭이 가려지면 효과만 건너뜀
 }
