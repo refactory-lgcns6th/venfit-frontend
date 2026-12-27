@@ -55,6 +55,12 @@ export async function apiPage<T>(path: string, options: Options = {}): Promise<{
   return { items: data, nextCursor: meta?.nextCursor ?? null, partial: meta?.partial ?? false }
 }
 
+// 목록이 아닌 응답에서 일부 실패도 함께 받음
+export async function apiPart<T>(path: string, options: Options = {}): Promise<{ data: T; partial: boolean }> {
+  const { data, meta } = await json('GET', path, options)
+  return { data, partial: meta?.partial ?? false }
+}
+
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
 export async function* sendMessage(conversationId: string, clientMessageId: string, text: string, signal: AbortSignal): AsyncGenerator<SseEvent> {
   const path = `/chat/sessions/${encodeURIComponent(conversationId)}/messages`

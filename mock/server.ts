@@ -3,6 +3,7 @@
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 // '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
+// 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -28,6 +29,13 @@ const paused = new Set<string>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean }
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
+const vendors = ['한빛정밀', '대성기공']
+const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name })) }))
+// [묶음, 종류, 구매요청 순번, 기한까지 남은 시간, 업체]. 마지막 줄은 상세를 불러오지 못하는 구매요청
+const tasks: [string, string, number, number?, string?][] = [
+  ['OVERDUE', 'DEADLINE', 1, -30, vendors[0]], ['DUE_TODAY', 'APPROVAL_PENDING', 2, 0, vendors[1]], ['DUE_TODAY', 'VENDOR_QUESTION', 1, 0, vendors[1]],
+  ['UPCOMING', 'REPLY_ARRIVED', 3, 50, vendors[0]], ['UPCOMING', 'RECOMMENDATION_DONE', 4, 80], ['NO_DUE', 'NEW_PR', 0], ['NO_DUE', 'RECOMMENDATION_IN_PROGRESS', 5], ['NO_DUE', 'HANDOFF_RESULT', 6],
+]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
 for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
@@ -159,6 +167,26 @@ createServer(async (req, res) => {
     draft.versionNo += 1
     Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', erpQty: undefined } : line.hold ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: 'NEEDS_ANSWER', erpQty: line.requestedQty, erpUom: 'EA' })
     return json(200, { data: { versionNo: draft.versionNo, line } })
+  }
+
+  const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
+  if (detail && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(200)
+    const asOf = new Date().toISOString()
+    if (detail[1]) {
+      const found = registered.find((r) => r.purchaseRequestId === detail[1])
+      return found ? json(200, { data: { ...found, asOf } }) : fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    }
+    const mode = process.env.MOCK_BRIEFING
+    if (mode === 'error') return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.')
+    const groups: Record<string, unknown[]> = { OVERDUE: [], DUE_TODAY: [], UPCOMING: [], NO_DUE: [] }
+    for (const [group, type, i, hours, vendorName] of mode ? [] : tasks) {
+      const r = registered[i]
+      groups[group].push({ type, purchaseRequestId: r?.purchaseRequestId ?? 'missing', ...(type !== 'NEW_PR' && { purchaseRequestLineId: r?.lines[0].purchaseRequestLineId ?? 'missing' }), ...(vendorName && { vendorId: '1', vendorName }), ...(hours !== undefined && { dueAt: new Date(Date.now() + hours * 3600_000).toISOString() }), nextAction: type, onHold: type === 'REPLY_ARRIVED' })
+    }
+    return json(200, { data: { groups, asOf }, meta: { partial: mode === 'partial', failedSources: mode === 'partial' ? ['mail_message'] : [] } })
   }
 
   switch (`${req.method} ${url.pathname}`) {
