@@ -19,4 +19,5 @@ jobs:
           persist-credentials: false
       # 타입 검사와 빌드는 이미지 안에서 함께 돎
       - run: docker build -t venfit-frontend .
+      - run: docker run --rm "$(docker build -q --target build .)" npm test
       - run: bash .github/tests/image.sh venfit-frontend

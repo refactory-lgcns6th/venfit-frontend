@@ -11,7 +11,7 @@ npm ci
 npm run dev   # http://localhost:5173
 ```
 
-`/api` 요청은 `http://localhost:8080`의 백엔드로 전달됨. 다른 주소는 환경 변수 `BACKEND_URL`로 바꿈. 백엔드 실행 방법은 venfit-backend의 README에 있음.
+`/api` 요청은 `http://localhost:8080`의 백엔드로 전달됨. 다른 주소는 환경 변수 `BACKEND_URL`로 바꿈. 백엔드 없이 볼 때는 다른 터미널에서 `npm run mock`을 켬(고를 수 있는 값은 `mock/server.ts` 맨 위). 백엔드 실행 방법은 venfit-backend의 README에 있음.
 
 ## 이미지
 
