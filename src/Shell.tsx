@@ -1,6 +1,7 @@
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Me, Role } from './api'
 import logo from './assets/logo.svg'
+import { follow } from './ChatList'
 import { flowMode, MODES, savedMode } from './mode'
 
 const ROLE: Record<Role, string> = { REQUESTER: '요청자', BUYER: '구매 담당', ADMIN: '관리자', OPERATOR: '운영자' }
@@ -17,20 +18,16 @@ function ModeSwitch() {
   )
 }
 
-type Props = { me: Me; onNewChat?: () => void; onLogout: () => void; error?: string; children: ReactNode }
+type Props = { me: Me; onNewChat?: () => void; list?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }
 
-export function Shell({ me, onNewChat, onLogout, error, children }: Props) {
-  const open = (e: MouseEvent) => {
-    if (!onNewChat || e.metaKey || e.ctrlKey || e.shiftKey) return // 새 탭으로 열기는 브라우저에 맡김
-    e.preventDefault()
-    onNewChat()
-  }
+export function Shell({ me, onNewChat, list, onLogout, error, children }: Props) {
+  const open = onNewChat && follow(onNewChat)
   return (
     <div className="app">
       <nav className="side" aria-label="벤핏">
         <a className="brand" href="/" onClick={open} aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
         {onNewChat && <a className="new-btn" href="/" onClick={open}>새 대화</a>}
-        <div className="side-scroll" />
+        {list ?? <div className="side-scroll" />}
         {error && <p role="alert" className="side-err">{error}</p>}
         <ModeSwitch />
         <div className="me">

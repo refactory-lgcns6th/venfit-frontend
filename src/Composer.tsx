@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 type Props = {
   suggestions: string[] // 입력과 앞부분이 같은 문장의 나머지를 회색으로 보여 줌
@@ -23,6 +23,12 @@ export function Composer({ suggestions, working, blocked, onSend, onStop }: Prop
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
   }, [text])
 
+  // 대화를 늦게 불러와도, 그사이 사이드바에서 하던 입력과 이동은 뺏지 않음
+  useEffect(() => {
+    const at = document.activeElement
+    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn, .brand')) field.current!.focus()
+  }, [])
+
   const change = (value: string) => { setText(value); setDismissed(false) }
   const send = () => {
     if (working || blocked || !text.trim()) return
@@ -38,7 +44,6 @@ export function Composer({ suggestions, working, blocked, onSend, onStop }: Prop
           ref={field}
           id={id}
           rows={1}
-          autoFocus
           value={text}
           placeholder={hit ? '' : '무엇을 도와드릴까요?'}
           aria-describedby={`${id}-hint`}
