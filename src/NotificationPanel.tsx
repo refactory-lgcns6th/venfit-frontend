@@ -178,7 +178,11 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
       </div>
       <div className="toasts" role="status" ref={corner}>
         {!open && notes.map((text) => <button key={text} type="button" onClick={() => { button.current!.focus(); setNotes([]) }}>{text}<span className="sr"> 닫기</span></button>)}
-        {toasts.map((n) => <button key={n.notificationId} type="button" onClick={() => { button.current!.focus(); choose(n) }}><b>{titleOf(n)}</b><span>{n.message}</span></button>)}
+        {toasts.map((n) => <button key={n.notificationId} type="button" onClick={(e) => {
+          if (e.detail > 1) return // 더블클릭의 두 번째는 그 자리로 올라온 다른 알림을 누름
+          button.current!.focus()
+          choose(n)
+        }}><b>{titleOf(n)}</b><span>{n.message}</span></button>)}
       </div>
     </>
   )
