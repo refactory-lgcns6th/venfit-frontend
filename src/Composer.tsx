@@ -1,0 +1,67 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+
+type Props = {
+  suggestions: string[] // 입력과 앞부분이 같은 문장의 나머지를 회색으로 보여 줌
+  working: boolean
+  onSend: (text: string) => void
+  onStop: () => void
+}
+
+// Tab 추천 받기, Esc 추천 숨기기, Enter 보내기, Shift+Enter 줄바꿈
+export function Composer({ suggestions, working, onSend, onStop }: Props) {
+  const [text, setText] = useState('')
+  const [dismissed, setDismissed] = useState(false)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const id = useId()
+  const hit = dismissed ? undefined : suggestions.find((s) => s.startsWith(text) && s !== text)
+
+  // 줄이 늘면 입력창도 같이 늘어남(최대 6줄쯤)
+  useLayoutEffect(() => {
+    const el = field.current!
+    el.style.height = '0'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [text])
+
+  const change = (value: string) => { setText(value); setDismissed(false) }
+  const send = () => {
+    if (working || !text.trim()) return
+    onSend(text.trim())
+    change('')
+  }
+
+  return (
+    <form className={`composer${working ? ' is-working' : ''}`} onSubmit={(e) => { e.preventDefault(); send() }}>
+      <div className="composer-field">
+        <label htmlFor={id} className="sr">벤핏에게 쓰기</label>
+        <textarea
+          ref={field}
+          id={id}
+          rows={1}
+          autoFocus
+          value={text}
+          placeholder={hit ? '' : '무엇을 도와드릴까요?'}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => change(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return // 한글 조합을 끝내는 Enter는 보내기가 아님
+            if (e.key === 'Tab' && !e.shiftKey && hit) { e.preventDefault(); change(hit) }
+            else if (e.key === 'Escape') setDismissed(true)
+            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+          }}
+        />
+        {hit && <div className="ghost" aria-hidden="true"><span className="typed">{text}</span>{hit.slice(text.length)}<kbd>Tab</kbd></div>}
+        <span id={`${id}-hint`} className="sr">{hit ? `추천 문장: ${hit}. Tab 키로 입력, Esc 키로 숨김` : ''}</span>
+      </div>
+      <div className="composer-bar">
+        <span className="hint">Enter 보내기 · Shift+Enter 줄바꿈</span>
+        {working
+          ? <button type="button" className="stop" onClick={onStop}><i />멈추기</button>
+          : (
+            <button type="submit" className="send" aria-label="보내기" disabled={!text.trim()}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" /></svg>
+            </button>
+          )}
+      </div>
+    </form>
+  )
+}

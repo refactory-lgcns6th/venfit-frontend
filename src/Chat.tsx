@@ -1,0 +1,149 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { Composer } from './Composer'
+
+const SUGGESTIONS: Record<Channel, string[]> = {
+  REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
+  BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
+}
+
+type Line = { id: string; from: 'user' | 'venfit'; text: string }
+type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
+
+type Props = {
+  me: Me
+  channel: Channel
+  conversationId?: string // 없으면 새 대화
+  onCreated: (conversationId: string) => void
+  onSignedOut: () => void
+}
+
+export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Props) {
+  const [lines, setLines] = useState<Line[]>([])
+  const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'closed'>(conversationId ? 'loading' : 'idle')
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
+  const running = useRef<AbortController>(undefined)
+
+  const start = () => {
+    running.current?.abort()
+    running.current = new AbortController()
+    setFailure(null)
+    return running.current.signal
+  }
+
+  const load = async () => {
+    const signal = start()
+    setPhase('loading')
+    try {
+      const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
+      setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
+      setPhase(c.isReadOnly ? 'closed' : 'idle')
+      if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
+    } catch (e) {
+      if (signal.aborted) return
+      const { code, message } = e as ApiError
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      setPhase('closed')
+      if (code === 'NOT_FOUND') setFailure({ text: '대화를 찾을 수 없어요. 새 대화를 시작해 주세요.' })
+      else if (code === 'RETENTION_EXPIRED') setFailure({ text: '보존 기간이 지나 대화 내용을 볼 수 없어요.' })
+      else setFailure({ text: message, action: { label: '다시 불러오기', run: load } })
+    }
+  }
+
+  const send = async (text: string, clientMessageId: string) => {
+    const signal = start()
+    setPhase('working')
+    const answerId = `${clientMessageId}-answer`
+    let sent = false
+    let completed = false
+    try {
+      if (!id.current) {
+        const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
+        id.current = created.conversationId
+        onCreated(created.conversationId)
+      }
+      for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal)) {
+        sent = true
+        if (type === 'message.delta') {
+          setLines((all) => {
+            const last = all.at(-1)!
+            return last.id === answerId ? [...all.slice(0, -1), { ...last, text: last.text + data.text }] : [...all, { id: answerId, from: 'venfit', text: String(data.text) }]
+          })
+        } else if (type === 'turn.completed') completed = true
+      }
+      if (!completed) throw new ApiError('CUT', '')
+      setPhase('idle')
+    } catch (e) {
+      if (signal.aborted && signal.reason !== 'stop') return
+      const reload = { label: '다시 불러오기', run: load }
+      setPhase('idle')
+      if (signal.aborted) return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, action: id.current ? reload : undefined })
+      if (sent || !(e instanceof ApiError)) return setFailure({ text: '답변이 끝나기 전에 연결이 끊겼어요.', action: reload })
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      if (e.code === 'SESSION_READ_ONLY') setPhase('closed')
+      const retry = ['NETWORK', 'UNKNOWN', 'CUT'].includes(e.code) || e.code.endsWith('_UNAVAILABLE')
+      setFailure({
+        text: e.code === 'CUT' ? '답변을 받지 못했어요.' : e.message,
+        action: retry ? { label: '다시 보내기', run: () => void send(text, clientMessageId) } : undefined,
+      })
+    }
+  }
+
+  const ask = (text: string) => {
+    const clientMessageId = crypto.randomUUID()
+    stick.current = true
+    lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
+    setLines((all) => [...all, { id: clientMessageId, from: 'user', text }])
+    void send(text, clientMessageId)
+  }
+
+  useEffect(() => {
+    if (id.current) void load()
+    return () => running.current?.abort()
+    // 다른 대화로 옮기면 App이 key를 바꿔 새로 그림
+  }, [])
+
+  // 맨 아래를 보고 있을 때만 새 글을 따라 내려감. 조금이라도 위로 올리면 멈춤
+  const thread = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const lastTop = useRef(0)
+  const watch = () => {
+    const t = thread.current!
+    if (t.scrollHeight - t.scrollTop - t.clientHeight < 4) stick.current = true
+    else if (t.scrollTop < lastTop.current) stick.current = false
+    lastTop.current = t.scrollTop
+  }
+  useLayoutEffect(() => {
+    const t = thread.current!
+    if (t.scrollTop < lastTop.current) watch() // 스크롤 이벤트보다 새 글이 먼저 온 경우
+    if (stick.current) t.scrollTop = t.scrollHeight
+    lastTop.current = t.scrollTop
+  }, [lines, phase, failure])
+
+  const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
+  const fresh = !lines.length && !conversationId
+  return (
+    <main className="main">
+      <div className="thread" ref={thread} onScroll={watch}>
+        <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
+          {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
+          {lines.map((l) => l.from === 'user'
+            ? <div key={l.id} className="msg-user"><span className="sr">나: </span>{l.text}</div>
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><p><span className="sr">벤핏: </span>{l.text}</p></div>)}
+          {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
+          {failure && (
+            <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
+              <span className="ai-mark" aria-hidden="true" />
+              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={failure.action.run}>{failure.action.label}</button>}</div>
+            </div>
+          )}
+          <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
+        </div>
+      </div>
+      {(phase === 'idle' || phase === 'working') && (
+        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
+      )}
+    </main>
+  )
+}
