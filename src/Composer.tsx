@@ -3,12 +3,13 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 type Props = {
   suggestions: string[] // 입력과 앞부분이 같은 문장의 나머지를 회색으로 보여 줌
   working: boolean
+  blocked: boolean // 대화를 불러오는 중. 쓰던 글은 남기고 보내기만 막음
   onSend: (text: string) => void
   onStop: () => void
 }
 
 // Tab 추천 받기, Esc 추천 숨기기, Enter 보내기, Shift+Enter 줄바꿈
-export function Composer({ suggestions, working, onSend, onStop }: Props) {
+export function Composer({ suggestions, working, blocked, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const [dismissed, setDismissed] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
@@ -24,7 +25,7 @@ export function Composer({ suggestions, working, onSend, onStop }: Props) {
 
   const change = (value: string) => { setText(value); setDismissed(false) }
   const send = () => {
-    if (working || !text.trim()) return
+    if (working || blocked || !text.trim()) return
     onSend(text.trim())
     change('')
   }
@@ -43,7 +44,7 @@ export function Composer({ suggestions, working, onSend, onStop }: Props) {
           aria-describedby={`${id}-hint`}
           onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return // 한글 조합을 끝내는 Enter는 보내기가 아님
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return // 한글 조합을 끝내는 Enter는 보내기가 아님. Safari는 229로만 알 수 있음
             if (e.key === 'Tab' && !e.shiftKey && hit) { e.preventDefault(); change(hit) }
             else if (e.key === 'Escape') setDismissed(true)
             else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
@@ -55,9 +56,9 @@ export function Composer({ suggestions, working, onSend, onStop }: Props) {
       <div className="composer-bar">
         <span className="hint">Enter 보내기 · Shift+Enter 줄바꿈</span>
         {working
-          ? <button type="button" className="stop" onClick={onStop}><i />멈추기</button>
+          ? <button type="button" className="stop" onClick={(e) => { if (e.detail < 2) { onStop(); field.current!.focus() } }}><i />멈추기</button>
           : (
-            <button type="submit" className="send" aria-label="보내기" disabled={!text.trim()}>
+            <button type="submit" className="send" aria-label="보내기" disabled={blocked || !text.trim()}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" /></svg>
             </button>
           )}

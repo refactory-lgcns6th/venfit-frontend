@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
 
@@ -7,7 +7,7 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string }
 type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
 
 type Props = {
@@ -20,7 +20,7 @@ type Props = {
 
 export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
-  const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'closed'>(conversationId ? 'loading' : 'idle')
+  const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
@@ -40,6 +40,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
       setPhase(c.isReadOnly ? 'closed' : 'idle')
       if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
+      else if (c.messages.at(-1)?.role === 'USER') setFailure({ text: '아직 답변이 없어요. 만드는 중일 수 있으니 잠시 뒤 다시 불러와 주세요.', calm: true, action: { label: '다시 불러오기', run: load } })
     } catch (e) {
       if (signal.aborted) return
       const { code, message } = e as ApiError
@@ -47,7 +48,10 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       setPhase('closed')
       if (code === 'NOT_FOUND') setFailure({ text: '대화를 찾을 수 없어요. 새 대화를 시작해 주세요.' })
       else if (code === 'RETENTION_EXPIRED') setFailure({ text: '보존 기간이 지나 대화 내용을 볼 수 없어요.' })
-      else setFailure({ text: message, action: { label: '다시 불러오기', run: load } })
+      else {
+        setPhase('failed')
+        setFailure({ text: message, action: { label: '다시 불러오기', run: load } })
+      }
     }
   }
 
@@ -70,7 +74,10 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
             const last = all.at(-1)!
             return last.id === answerId ? [...all.slice(0, -1), { ...last, text: last.text + data.text }] : [...all, { id: answerId, from: 'venfit', text: String(data.text) }]
           })
-        } else if (type === 'turn.completed') completed = true
+        } else if (type === 'turn.completed') {
+          completed = true
+          break // 서버가 연결을 늦게 닫아도 기다리지 않음
+        }
       }
       if (!completed) throw new ApiError('CUT', '')
       setPhase('idle')
@@ -94,7 +101,11 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
     const clientMessageId = crypto.randomUUID()
     stick.current = true
     lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
-    setLines((all) => [...all, { id: clientMessageId, from: 'user', text }])
+    setLines((all) => {
+      const last = all.at(-1)
+      const kept = failure && last ? [...all.slice(0, -1), { ...last, note: last.from === 'user' ? '답변을 받지 못했어요' : '답변이 중간에 멈췄어요' }] : all
+      return [...kept, { id: clientMessageId, from: 'user', text }]
+    })
     void send(text, clientMessageId)
   }
 
@@ -120,17 +131,24 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
+  // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
+  useEffect(() => {
+    const t = thread.current!
+    const resized = new ResizeObserver(() => { if (stick.current) t.scrollTop = t.scrollHeight })
+    resized.observe(t)
+    return () => resized.disconnect()
+  }, [])
 
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
-  const fresh = !lines.length && !conversationId
+  const fresh = !lines.length && phase === 'idle' && !failure
   return (
     <main className="main">
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
           {lines.map((l) => l.from === 'user'
-            ? <div key={l.id} className="msg-user"><span className="sr">나: </span>{l.text}</div>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><p><span className="sr">벤핏: </span>{l.text}</p></div>)}
+            ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}</div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
@@ -138,11 +156,11 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
               <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={failure.action.run}>{failure.action.label}</button>}</div>
             </div>
           )}
-          <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
         </div>
       </div>
-      {(phase === 'idle' || phase === 'working') && (
-        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
+      <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
+      {phase !== 'closed' && (
+        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
       )}
     </main>
   )
