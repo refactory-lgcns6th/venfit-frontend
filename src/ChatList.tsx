@@ -36,6 +36,11 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
   const created = useRef<ConversationSummary[]>([]) // 만들기 전에 떠난 조회 결과가 늦게 와도 지워지지 않게 함
   const box = useRef<HTMLDivElement>(null)
 
+  // 버튼이 사라져도 초점이 목록에 남음
+  const keepFocus = () => { if (document.activeElement?.matches('.side-btn')) box.current!.focus() }
+  // 서버가 돌려준 대화는 더 이상 임시 행이 필요 없음
+  const seen = (items: ConversationSummary[]) => { created.current = created.current.filter((c) => !items.some((i) => i.conversationId === c.conversationId)) }
+
   const load = async (q: Query, more = false) => {
     running.current?.abort()
     const { signal } = (running.current = new AbortController())
@@ -47,14 +52,17 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     try {
       const page = await apiPage<ConversationSummary>(`/chat/sessions?${params}`, { signal })
       loaded.current = true
-      setList((old) => more ? [...old, ...page.items.filter((c) => !old.some((o) => o.conversationId === c.conversationId))] : q ? page.items : merge(page.items, created.current))
-      if (!page.nextCursor && document.activeElement?.matches('.side-btn')) box.current!.focus() // 더 보기 버튼이 사라져도 초점이 목록에 남음
+      seen(page.items)
+      const kept = q ? [] : created.current
+      setList((old) => merge(page.items, more ? old : kept))
+      if (!page.nextCursor) keepFocus()
       setCursor(page.nextCursor)
       setPartial((p) => page.partial || (more && p))
       setPhase('idle')
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      keepFocus()
       setError((e as ApiError).message)
       setPhase('failed')
     }
@@ -66,6 +74,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     const { signal } = running.current!
     try {
       const page = await apiPage<ConversationSummary>('/chat/sessions?', { signal })
+      seen(page.items)
       setList((old) => merge(page.items, old))
       setPartial((p) => p || page.partial)
     } catch (e) {
@@ -113,7 +122,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
             <li key={c.conversationId}>
               <a className="conv" href={`/chat/${encodeURIComponent(c.conversationId)}`} aria-current={c.conversationId === currentId ? 'page' : undefined} onClick={follow(() => onOpen(c.conversationId))}>
                 <span className="conv-title">{titleOf(c)}</span>
-                <span className="conv-sub">{linkOf(c)} · {whenOf(c.lastActiveAt)}{c.hasActiveWork && ' · 진행 중'}</span>
+                <span className="conv-sub">{c.hasActiveWork && '진행 중 · '}{linkOf(c)} · {whenOf(c.lastActiveAt)}</span>
               </a>
             </li>
           ))}

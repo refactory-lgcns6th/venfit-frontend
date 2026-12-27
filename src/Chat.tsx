@@ -61,7 +61,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   // U-005. 버튼을 눌렀을 때만 부름
   const resume = async (before: 'closed' | 'idle') => {
     const signal = start()
-    setPhase('loading')
+    if (before === 'idle') setPhase('loading') // 읽기 전용이면 성공했을 때만 입력창을 엶
     try {
       await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {}, signal })
       setPhase('idle')
