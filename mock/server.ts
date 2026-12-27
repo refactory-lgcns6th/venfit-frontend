@@ -3,10 +3,11 @@
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 // '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
+// '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 
@@ -45,6 +46,24 @@ for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트
   if (i < 2) paused.add(conversationId)
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
 }
+
+// 앞의 셋은 대화가 하나, 둘, 없는 구매요청
+for (const i of [0, 1, 1]) {
+  const conversationId = randomUUID()
+  summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[0].itemName }], hasActiveWork: false })
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
+}
+type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
+const alerts: Alert[] = []
+const streams = new Set<ServerResponse>()
+const alertMode = process.env.MOCK_ALERTS
+const notify = (at: number) => {
+  const [kind, message, i] = kinds[alerts.length % kinds.length]
+  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: null, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
+  for (const s of streams) s.write(`event: ${kind}\ndata: {}\n\n`)
+}
+if (!alertMode) for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
 
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
@@ -118,6 +137,7 @@ createServer(async (req, res) => {
           if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
         }
       }
+      if (text.includes('알림')) notify(Date.now())
       if (/보류|재개/.test(text)) for (const target of text.includes('두 품목') ? [id, randomUUID()] : [id]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target, scope: text.includes('전체') ? 'PR' : 'LINE' })
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
@@ -167,6 +187,30 @@ createServer(async (req, res) => {
     draft.versionNo += 1
     Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', erpQty: undefined } : line.hold ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: 'NEEDS_ANSWER', erpQty: line.requestedQty, erpUom: 'EA' })
     return json(200, { data: { versionNo: draft.versionNo, line } })
+  }
+
+  const alert = url.pathname.match(/^\/api\/v1\/notifications(?:\/(stream)|\/([^/]+)\/read)?$/)
+  if (alert) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    if (alert[2]) {
+      if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      const found = alerts.find((a) => a.notificationId === alert[2])
+      if (req.method !== 'POST' || !found) return fail('NOT_FOUND', '알림을 찾을 수 없습니다.')
+      found.readAt ??= new Date().toISOString()
+      return json(200, { data: { readAt: found.readAt } })
+    }
+    if (alertMode === 'error') return fail('ERP_UNAVAILABLE', '알림을 불러오지 못했습니다.')
+    if (alert[1]) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      res.write(': 연결됨\n\n')
+      streams.add(res)
+      return res.on('close', () => streams.delete(res))
+    }
+    const found = url.searchParams.get('unreadOnly') === 'true' ? alerts.filter((a) => !a.readAt) : alerts
+    const from = Math.max(0, found.findIndex((a) => a.notificationId === url.searchParams.get('cursor')) + 1)
+    const page = found.slice(from, from + 20)
+    return json(200, { data: page, meta: { nextCursor: from + 20 < found.length ? page.at(-1)!.notificationId : null, partial: alertMode === 'partial', failedSources: [] } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
