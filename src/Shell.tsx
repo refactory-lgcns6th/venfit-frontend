@@ -18,15 +18,16 @@ function ModeSwitch() {
   )
 }
 
-type Props = { me: Me; onNewChat?: () => void; list?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }
+type Props = { me: Me; onNewChat?: () => void; alerts?: ReactNode; list?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }
 
-export function Shell({ me, onNewChat, list, onLogout, error, children }: Props) {
+export function Shell({ me, onNewChat, alerts, list, onLogout, error, children }: Props) {
   const open = onNewChat && follow(onNewChat)
   return (
     <div className="app">
       <nav className="side" aria-label="벤핏">
         <a className="brand" href="/" onClick={open} aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
         {onNewChat && <a className="new-btn" href="/" onClick={open}>새 대화</a>}
+        {alerts}
         {list ?? <div className="side-scroll" />}
         {error && <p role="alert" className="side-err">{error}</p>}
         <ModeSwitch />

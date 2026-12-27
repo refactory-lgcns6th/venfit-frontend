@@ -3,6 +3,7 @@ import { api, ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
 import { ChatList } from './ChatList'
 import { Login, Notice } from './Login'
+import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
 
 type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
@@ -76,6 +77,7 @@ export function App() {
     <Shell
       me={me}
       onNewChat={channel && (() => open())}
+      alerts={channel === 'BUYER' && <NotificationPanel onOpen={open} onSignedOut={signedOut} />}
       list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onOpen={open} onSignedOut={signedOut} />}
       onLogout={logout}
       error={logoutError}

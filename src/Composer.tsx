@@ -26,7 +26,7 @@ export function Composer({ suggestions, working, blocked, onSend, onStop }: Prop
   // 대화를 늦게 불러와도, 그사이 사이드바에서 하던 입력과 이동은 뺏지 않음
   useEffect(() => {
     const at = document.activeElement
-    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn, .brand')) field.current!.focus()
+    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) field.current!.focus()
   }, [])
 
   const change = (value: string) => { setText(value); setDismissed(false) }
