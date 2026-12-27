@@ -26,3 +26,9 @@ test('다시 받은 대화로 바꾸고 최근 순으로 둠', () => {
   const next = merge([c({ conversationId: 'b', lastActiveAt: '2026-12-28T00:00:00Z', prNos: ['PR-1'] })], old)
   assert.deepEqual(next.map((x) => [x.conversationId, x.prNos.length]), [['b', 1], ['a', 0]])
 })
+
+test('늦게 온 옛 응답은 버리고 임시 행은 서버 행으로 바꿈', () => {
+  const stale = c({ lastActiveAt: '2026-12-20T00:00:00Z', prNos: ['PR-1'] })
+  assert.deepEqual(merge([stale], [c({})]), [c({})])
+  assert.deepEqual(merge([stale], [c({ temporary: true })]), [stale])
+})

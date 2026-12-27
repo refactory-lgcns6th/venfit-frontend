@@ -6,6 +6,7 @@ export type ConversationSummary = {
   prNos: string[]
   items: { itemCode: string | null; itemName: string }[]
   hasActiveWork: boolean
+  temporary?: true // 화면이 먼저 넣은 새 대화. 서버 응답에는 없음
 }
 
 const LINK = { LINKED: '연결됨', BEFORE_REGISTRATION: '등록 전', ITEM_UNIDENTIFIED: '품목 미식별', UNVERIFIED: '연결 미확인' }
@@ -23,6 +24,12 @@ export function whenOf(iso: string, now = new Date()) {
     : at.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', ...(day(at).slice(0, 4) !== day(now).slice(0, 4) && { year: 'numeric' }) })
 }
 
-// 새로 받은 쪽을 우선하고 최근 순으로 둠
-export const merge = (fresh: ConversationSummary[], old: ConversationSummary[]) =>
-  [...new Map([...old, ...fresh].map((c) => [c.conversationId, c])).values()].sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+// 최근 순으로 둠. 늦게 온 응답이 더 새로운 행을 되돌리지 않게 하고, 임시 행은 항상 서버 행으로 바꿈
+export function merge(fresh: ConversationSummary[], old: ConversationSummary[]) {
+  const rows = new Map(old.map((c) => [c.conversationId, c]))
+  for (const c of fresh) {
+    const had = rows.get(c.conversationId)
+    if (!had || had.temporary || had.lastActiveAt <= c.lastActiveAt) rows.set(c.conversationId, c)
+  }
+  return [...rows.values()].sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+}

@@ -91,7 +91,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
   }, [turns])
   useEffect(() => {
     if (!createdId) return
-    const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false }
+    const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, temporary: true }
     created.current = merge([row], created.current)
     if (!query) setList((old) => merge([row], old))
   }, [createdId])

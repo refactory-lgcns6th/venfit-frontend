@@ -62,6 +62,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const resume = async (before: 'closed' | 'idle') => {
     const signal = start()
     if (before === 'idle') setPhase('loading') // 읽기 전용이면 성공했을 때만 입력창을 엶
+    setFailure({ text: '하던 업무를 확인하고 있어요.', calm: true, info: true })
     try {
       await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {}, signal })
       setPhase('idle')
