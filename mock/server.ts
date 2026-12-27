@@ -1,6 +1,7 @@
 // 백엔드가 준비되기 전에 화면을 확인하는 가짜 응답. 모양은 API 명세 v0.6을 따름. 이미지에는 들어가지 않음
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
+// '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -13,7 +14,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -23,6 +24,8 @@ let failedOnce = false
 type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
 const summaries = new Map<string, Summary>()
 const paused = new Set<string>()
+type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean }
+const drafts = new Map<string, { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean }>() // 대화마다 초안 하나
 for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
@@ -91,6 +94,19 @@ createServer(async (req, res) => {
       event('turn.started', { turnId })
       event('intent', { intentKind: 'GENERAL_QUESTION', toolInvocationAllowed: false })
       await wait(700)
+      const result = text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
+      if (result || text.includes('빠진')) {
+        const draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: itemName, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], hold: false })) }
+        drafts.set(id, draft)
+        draft.versionNo += 1
+        for (const l of draft.lines) l.hold = text.includes('환산')
+        event('draft.updated', { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo })
+        draft.conflict = text.includes('충돌')
+        for (const { purchaseRequestLineId, itemName } of draft.lines) {
+          if (text.includes('빠진')) event('clarification', { purchaseRequestLineId, fields: ['requestedQty', 'requestedDeliveryDate'] })
+          if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
+        }
+      }
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
         if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
@@ -101,6 +117,24 @@ createServer(async (req, res) => {
       event('turn.completed', {})
       return res.end()
     }
+  }
+
+  const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(?:draft|lines\/([^/]+)\/item-selection)$/)
+  if (pr) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const draft = [...drafts.values()].find((d) => d.purchaseRequestId === pr[1])
+    if (!draft) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    if (req.method === 'GET' && !pr[2]) return json(200, { data: draft })
+    const line = draft.lines.find((l) => l.purchaseRequestLineId === pr[2])
+    if (req.method !== 'POST' || !line) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { itemCode, unregistered } = await readJson(req) as { itemCode?: string; unregistered?: true }
+    await wait(300)
+    if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
+    if (req.headers['if-match'] !== String(draft.versionNo)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
+    draft.versionNo += 1
+    Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', erpQty: undefined } : line.hold ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: 'NEEDS_ANSWER', erpQty: line.requestedQty, erpUom: 'EA' })
+    return json(200, { data: { versionNo: draft.versionNo, line } })
   }
 
   switch (`${req.method} ${url.pathname}`) {

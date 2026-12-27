@@ -1,13 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
+import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from './draft'
+import { ItemChoiceCard } from './ItemChoiceCard'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; missing?: { purchaseRequestLineId: string; fields: string[] }[] }
+type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
 type Props = {
@@ -25,6 +28,18 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [failure, setFailure] = useState<Failure | null>(null)
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
+  const versions = useRef(new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
+  const lastDraft = useRef<string>(undefined)
+  const [draftLines, setDraftLines] = useState<Record<string, DraftLine>>({})
+  const [saving, setSaving] = useState(false)
+
+  // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
+  const readDraft = async (purchaseRequestId: string) => {
+    const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`)
+    versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
+    setDraftLines((all) => ({ ...all, ...Object.fromEntries(d.lines.map((l) => [l.purchaseRequestLineId, l])) }))
+    return d
+  }
 
   const start = () => {
     running.current?.abort()
@@ -83,6 +98,11 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
+    const drafts = new Set<string>()
+    const answer = (change: (line: Line) => Line) => setLines((all) => {
+      const last = all.at(-1)!
+      return last.id === answerId ? [...all.slice(0, -1), change(last)] : [...all, change({ id: answerId, from: 'venfit', text: '' })]
+    })
     try {
       if (!id.current) {
         const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
@@ -92,10 +112,18 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal)) {
         sent = true
         if (type === 'message.delta') {
-          setLines((all) => {
-            const last = all.at(-1)!
-            return last.id === answerId ? [...all.slice(0, -1), { ...last, text: last.text + data.text }] : [...all, { id: answerId, from: 'venfit', text: String(data.text) }]
-          })
+          answer((l) => ({ ...l, text: l.text + data.text }))
+        } else if (type === 'draft.updated') {
+          const { purchaseRequestId, versionNo } = data as Draft
+          versions.current.set(purchaseRequestId, versionNo)
+          lastDraft.current = purchaseRequestId
+          drafts.add(purchaseRequestId)
+        } else if (type === 'item.choice') {
+          // 이벤트에 구매요청 ID가 없어 바로 앞의 draft.updated와 이음
+          const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
+          answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
+        } else if (type === 'clarification') {
+          answer((l) => ({ ...l, missing: [...l.missing ?? [], data as { purchaseRequestLineId: string; fields: string[] }] }))
         } else if (type === 'turn.completed') {
           completed = true
           break // 서버가 연결을 늦게 닫아도 기다리지 않음
@@ -118,6 +146,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       })
     } finally {
       if (!signal.aborted || signal.reason === 'stop') onTurnEnd()
+      for (const d of drafts) void readDraft(d).catch(() => {}) // 품목명만 비므로 화면을 막지 않음
     }
   }
 
@@ -163,6 +192,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     return () => resized.disconnect()
   }, [])
 
+  const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
@@ -172,7 +202,12 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
+                {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
+                {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.note && <p className="note">{l.note}</p>}
+              </div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
@@ -186,7 +221,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       </div>
       <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
       {(phase === 'idle' || phase === 'working' || (phase !== 'closed' && lines.length > 0)) && (
-        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
+        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed' || saving} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
       )}
     </main>
   )
