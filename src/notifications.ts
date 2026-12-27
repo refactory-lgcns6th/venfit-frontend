@@ -21,3 +21,16 @@ export function merge(fresh: Notification[], old: Notification[]) {
   for (const n of fresh) rows.set(n.notificationId, { ...n, readAt: n.readAt ?? rows.get(n.notificationId)?.readAt })
   return [...rows.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
+
+// 더 보기로 이어 받을 자리. 기다리는 사이 자리가 바뀌었으면 그대로 두고,
+// 새 첫 쪽이 가진 것과 이어지지 않으면(joined) 사이가 비어 있어 거기서부터 다시 받음
+export const cursorAfter = (old: string | null, after: string, next: string | null, joined: boolean) =>
+  after ? (old === after ? next : old) : joined ? old : next
+
+const TOASTS = 3 // 한꺼번에 와도 화면을 덮지 않게 함. 나머지는 목록에 있음
+
+// 누르려던 알림의 자리가 바뀌지 않게 새 알림은 뒤에 붙임. held면 있던 것을 밀어내지 않음
+export function stack(all: Notification[], fresh: Notification[], held: boolean) {
+  const next = [...all, ...fresh.slice(0, TOASTS).reverse()]
+  return held ? next.slice(0, Math.max(all.length, TOASTS)) : next.slice(-TOASTS)
+}

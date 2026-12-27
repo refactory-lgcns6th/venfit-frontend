@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
-import { KINDS, merge, titleOf, type Notification } from './notifications'
+import { cursorAfter, KINDS, merge, stack, titleOf, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
-const TOASTS = 3 // 한꺼번에 와도 화면을 덮지 않게 함. 나머지는 목록에 있음
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
 export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversationId: string) => void; onSignedOut: () => void }) {
@@ -18,7 +17,8 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState<string[]>([])
-  const known = useRef(new Set<string>())
+  const known = useRef(new Set<string>()) // 이미 받아 다시 띄우지 않을 알림
+  const whole = useRef(new Set<string>()) // 온전히 받은 쪽의 알림. 일부만 받은 쪽은 사이가 비어 있을 수 있음
   const ready = useRef(false) // 첫 쪽을 온전히 받기 전의 알림은 새 알림으로 띄우지 않음
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -31,8 +31,9 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
     return (e as ApiError).message
   }
   // 읽거나 누르려는 동안에는 지우지 않음
+  const held = () => !!corner.current?.matches(':hover, :focus-within')
   const expire = (remove: () => void, after = TOAST) => {
-    setTimeout(() => corner.current?.matches(':hover, :focus-within') ? expire(remove, 1000) : remove(), after)
+    setTimeout(() => held() ? expire(remove, 1000) : remove(), after)
   }
 
   const load = async (after = '') => {
@@ -44,13 +45,17 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
       const partial = page.partial || !!unread?.partial
       const fresh = page.items.filter((n) => !known.current.has(n.notificationId))
       if (ready.current && !after) {
-        const shown = fresh.filter((n) => !n.readAt).slice(0, TOASTS)
-        setToasts((all) => [...shown, ...all].slice(0, TOASTS))
+        const shown = fresh.filter((n) => !n.readAt)
+        const keep = held()
+        setToasts((all) => stack(all, shown, keep))
         expire(() => setToasts((all) => all.filter((n) => !shown.includes(n))))
       }
-      // 새 첫 쪽이 가진 것과 겹치지 않으면 그 사이가 비어 있어 거기서부터 다시 이어 받음
-      if (!partial && (after || !ready.current || fresh.length === page.items.length)) setCursor(page.nextCursor)
-      if (!partial) ready.current = true
+      if (!partial) {
+        const joined = page.items.some((n) => whole.current.has(n.notificationId))
+        setCursor((old) => cursorAfter(old, after, page.nextCursor, joined))
+        for (const n of page.items) whole.current.add(n.notificationId)
+        ready.current = true
+      }
       if (unread) setMoreUnread(!!unread.nextCursor)
       for (const n of page.items) known.current.add(n.notificationId)
       setList((old) => merge([...page.items, ...(unread?.items ?? [])], old))
@@ -142,10 +147,11 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
   return (
     <>
       <button type="button" className="new-btn alert-btn" popoverTarget="alerts" ref={button}>알림{unread > 0 && <span className="count">{unread}{moreUnread && cursor && '+'}<span className="sr">건 읽지 않음</span></span>}</button>
-      <div id="alerts" className="alerts" popover="auto" ref={panel} tabIndex={-1} role="dialog" aria-label="알림" onToggle={(e) => {
+      <div id="alerts" className="alerts" popover="auto" ref={panel} tabIndex={-1} role="dialog" aria-label="알림" onBeforeToggle={(e) => {
+        if (e.newState === 'closed') finding.current?.abort() // 토스트를 누르면 목록이 닫힌 뒤 새로 찾기 시작하므로 그보다 먼저 끊음
+      }} onToggle={(e) => {
         setOpen(e.newState === 'open')
         if (e.newState === 'open') setNotes([])
-        else finding.current?.abort()
       }}>
         <h2>알림</h2>
         <ul>
@@ -171,7 +177,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
           : cursor && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => void press(cursor)}>더 보기</button>}
       </div>
       <div className="toasts" role="status" ref={corner}>
-        {!open && notes.map((text) => <button key={text} type="button" onClick={() => setNotes([])}>{text}<span className="sr"> 닫기</span></button>)}
+        {!open && notes.map((text) => <button key={text} type="button" onClick={() => { button.current!.focus(); setNotes([]) }}>{text}<span className="sr"> 닫기</span></button>)}
         {toasts.map((n) => <button key={n.notificationId} type="button" onClick={() => { button.current!.focus(); choose(n) }}><b>{titleOf(n)}</b><span>{n.message}</span></button>)}
       </div>
     </>
