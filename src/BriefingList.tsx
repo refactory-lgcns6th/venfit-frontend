@@ -42,12 +42,13 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
       const { data: b, partial } = await apiPart<Briefing>('/briefing', { signal })
       const rows = rowsOf(b)
       setData({ rows, partial, asOf: b.asOf })
-      setPrs({})
+      setPrs((old) => Object.fromEntries(Object.entries(old).filter(([, pr]) => pr))) // 읽어 둔 것은 새로 올 때까지 그대로 보임
       readPrs(idsOf(all ? rows : rows.slice(0, FIRST)))
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return signOut()
       setError((e as ApiError).message)
+      if (data) setPrs((old) => ({ ...Object.fromEntries(idsOf(data.rows).map((id) => [id, null])), ...old })) // 읽다가 멈춘 것은 실패로 바꿈
     }
     setBusy(false)
   }
