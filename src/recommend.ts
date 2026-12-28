@@ -132,6 +132,6 @@ export function evidenceOf(e: Source) {
 
 // 추가 후보를 요청하지 못한 이유. lost면 이미 찾기 시작했을 수도 있어 같은 키로 다시 보냄
 export const findingOf = ({ code, message }: { code: unknown; message: string }): { text: string; lost?: true; recheck?: true } =>
-  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '요청이 전해졌는지 확인하지 못했어요. 다시 눌러도 한 번만 찾아요.', lost: true }
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '추가 후보 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
     : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천 업체를 찾고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
     : { text: message }

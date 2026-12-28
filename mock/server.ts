@@ -266,7 +266,11 @@ createServer(async (req, res) => {
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
     if (nextPage![1] !== '1002' || (more.key !== key && moreShown())) return fail('NOT_FOUND', '추가로 추천할 업체가 없습니다.')
     if (more.key && more.key !== key) return fail('RECOMMENDATION_IN_PROGRESS', '추천이 진행 중입니다.')
-    if (!more.key) Object.assign(more, { key, taskRunId: randomUUID(), readyAt: Date.now() + 5000 })
+    if (!more.key) {
+      more.key = key
+      more.taskRunId = randomUUID()
+      more.readyAt = Date.now() + 5000
+    }
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
 
