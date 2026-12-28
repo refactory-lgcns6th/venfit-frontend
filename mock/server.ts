@@ -21,7 +21,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { RFQ_ALREADY_SENT: 409, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -206,6 +206,7 @@ createServer(async (req, res) => {
     const before = holds.get(key)
     if (before) return before.body === body ? json(200, { data: before.data }) : fail('IDEMPOTENCY_CONFLICT', '같은 키로 다른 요청을 보냈습니다.')
     if (hold[3] === 'resume' && reason.includes('삭제')) return fail('NOT_RESUMABLE', '재개할 수 없는 업무입니다.')
+    if (hold[3] === 'hold' && reason.includes('삭제')) return fail('LINE_CLOSED', '종료된 품목행입니다.')
     const line = hold[1] === 'purchase-request-lines'
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
