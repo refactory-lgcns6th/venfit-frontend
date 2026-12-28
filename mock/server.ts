@@ -6,6 +6,7 @@
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
+// PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
@@ -95,8 +96,8 @@ createServer(async (req, res) => {
       if (name === '장애') return fail('ERP_UNAVAILABLE', '대화 목록을 불러오지 못했습니다.')
       if (name === '일부') return json(200, { data: [], meta: { partial: true, failedSources: ['purchase_request'] } })
       const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
-      const from = Number(q.get('cursor') ?? 0)
-      return json(200, { data: found.slice(from, from + 20), meta: { nextCursor: from + 20 < found.length ? String(from + 20) : null, partial: false } })
+      const from = Number(q.get('cursor') ?? 0), limit = Number(q.get('limit') ?? 20)
+      return json(200, { data: found.slice(from, from + limit), meta: { nextCursor: from + limit < found.length ? String(from + limit) : null, partial: false } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
@@ -287,6 +288,16 @@ createServer(async (req, res) => {
     const from = Math.max(0, found.findIndex((a) => a.notificationId === url.searchParams.get('cursor')) + 1)
     const page = found.slice(from, from + 20)
     return json(200, { data: page, meta: { nextCursor: from + 20 < found.length ? page.at(-1)!.notificationId : null, partial: alertMode === 'partial', failedSources: [] } })
+  }
+
+  if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(200)
+    const prNo = url.searchParams.get('prNo')
+    const n = Number(prNo?.slice(-4)) - 1000 // 대화 목록의 순번
+    if (n === 4) return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.')
+    const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
+    return json(200, { data: [{ purchaseRequestId: randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)

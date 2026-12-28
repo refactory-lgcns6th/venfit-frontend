@@ -13,12 +13,12 @@ type Props = {
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void
-  onEnded: () => void
+  onStatus: (status: string, versionNo: number) => void
   onSignedOut: () => void
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed, locked, edit, onEdit, onReload, onSaved, onSaving, onEnded, onSignedOut }: Props) {
+export function DraftCard({ draft, failed, locked, edit, onEdit, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   const [result, setResult] = useState<Result>() // 등록하거나 취소한 결과
   const [removed, setRemoved] = useState('')
@@ -34,7 +34,7 @@ export function DraftCard({ draft, failed, locked, edit, onEdit, onReload, onSav
           {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
         </ul>
         <div role="status">{removed && <p className="note">{removed}</p>}</div>
-        <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onEnded={onEnded} onSignedOut={onSignedOut} />
+        <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onStatus={onStatus} onSignedOut={onSignedOut} />
       </>}
     </section>
   )

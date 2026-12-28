@@ -17,11 +17,12 @@ type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
   turns: number // 답변이 끝날 때마다 늘어남
+  onInfo: (conversationId: string, info: ConversationSummary | null) => void // 보고 있는 대화의 정보. null이면 불러오지 못함
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
 }
 
-export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: Props) {
+export function ChatList({ currentId, createdId, turns, onInfo, onOpen, onSignedOut }: Props) {
   const [list, setList] = useState<ConversationSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [partial, setPartial] = useState(false)
@@ -34,6 +35,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
 
   const loaded = useRef(false) // 지금 조건의 첫 쪽을 받았는지
   const created = useRef<ConversationSummary[]>([]) // 만들기 전에 떠난 조회 결과가 늦게 와도 지워지지 않게 함
+  const told = useRef<string>(undefined) // 정보를 알렸거나 찾아본 대화
   const box = useRef<HTMLDivElement>(null)
 
   // 버튼이 사라져도 초점이 목록에 남음
@@ -68,15 +70,17 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     }
   }
 
-  // 답변이 끝나면 첫 쪽만 조용히 다시 받음. 실패해도 보던 목록은 그대로 둠
+  // 답변이 끝나면 첫 쪽만 조용히 다시 받음. 실패해도 보던 목록은 그대로 둠. 찾는 중에는 보이는 행의 내용만 바꿈
   const refresh = async () => {
-    if (!loaded.current) return load(null)
+    if (!loaded.current && !query) return load(null)
     const { signal } = running.current!
     try {
       const page = await apiPage<ConversationSummary>('/chat/sessions?', { signal })
       seen(page.items)
-      setList((old) => merge(page.items, old))
-      setPartial((p) => p || page.partial)
+      const now = page.items.find((c) => c.conversationId === currentId)
+      if (now) onInfo(now.conversationId, now)
+      setList((old) => query ? old.map((c) => page.items.find((i) => i.conversationId === c.conversationId) ?? c) : merge(page.items, old))
+      if (!query) setPartial((p) => p || page.partial)
     } catch (e) {
       if (!signal.aborted && (e as ApiError).code === 'AUTH_REQUIRED') onSignedOut()
     }
@@ -87,14 +91,36 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     return () => running.current?.abort()
   }, [])
   useEffect(() => {
-    if (turns && !query) void refresh()
+    if (turns) void refresh()
   }, [turns])
   useEffect(() => {
     if (!createdId) return
     const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, temporary: true }
     created.current = merge([row], created.current)
+    told.current = createdId
+    onInfo(createdId, row) // 찾는 중에는 목록에 넣지 않아 따로 알림
     if (!query) setList((old) => merge([row], old))
   }, [createdId])
+  // 찾는 중이거나 첫 쪽보다 오래된 대화는 목록에 없어 한 번 따로 찾음
+  // shortcut: 최근 100개까지만 찾음. U-004가 품목과 PR 번호를 주면 그것으로 바꿈
+  const current = list.find((c) => c.conversationId === currentId)
+  useEffect(() => {
+    if (current) { told.current = currentId; return onInfo(current.conversationId, current) }
+    if (!currentId || phase === 'loading' || told.current === currentId) return
+    const stop = new AbortController()
+    apiPage<ConversationSummary>('/chat/sessions?limit=100', { signal: stop.signal }).then(
+      ({ items }) => {
+        told.current = currentId
+        onInfo(currentId, items.find((c) => c.conversationId === currentId) ?? null)
+      },
+      (e: ApiError) => {
+        if (stop.signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        onInfo(currentId, null)
+      },
+    )
+    return () => stop.abort()
+  }, [current, currentId, phase])
 
   const search = (e: FormEvent) => {
     e.preventDefault()

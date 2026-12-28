@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
 import { ChatList } from './ChatList'
+import type { ConversationSummary } from './conversations'
 import { Login, Notice } from './Login'
 import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
@@ -20,6 +21,7 @@ export function App() {
   const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
+  const [infos, setInfos] = useState<Record<string, ConversationSummary | null>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. null이면 불러오지 못함
   const [logoutError, setLogoutError] = useState('')
 
   const load = useCallback(() => {
@@ -87,12 +89,12 @@ export function App() {
       me={me}
       onNewChat={channel && (() => open())}
       alerts={channel === 'BUYER' && <NotificationPanel onOpen={open} onSignedOut={signedOut} />}
-      list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onOpen={open} onSignedOut={signedOut} />}
+      list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
       onLogout={logout}
       error={logoutError}
     >
       {channel
-        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} turns={turns} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
         : <main className="main"><div className="col home"><div className="hello"><h2>{me.displayName}님, 안녕하세요</h2><p>채팅은 요청자와 구매 담당만 쓸 수 있어요.</p></div></div></main>}
     </Shell>
   )

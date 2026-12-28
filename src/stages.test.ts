@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { stagesOf, statusNow } from './stages.ts'
+
+test('구매 담당자는 끝난 단계의 다음이 지금 단계임', () => {
+  assert.equal(stagesOf('BUYER', 'REGISTERED', null)!.done, 0)
+  assert.equal(stagesOf('BUYER', 'REGISTERED', 'RFQ')!.done, 2)
+  assert.equal(stagesOf('BUYER', 'REGISTERED', 'ERP_TRANSFER')!.done, 5)
+})
+
+test('요청자는 ERP 등록까지만 보임', () => {
+  assert.deepEqual(['ANSWER_WAIT', 'CONFIRM_WAIT', 'CORRECTION_WAIT', 'RESULT_WAIT', 'REGISTERED'].map((s) => stagesOf('REQUESTER', s, 'RFQ')!.done), [0, 1, 1, 2, 3])
+})
+
+test('취소되거나 삭제되면 단계가 없음', () => {
+  assert.equal(stagesOf('REQUESTER', 'CANCELLED'), undefined)
+  assert.equal(stagesOf('BUYER', 'DELETED', 'RFQ'), undefined)
+})
+
+test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 때만 씀', () => {
+  const at = (status: string, versionNo: number) => ({ status, versionNo })
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1), at('REGISTERED', 1)), 'REGISTERED')
+  assert.equal(statusNow(at('REGISTERED', 1), at('RESULT_WAIT', 1)), 'REGISTERED')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1), at('RESULT_WAIT', 1)), 'RESULT_WAIT')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 2), at('RESULT_WAIT', 1)), 'CONFIRM_WAIT')
+  assert.equal(statusNow(undefined, at('CANCELLED', 1)), 'CANCELLED')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1)), 'CONFIRM_WAIT')
+})

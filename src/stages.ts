@@ -1,0 +1,23 @@
+import type { Channel } from './api'
+
+export type RequestRow = { erpPrNo: string; status: string; stage: string | null; onHold: boolean }
+
+const BUYING = { RECOMMEND: '업체 추천', RFQ: '견적 요청', REPLY: '업체 회신', COMPARE: '견적 비교', ERP_TRANSFER: 'ERP 전송' }
+// 구매요청 상태마다 끝낸 단계 수
+const REQUESTING: Record<string, number> = { DRAFTING: 0, ANSWER_WAIT: 0, CONFIRM_WAIT: 1, CORRECTION_WAIT: 1, SUBMITTING: 2, RESULT_WAIT: 2, REGISTERED: 3 }
+
+// 요청자에게는 ERP 등록까지만 보여 줌. 그 뒤의 진행은 채팅으로 물어봄
+export function stagesOf(channel: Channel, status: string, stage: string | null = null) {
+  if (channel === 'REQUESTER') return status in REQUESTING ? { steps: ['요청 정리', '등록 확인', 'ERP 등록'], done: REQUESTING[status] } : undefined
+  // stage는 끝난 단계. 추천이 끝나기 전에는 null
+  return status === 'REGISTERED' ? { steps: Object.values(BUYING), done: Object.keys(BUYING).indexOf(stage!) + 1 } : undefined
+}
+
+type At = { status: string; versionNo: number }
+export const FINAL = ['REGISTERED', 'CANCELLED', 'DELETED']
+
+// 등록을 누른 뒤의 상태(seen)는 초안을 다시 읽기 전에 먼저 알게 됨. 끝난 상태가 아니면 같은 버전에만 맞음
+export const statusNow = (draft?: At, seen?: At) => {
+  if (draft && FINAL.includes(draft.status)) return draft.status
+  return seen && (FINAL.includes(seen.status) || seen.versionNo === draft?.versionNo) ? seen.status : draft?.status
+}
