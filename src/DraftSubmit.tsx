@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react'
-import type { ApiError } from './api'
 import { whenOf } from './conversations'
 import { nameOf, type Draft } from './draft'
 import { keyFor } from './hold'
-import { caughtUp, submissionOf, submitDraft, type Submission } from './submit'
+import { caughtUp, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
 import { useResult } from './useResult'
 
 type Props = {
@@ -15,28 +14,19 @@ type Props = {
   onSignedOut: () => void
 }
 
-const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
-
-// 백엔드가 같은 내용으로는 받지 않는 경우 할 일
-const FIX: Record<string, string> = { VERSION_MISMATCH: '고칠 내용을 말씀해 주시면 초안을 다시 만들어 드릴게요.', ERP_FORBIDDEN: 'ERP 담당자에게 구매요청 등록 권한을 확인해 주세요. 권한을 받은 뒤 다시 말씀해 주세요.' }
-
 // 요청자가 여기서 누를 때만 ERP에 등록됨
 export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onSignedOut }: Props) {
   const { purchaseRequestId, versionNo } = draft
-  const [result, setResult] = useState<Submission & { versionNo: number; failed?: ApiError }>()
+  const [result, setResult] = useState<Result>()
+  const [pressed, setPressed] = useState<number>() // 마지막으로 등록을 누른 버전
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const keys = useRef(new Map<string, string>())
-  // 초안을 고치면 앞 버전의 결과는 버림. 등록이나 취소는 어느 버전이든 끝난 것이라 남김
-  const known = result && (result.versionNo === versionNo || result.status === 'REGISTERED' || ENDED[result.status]) ? result : undefined
+  const { known, state, refused, waiting, unknown, fix, canSubmit, changed } = standingOf(draft, outdated, result, pressed)
   const { box, live } = useResult((status?.error && status) || known)
-  const state = known?.status ?? draft.status
-  const refused = state === 'CORRECTION_WAIT'
-  const waiting = state === 'SUBMITTING' || state === 'RESULT_WAIT'
-  const unknown = !refused && !waiting && !ENDED[state] && !['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'REGISTERED'].includes(state)
-  const fix = known?.failed && FIX[known.failed.code]
 
   const run = async (submit: boolean) => {
     onSaving(true)
+    if (submit) setPressed(versionNo)
     setStatus({ text: submit ? 'ERP에 등록하고 있어요.' : '등록 결과를 확인하고 있어요.' })
     try {
       const { failed, now } = submit ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys.current, String(versionNo))) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
@@ -49,7 +39,7 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onSig
       // 다시 등록하다 실패하면 조회된 거절이 앞선 요청의 것일 수 있음. 같은 요청 키를 그대로 둠
       const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code] && failed.code !== 'IDEMPOTENCY_CONFLICT'
       if (now && !earlier) {
-        setResult({ ...now, versionNo: seen, failed: seen === versionNo ? failed : undefined })
+        setResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined })
         setStatus(null)
         if (now.status === 'CORRECTION_WAIT') keys.current.clear() // 등록되지 않은 것이 확인돼 새 요청으로 보냄
       } else {
@@ -79,11 +69,12 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onSig
           <p className="note">이미 등록됐을 수 있어 다시 보내지 않아요.{known?.lastCheckedAt && ` 마지막 확인: ${whenOf(known.lastCheckedAt)}`}</p>
         </>}
         {!status && unknown && <p><b>등록 상태를 확인하지 못했어요.</b></p>}
-        {status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+        {changed && <p className="err">초안이 바뀌었어요. 내용을 다시 확인하고 등록해 주세요.</p>}
+        {status && !(status.error && (changed || ENDED[state])) && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
         {outdated && <p className="err">최신 내용을 불러오지 못했어요. 위 내용은 예전 것일 수 있어요.</p>}
       </div>
       {outdated && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
-      {!outdated && (state === 'CONFIRM_WAIT' || (refused && !fix)) && <button type="button" className="btn btn-pri" disabled={locked} onClick={(e) => { if (e.detail < 2) void run(true) }}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
+      {canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={(e) => { if (e.detail < 2) void run(true) }}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
       {(waiting || unknown) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run(false)}>등록 결과 확인</button>}
     </div>
   )

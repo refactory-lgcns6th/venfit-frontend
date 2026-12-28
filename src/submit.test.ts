@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { caughtUp, submissionOf, submitDraft } from './submit.ts'
+import { caughtUp, standingOf, submissionOf, submitDraft } from './submit.ts'
 
 const { fetch } = globalThis
 afterEach(() => { globalThis.fetch = fetch })
@@ -62,4 +62,18 @@ test('다른 창에서 바꾼 내용이 조회될 때까지 옛 초안을 최신
   assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), shown, { status: 'REGISTERED' }), false)
   assert.equal(caughtUp(draft(2, 'REGISTERED'), shown, { status: 'REGISTERED' }), true)
   assert.equal(caughtUp(draft(1, 'CORRECTION_WAIT'), draft(1, 'CORRECTION_WAIT'), { status: 'CORRECTION_WAIT' }), true)
+})
+
+test('누른 뒤 초안이 바뀌었으면 등록 버튼과 함께 항상 알림', () => {
+  const draft = (versionNo: number, status = 'CONFIRM_WAIT') => ({ purchaseRequestId: 'p', versionNo, status, lines: [] })
+  const seen = (...args: Parameters<typeof standingOf>) => { const { canSubmit, changed } = standingOf(...args); return [canSubmit, changed] }
+  assert.deepEqual(seen(draft(1), false), [true, false])
+  assert.deepEqual(seen(draft(1), false, undefined, 1), [true, false])
+  assert.deepEqual(seen(draft(2), false, undefined, 1), [true, true])
+  assert.deepEqual(seen(draft(2), false, { status: 'CORRECTION_WAIT', versionNo: 2 }, 1), [true, true])
+  // 등록 버튼이 없으면 알릴 것도 없음
+  assert.deepEqual(seen(draft(2), true, undefined, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'RESULT_WAIT', versionNo: 2 }, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'REGISTERED', versionNo: 1 }, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'CORRECTION_WAIT', versionNo: 2, failed: { code: 'ERP_FORBIDDEN', message: '' } as never }, 1), [false, false])
 })
