@@ -164,8 +164,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const late = added === 0 && !!run?.hasMore && !failed && !busy
   const sent = underway(rfq)
   const drafting = draft.task?.about ?? (drafted && !drafted.seen ? drafted.vendorIds : []) // 결과를 읽을 때까지 만드는 중으로 봄
-  const made = drafted?.seen && !rfqFailed ? sent.filter((v) => drafted.vendorIds.includes(v.vendorId)).length : undefined
-  const unseen = made === 0 // 초안을 만들었는데 조회 결과가 늦음
+  const made = drafted?.seen && !rfqFailed ? sent.filter((v) => drafted.vendorIds.includes(v.vendorId)) : undefined
+  const waiting = made?.filter((v) => v.removable).length // 그사이 보낸 업체는 뺌
+  const unseen = made?.length === 0 // 초안을 만들었는데 조회 결과가 늦음
   const chosen = selected.filter((id) => !drafting.includes(id) && !sent.some((v) => v.vendorId === id)) // 아직 초안을 요청하지 않은 업체
   const pickable = !!run && choosable(run) && !readOnly
   const blocked = !!run && needsAck(run)
@@ -231,7 +232,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       <div role="status">
         {!!drafting.length && !draft.stuck && <p>{drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.</p>}
         {rfq === undefined && !rfqFailed && pickable && !!chosen.length && <p className="note">견적요청 상태를 불러오고 있어요.</p>}
-        {!!made && <p>{made}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
+        {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && <p className="err">{draft.stuck.text}</p>}
         {rfqFailed && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
@@ -249,7 +250,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       {run && choosable(run) && run.hasMore && !readOnly && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
-      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
+      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
           const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)
