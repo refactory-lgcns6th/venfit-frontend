@@ -142,7 +142,10 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
-      {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => setShown(undefined)} onSignedOut={onSignedOut} />}
+      {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => {
+        setShown(undefined)
+        if (!document.activeElement?.matches('.why .link')) box.current!.focus({ preventScroll: true }) // 보는 동안 표가 바뀌어 누른 버튼이 사라짐
+      }} onSignedOut={onSignedOut} />}
     </div>
   )
 }

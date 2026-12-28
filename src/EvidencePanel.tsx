@@ -65,7 +65,7 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut 
                     </li>
                   ))}
                 </ul>
-              ) : <p className="note">비교한 스펙이 없어요.</p>}
+              ) : <p className="note">{vendor.specMatch === 'PENDING' ? '스펙 대조를 마치지 못했어요. 맞지 않는다는 뜻은 아니에요.' : '비교한 스펙이 없어요.'}</p>}
             </section>
             <section>
               <h3>조건별 판정</h3>
@@ -76,7 +76,8 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut 
                       <p><b>{j.label}</b><span className={`verdict ${j.verdict}`}>{j.result}</span></p>
                       {j.reason && <p>{j.reason}</p>}
                       {j.missing && <p className="note">{j.missing}</p>}
-                      {j.validUntil && <p className="note">근거 유효기간: {whenOf(j.validUntil)}까지</p>}
+                      {j.validUntil && <p className="note">근거 유효기간: {j.validUntil}까지</p>}
+                      {j.limited && <p className="note">일부 모델이나 사업장에만 적용되는 판정이에요.</p>}
                       {j.evidences.map((e) => {
                         const { href, host, text } = evidenceOf(e)
                         return (

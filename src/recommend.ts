@@ -22,7 +22,7 @@ export type Evidence = {
   isRefreshing: boolean
   itemMatch: { internalName: string; vendorRaw: string } | null
   specMatches: { specName: string; requested: string | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
-  judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; validUntil?: string | null; evidences: Source[] }[]
+  judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; appliesTo?: unknown; validUntil?: string | null; evidences: Source[] }[]
   unknownItems: { criterionKey: string; reason: string; needed: string | null }[]
 }
 export type Run = {
@@ -102,21 +102,30 @@ const UNKNOWN: Record<string, string> = {
 // 조건 이름은 응답에 없어 조건을 넣은 곳과 판정 문장으로 구분함. 필수인지는 표를 만든 U-040에만 있음
 export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor) {
   const known = new Set(judgments.map((j) => j.criterionKey))
-  const rest = unknownItems.filter((u) => !known.has(u.criterionKey)).map((u) => ({ criterionKey: u.criterionKey, criterionSource: '', verdict: 'UNKNOWN' as const, reason: null, validUntil: null, evidences: [] }))
+  const rest = unknownItems.filter((u) => !known.has(u.criterionKey)).map((u) => ({ criterionKey: u.criterionKey, criterionSource: '', verdict: 'UNKNOWN' as const, reason: null, appliesTo: null, validUntil: null, evidences: [] }))
   return [...judgments, ...rest].map((j) => {
     const unknown = unknownItems.find((u) => u.criterionKey === j.criterionKey)
     return {
       label: (SOURCE[j.criterionSource] ?? '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
-      verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, validUntil: j.validUntil, evidences: j.evidences,
+      verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
       missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, unknown.needed && `필요한 것: ${unknown.needed}`].filter(Boolean).join(' · '),
     }
   })
 }
 
+// 날짜만 있는 값은 오늘이어도 시각으로 바꾸지 않음
+const dayOf = (date: string) => new Date(date).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' })
+
+function webUrl(text: string) {
+  try {
+    const url = new URL(text)
+    return /^https?:$/.test(url.protocol) ? url : undefined
+  } catch {}
+}
+
 // 수집한 주소라 웹 주소일 때만 링크로 만듦
 export function evidenceOf(e: Source) {
-  const url = e.sourceUrl ? URL.parse(e.sourceUrl) : null
-  const web = url && /^https?:$/.test(url.protocol)
-  const at = ([['referenceDate', '기준'], ['capturedAt', '수집'], ['checkedAt', '확인']] as const).map(([key, name]) => e[key] && `${whenOf(e[key])} ${name}`)
-  return { href: web ? url.href : undefined, host: web ? url.host : undefined, text: [e.locator, ...at].filter(Boolean).join(' · ') }
+  const url = webUrl(e.sourceUrl ?? '')
+  const at = [e.referenceDate && `${dayOf(e.referenceDate)} 기준`, e.capturedAt && `${whenOf(e.capturedAt)} 수집`, e.checkedAt && `${whenOf(e.checkedAt)} 확인`]
+  return { href: url?.href, host: url?.host, text: [e.locator, ...at].filter(Boolean).join(' · ') }
 }

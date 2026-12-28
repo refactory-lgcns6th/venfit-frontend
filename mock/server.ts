@@ -226,7 +226,7 @@ createServer(async (req, res) => {
     return json(200, { data: { runs: run ? [run] : [], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
 
-  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 다섯째는 근거가 비어 있음
+  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음
   const evidence = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/vendors\/(\d+)$/)
   if (evidence && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -243,8 +243,8 @@ createServer(async (req, res) => {
     const specs = [['호칭', 'M8', 'M8'], ['길이', '30 mm', '30mm'], ['소재', 'STS304', 'SUS304'], ['표면 처리', '무전해 니켈', null]]
     return json(200, { data: {
       ...base,
-      specMatches: specs.map(([specName, requested, rawValue], i) => ({ specName, requested, vendorValue: rawValue && { rawValue, value: rawValue, unit: null }, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
-      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30' }), evidences: j.verdict === 'UNKNOWN' ? [] : [
+      specMatches: v.specMatch === 'PENDING' ? [] : specs.map(([specName, requested, rawValue], i) => ({ specName, requested, vendorValue: rawValue && { rawValue, value: rawValue, unit: null }, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
+      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { site: '1공장' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
         { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
       ] })),

@@ -60,5 +60,7 @@ test('미확인 조건은 판정 목록에 없어도 사유와 함께 나오고 
 test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
   assert.equal(evidenceOf({ evidenceId: 'e', sourceUrl: 'https://a.example.com/x?y=1' }).host, 'a.example.com')
   for (const sourceUrl of ['javascript:alert(1)', '/files/1', '', null]) assert.equal(evidenceOf({ evidenceId: 'e', sourceUrl }).href, undefined)
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+  assert.match(evidenceOf({ evidenceId: 'e', referenceDate: today }).text, /^\d+년 \d+월 \d+일 기준$/)
   assert.equal(evidenceOf({ evidenceId: 'e', locator: '3쪽', capturedAt: '2020-01-01T00:00:00Z' }).text, '3쪽 · 2020년 1월 1일 수집')
 })
