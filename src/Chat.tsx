@@ -7,6 +7,9 @@ import { missingOf, nameOf, saveLine, stillMissing, upToDate, type Draft, type D
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
+import { linkOf, titleOf, type ConversationSummary } from './conversations'
+import { StageBar } from './StageBar'
+import { statusNow } from './stages'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
@@ -22,12 +25,14 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
+  summary?: ConversationSummary // 목록에 없는 대화면 없음
+  turns: number
   onCreated: (conversationId: string) => void
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -41,7 +46,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
-  const [ended, setEnded] = useState<string[]>([]) // 여기서 등록했거나 취소한 구매요청
+  const [seen, setSeen] = useState<Record<string, string>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
@@ -266,7 +271,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
-  const isEnded = (purchaseRequestId = '') => ended.includes(purchaseRequestId) || ['REGISTERED', 'CANCELLED', 'DELETED'].includes(drafts[purchaseRequestId]?.status)
+  const statusOf = (purchaseRequestId = '') => statusNow(drafts[purchaseRequestId]?.status, seen[purchaseRequestId])
+  const isEnded = (purchaseRequestId = '') => ['REGISTERED', 'CANCELLED', 'DELETED'].includes(statusOf(purchaseRequestId)!)
+  const asking = statusOf(lines.flatMap((l) => l.drafts ?? []).at(-1))
   const freshOf = ({ purchaseRequestId, purchaseRequestLineId }: { purchaseRequestId?: string; purchaseRequestLineId: string }) => {
     const d = draftLines[purchaseRequestLineId]?.purchaseRequestId ?? purchaseRequestId ?? ''
     return upToDate(drafts[d], versions.current.get(d)!)
@@ -276,6 +283,14 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
     <main className="main">
+      {summary && (
+        <header className="top">
+          <h1>{titleOf(summary)}</h1>
+          {summary.prNos.length > 0 && <span>{linkOf(summary)}</span>}
+          {/* 여러 건이거나 연결을 확인하지 못했으면 어느 구매요청의 단계인지 알 수 없음 */}
+          <StageBar channel={channel} status={asking === 'CANCELLED' ? undefined : asking} prNo={summary.linkStatus === 'LINKED' && summary.prNos.length === 1 ? summary.prNos[0] : undefined} turns={turns} onSignedOut={onSignedOut} />
+        </header>
+      )}
       <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
@@ -289,7 +304,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                   return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>
                 })}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onEnded={() => setEnded((all) => [...all, d])} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(s) => setSeen((all) => ({ ...all, [d]: s }))} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={setSaving} onSignedOut={onSignedOut} />)}

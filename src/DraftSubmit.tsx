@@ -14,12 +14,12 @@ type Props = {
   onResult: (result?: Result) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
-  onEnded: () => void // 등록했거나 취소해서 더 바꿀 수 없음
+  onStatus: (status: string) => void // 등록하거나 취소하면서 확인한 구매요청 상태
   onSignedOut: () => void
 }
 
 // 요청자가 여기서 누를 때만 ERP에 등록되거나 초안이 취소됨
-export function DraftSubmit({ draft, outdated, locked, editing, result, onResult, onReload, onSaving, onEnded, onSignedOut }: Props) {
+export function DraftSubmit({ draft, outdated, locked, editing, result, onResult, onReload, onSaving, onStatus, onSignedOut }: Props) {
   const { purchaseRequestId, versionNo } = draft
   const [pressed, setPressed] = useState<number>() // 요청자가 버튼을 누를 때 보고 있던 버전
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
@@ -37,7 +37,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
       const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys.current, String(versionNo)))
         : what === 'cancel' ? await cancelDraft(purchaseRequestId) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
       if (what === 'cancel' && failed && !now) return setStatus({ text: `취소를 확인하지 못했어요. ${failed.message}`, error: true })
-      if (now?.status === 'REGISTERED' || now?.status === 'CANCELLED') onEnded()
+      if (now) onStatus(now.status)
       if (failed) setStatus({ text: '최신 내용을 확인하고 있어요.' })
       // 이번 요청으로 등록되거나 취소된 것이 확실하지 않으면 다른 창에서 바꿨을 수 있어, 초안도 다시 읽고 그 버전에 결과를 묶음
       const moved = failed?.code === 'VERSION_MISMATCH' || failed?.code === 'ALREADY_REGISTERED'

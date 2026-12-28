@@ -17,11 +17,12 @@ type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
   turns: number // 답변이 끝날 때마다 늘어남
+  onCurrent: (current: ConversationSummary) => void // 보고 있는 대화의 정보가 오거나 바뀜
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
 }
 
-export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: Props) {
+export function ChatList({ currentId, createdId, turns, onCurrent, onOpen, onSignedOut }: Props) {
   const [list, setList] = useState<ConversationSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [partial, setPartial] = useState(false)
@@ -95,6 +96,8 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     created.current = merge([row], created.current)
     if (!query) setList((old) => merge([row], old))
   }, [createdId])
+  const current = list.find((c) => c.conversationId === currentId)
+  useEffect(() => { if (current) onCurrent(current) }, [current])
 
   const search = (e: FormEvent) => {
     e.preventDefault()
