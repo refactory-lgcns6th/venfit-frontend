@@ -85,7 +85,7 @@ const runOf = (n: number) => {
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 5초 걸림
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
-const viewed = new Set<string>() // 근거를 한 번이라도 조회한 업체
+const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
@@ -252,6 +252,26 @@ createServer(async (req, res) => {
       ] })),
       unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: 'NO_RESULT', needed: '유효한 인증서' })),
     } })
+  }
+
+  // 넷째는 첫 조회가 실패, 다섯째는 사업자등록번호를 정하지 못함. 추가 후보 둘은 권한 없음과 거래 제한
+  const trade = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/vendors\/(\d+)\/trade-history$/)
+  if (trade && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(700)
+    const id = Number(trade[2])
+    if (!runOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
+    if (id === 11) return fail('ERP_FORBIDDEN', 'ERP 조회 권한이 없습니다.')
+    if (id === 4 && !viewed.has(trade[0])) {
+      viewed.add(trade[0])
+      return fail('ERP_UNAVAILABLE', 'ERP 거래 실적을 확인하지 못했습니다.')
+    }
+    const records = id > 2 ? [] : Array.from({ length: id === 1 ? 7 : 2 }, (_, i) => {
+      const date = `2026-${String(i + 3).padStart(2, '0')}-12`
+      return i ? { date, itemCode: 'MAT-100110', itemName: '육각볼트 M8X30', qty: `${i * 600}.000`, unitPrice: '85.50', leadTimeDays: 10 + i, appliedAt: date } : { date, itemCode: null, itemName: '미확인', qty: '40.000', unitPrice: null, leadTimeDays: null, appliedAt: date }
+    })
+    return json(200, { data: { status: id === 5 ? 'LOOKUP_FAILED' : id === 12 ? 'RESTRICTED' : records.length ? 'FOUND' : 'NONE', records } })
   }
 
   const nextPage = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/next-page$/)

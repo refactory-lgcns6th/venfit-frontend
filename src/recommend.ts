@@ -135,3 +135,18 @@ export const findingOf = ({ code, message }: { code: unknown; message: string })
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '추가 후보 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
     : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천 업체를 찾고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
     : { text: message }
+
+export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
+
+export const NO_TRADE: Record<string, string> = {
+  NONE: 'ERP에 거래 실적이 없어요.',
+  RESTRICTED: 'ERP에서 거래가 제한된 업체라 거래 실적을 보여 드릴 수 없어요.',
+  LOOKUP_FAILED: '업체의 사업자등록번호를 하나로 확인하지 못해 ERP에서 찾지 못했어요. 실적이 없다는 뜻은 아니에요.',
+}
+
+// 최근 거래부터. ERP가 주지 않은 단가와 납기는 비었다고 알림
+export const tradesOf = ({ records }: Trades) => [...records].sort((a, b) => b.date.localeCompare(a.date)).map((r) => ({
+  name: r.itemName === '미확인' ? '품목명 확인 안 됨' : r.itemName, day: dayOf(r.date),
+  text: `수량 ${Number(r.qty).toLocaleString('ko-KR')} · 단가 ${r.unitPrice == null ? '확인 안 됨' : `${Number(r.unitPrice).toLocaleString('ko-KR')}원`} · 납기 ${r.leadTimeDays == null ? '확인 안 됨' : `${r.leadTimeDays}일`}`,
+  note: [r.itemCode && `품목 코드 ${r.itemCode}`, r.appliedAt !== r.date && `${dayOf(r.appliedAt)} 기준`].filter(Boolean).join(' · '),
+}))

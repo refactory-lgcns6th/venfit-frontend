@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -69,4 +69,13 @@ test('추가 후보 요청의 응답을 받지 못하면 같은 키로 다시 �
   for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.equal(findingOf({ code, message: '' }).lost, true) // 시간 초과는 code가 숫자임
   assert.deepEqual([findingOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })].map((f) => [f.lost, f.recheck]), [[undefined, true]])
   assert.deepEqual(findingOf({ code: 'NOT_FOUND', message: '없음' }), { text: '없음' })
+})
+
+test('거래 실적은 최근부터 보여 주고 ERP가 주지 않은 값을 구분함', () => {
+  const [recent, old] = tradesOf({ status: 'FOUND', records: [
+    { date: '2025-03-02', itemCode: null, itemName: '미확인', qty: '5.000', unitPrice: null, appliedAt: '2025-03-02' },
+    { date: '2026-10-05', itemCode: 'B-8', itemName: '육각볼트', qty: '1200.000', unitPrice: '85.50', leadTimeDays: 0, appliedAt: '2026-10-07' },
+  ] })
+  assert.deepEqual(recent, { name: '육각볼트', day: '2026년 10월 5일', text: '수량 1,200 · 단가 85.5원 · 납기 0일', note: '품목 코드 B-8 · 2026년 10월 7일 기준' })
+  assert.deepEqual(old, { name: '품목명 확인 안 됨', day: '2025년 3월 2일', text: '수량 5 · 단가 확인 안 됨 · 납기 확인 안 됨', note: '' })
 })
