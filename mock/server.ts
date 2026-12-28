@@ -9,6 +9,7 @@
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
+// 견적요청의 납품 장소에 '유실'을 쓰면 접수했지만 응답이 없고, '중단'은 초안 작성이 멈춤, '거절'은 업체가 바뀜. PR-2026-1022는 견적요청 상태의 첫 조회가 실패, PR-2026-1023은 만든 초안이 늦게 조회됨
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
 import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
@@ -21,7 +22,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -87,6 +88,22 @@ const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
+// 품목마다 하나인 견적요청. 업체를 처음 고를 때 생기고 회신 기한은 7일 뒤임. PR-2026-1002의 셋째는 초안이 있고 다섯째는 이미 보냄
+type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
+const rfqs = new Map<number, Rfq>()
+const rfqOf = (n: number) => {
+  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_WAIT']] : []), readyAt: 0, ids: [], reads: 0 }
+  rfqs.set(n, rfq)
+  if (rfq.ids.length && Date.now() >= rfq.readyAt) {
+    for (const id of rfq.stopped ? [] : rfq.ids) {
+      rfq.made.set(id, 'DRAFT_APPROVAL_WAIT')
+      targets.get(n)?.delete(id)
+    }
+    rfq.ids = []
+  }
+  return rfq
+}
+const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
 const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
@@ -225,6 +242,7 @@ createServer(async (req, res) => {
     const n = Number(recommendation[1])
     if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
     const run = runOf(n)
+    rfqOf(n)
     return json(200, { data: { runs: run ? [run] : [], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
 
@@ -278,6 +296,8 @@ createServer(async (req, res) => {
   const operation = url.pathname.match(/^\/api\/v1\/operations\/([^/]+)$/)
   if ((nextPage && req.method === 'POST') || (operation && req.method === 'GET')) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const drafting = operation && [...rfqs.values()].find((r) => r.taskRunId === operation[1])
+    if (drafting) return json(200, { data: { operationId: drafting.taskRunId, kind: 'TASK_RUN', status: Date.now() < drafting.readyAt ? 'RUNNING' : drafting.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
     if (operation) return operation[1] === more.taskRunId ? json(200, { data: { operationId: more.taskRunId, kind: 'TASK_RUN', status: moreShown() ? 'DONE' : 'RUNNING', updatedAt: new Date().toISOString() } }) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
@@ -294,6 +314,45 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
 
+  // U-022. 화면이 쓰는 rfq만 채움
+  const line = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)(\/rfqs)?$/)
+  if (line && req.method === (line[2] ? 'POST' : 'GET')) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (line[2] && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    await wait(400)
+    const n = Number(line[1])
+    const chosen = targets.get(n) ?? new Set<number>()
+    const rfq = rfqOf(n)
+    if (!line[2]) {
+      rfq.reads++
+      if (n === 1022 && rfq.reads === 1) return fail('ERP_UNAVAILABLE', '품목 상세를 불러오지 못했습니다.')
+      const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
+      if (late) rfq.late = true
+      const seen = late ? [] : [...rfq.made]
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: false, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'REPLY_WAIT' ? 'SENT' : 'APPROVAL_WAIT', sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+    }
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
+    const accepted = { data: { rfqId: rfq.rfqId, rfqVendorIds: vendorIds.map((id) => `rv-${id}`) } }
+    if (rfq.key === key) return json(202, { data: { ...accepted.data, taskRunId: rfq.taskRunId } })
+    if (!key || !(new Date(replyDeadline) > new Date())) return fail('VALIDATION_FAILED', '회신 기한은 지금보다 뒤여야 합니다.')
+    if (!vendorIds.length) return fail('NO_TARGET_SELECTED', '견적요청 대상 업체가 없습니다.')
+    if (vendorIds.some((id) => !chosen.has(id)) || conditions?.deliveryPlace?.includes('거절')) return fail('VENDOR_NOT_ELIGIBLE', '선택한 업체가 아닙니다.')
+    if (conditions && n === 1002) return fail('RFQ_ALREADY_SENT', '이미 보낸 견적요청의 구매 조건은 바꿀 수 없습니다.')
+    rfq.key = key
+    rfq.taskRunId = randomUUID()
+    rfq.readyAt = Date.now() + 3000
+    rfq.ids = vendorIds
+    rfq.replyDeadline = replyDeadline
+    if (conditions) rfq.conditions = conditions
+    rfq.stopped = conditions?.deliveryPlace?.includes('중단')
+    console.log(`견적요청 접수 ${n}`)
+    if (conditions?.deliveryPlace?.includes('유실')) return res.destroy()
+    return json(202, { data: { ...accepted.data, taskRunId: rfq.taskRunId } })
+  }
+
   const choice = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/rfq-target-choices$/)
   const ack = url.pathname.match(/^\/api\/v1\/eval-runs\/run-(\d+)\/fallback-review\/acknowledge$/)
   if ((choice || ack) && req.method === 'POST') {
@@ -306,17 +365,17 @@ createServer(async (req, res) => {
       if (!acked.has(n)) acked.set(n, new Date().toISOString())
       return json(200, { data: { evalRunId: `run-${n}`, fallbackAckBy: me.empNo, fallbackAckAt: acked.get(n) } })
     }
-    const { vendorId, action, evalCandidateId } = await readJson(req) as { vendorId: number; action: string; evalCandidateId: string }
+    const { vendorId, action, evalCandidateId } = await readJson(req) as { vendorId: number; action: string; evalCandidateId?: string }
     const run = runOf(n)
-    if (run?.status !== 'DONE' || !run.vendors.some((v) => v.vendorId === vendorId && v.evalCandidateId === evalCandidateId)) return fail('VENDOR_NOT_ELIGIBLE', '추천 결과에 표시된 업체만 선택할 수 있습니다.')
-    if (action === 'SELECTED' && run.isFallbackModel && !run.fallbackAckAt) return fail('FALLBACK_ACK_REQUIRED', '먼저 재확인해 주세요.')
-    // PR-2026-1002의 셋째는 초안이 있음, 넷째는 저장 장애, 다섯째는 이미 보냄
+    if (action === 'SELECTED' && (run?.status !== 'DONE' || !run.vendors.some((v) => v.vendorId === vendorId && v.evalCandidateId === evalCandidateId))) return fail('VENDOR_NOT_ELIGIBLE', '추천 결과에 표시된 업체만 선택할 수 있습니다.')
+    if (action === 'SELECTED' && run?.isFallbackModel && !run.fallbackAckAt) return fail('FALLBACK_ACK_REQUIRED', '먼저 재확인해 주세요.')
+    // PR-2026-1002의 넷째는 저장 장애, 다섯째는 이미 보냄
     if (n === 1002 && vendorId === 4) return fail('ERP_UNAVAILABLE', '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
     if (n === 1002 && vendorId === 5) return fail('RFQ_ALREADY_SENT', '이미 발송한 업체입니다.')
     const chosen = targets.get(n) ?? new Set<number>()
     targets.set(n, chosen)
     if (action === 'REMOVED') chosen.delete(vendorId)
-    else if (n !== 1002 || vendorId !== 3) chosen.add(vendorId)
+    else if (!rfqOf(n).made.has(vendorId)) chosen.add(vendorId)
     return json(200, { data: { rfqVendorId: randomUUID(), selectedVendorIds: [...chosen] } })
   }
 

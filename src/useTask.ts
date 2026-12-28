@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+import { api, type ApiError } from './api'
+
+type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string }
+export type Stuck = { text: string; recheck?: true; lost?: true } // lost면 이미 접수됐을 수도 있음
+type Options<T> = {
+  unsure: string // 끝났는지 확인하지 못함
+  halted: string // 끝까지 하지 못함
+  refusedOf: (e: ApiError) => Stuck
+  onEnd: (done?: T) => void // 끝까지 했을 때만 값이 있음
+  onSignedOut: () => void
+}
+
+// API 경로마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
+const tasks = new Map<string, Task<unknown>>()
+
+// 접수만 하고 결과는 U-116으로 확인하는 작업. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
+export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onSignedOut }: Options<T>) {
+  const [task, setTask] = useState(() => tasks.get(path) as Task<T> | undefined)
+  const [stuck, setStuck] = useState<Stuck>()
+  const [checks, setChecks] = useState(0)
+
+  useEffect(() => {
+    if (!task) return
+    const stop = new AbortController()
+    const signal = () => AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])
+    const end = (done?: T) => {
+      tasks.delete(path)
+      setTask(undefined)
+      onEnd(done)
+    }
+    const follow = async () => {
+      task.taskRunId ??= (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
+      for (;;) {
+        const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(task.taskRunId)}`, { signal: signal() })
+        if (status === 'DONE') return end(task.about)
+        if (status !== 'PENDING' && status !== 'RUNNING') {
+          setStuck({ text: halted })
+          return end()
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+        if (stop.signal.aborted) return
+      }
+    }
+    follow().catch((e: ApiError) => {
+      if (stop.signal.aborted) return
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const next: Stuck = task.taskRunId ? { text: unsure, recheck: true, lost: e.code === 'NOT_FOUND' ? undefined : true } : refusedOf(e)
+      setStuck(next)
+      if (!next.lost) end()
+    })
+    return () => stop.abort()
+  }, [task, checks])
+
+  return {
+    task, stuck,
+    start: (body: unknown, about: T) => {
+      const next = { body, about, key: crypto.randomUUID() }
+      tasks.set(path, next)
+      setStuck(undefined)
+      setTask(next)
+    },
+    recheck: () => {
+      setStuck(undefined)
+      setChecks((n) => n + 1)
+    },
+  }
+}
