@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
+import { TradeHistory } from './TradeHistory'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, type Evidence, type Vendor } from './recommend'
 
 type Props = { lineId: string; evalRunId: string; vendor: Vendor; onClose: () => void; onSignedOut: () => void }
@@ -92,9 +93,10 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut 
                 </ul>
               ) : <p className="note">판정한 조건이 없어요.</p>}
             </section>
-            <p className="note">현재 단가, 납기, 공급 가능 수량은 견적요청으로 확인해요.</p>
           </>
         )}
+        <TradeHistory lineId={lineId} vendorId={vendor.vendorId} onSignedOut={onSignedOut} />
+        <p className="note">현재 단가, 납기, 공급 가능 수량은 견적요청으로 확인해요.</p>
       </div>
     </dialog>
   )

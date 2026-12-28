@@ -283,6 +283,8 @@ a { color: inherit; text-decoration: none; }
 .evidence li + li { border-top: 1px solid var(--line-soft); }
 .evidence li > p:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0; }
 .evidence b { font-weight: 600; }
+.evidence section:focus { outline: none; }
+.evidence summary { padding: 14px 0; border-top: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; }
 .verdict { flex: none; }
 .verdict.UNKNOWN { font-weight: 600; }
 .verdict:is(.UNMET, .MISMATCH) { color: var(--risk); }
