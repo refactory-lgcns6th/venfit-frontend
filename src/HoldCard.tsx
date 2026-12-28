@@ -46,10 +46,11 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
       keys.current.clear()
     } catch (e) {
       const { code, message } = e as ApiError
-      if (code !== 'NOT_RESUMABLE' && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
+      const ended = code === 'NOT_RESUMABLE' || code === 'LINE_CLOSED'
+      if (!ended && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'NOT_RESUMABLE') {
-        setDone({ title: '끝났거나 삭제된 업무라 재개할 수 없어요.', notes: [], resumable: false })
+      if (ended) {
+        setDone({ title: `끝났거나 삭제된 업무라 ${verb}할 수 없어요.`, notes: [], resumable: false })
         setStatus(null)
       } else setStatus({ text: message, error: true })
     } finally {
