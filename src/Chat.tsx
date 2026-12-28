@@ -264,10 +264,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
-  // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면과 방금 다시 확인한 추천은 위부터 읽음
+  // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음
   useEffect(() => {
     const t = thread.current!
-    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home, .recommend:focus-within')) t.scrollTop = t.scrollHeight })
+    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
     resized.observe(t)
     resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
@@ -304,7 +304,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={turns + reads} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={turns + reads} onRetry={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>

@@ -5,10 +5,11 @@ import { excludedOf, judgedOf, specOf, stateOf, type Run } from './recommend'
 type Props = {
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
+  onRetry: () => void
   onSignedOut: () => void
 }
 
-export function RecommendCard({ lineId, changes, onSignedOut }: Props) {
+export function RecommendCard({ lineId, changes, onRetry, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(true)
@@ -63,8 +64,8 @@ export function RecommendCard({ lineId, changes, onSignedOut }: Props) {
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.</p>}
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
-      {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남게 함 */}
-      {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
+      {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
+      {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onRetry(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
     </div>
   )
 }
