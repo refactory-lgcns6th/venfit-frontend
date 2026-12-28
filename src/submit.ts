@@ -1,4 +1,5 @@
 import { api, type ApiError } from './api.ts'
+import type { Draft } from './draft.ts'
 
 export type Submission = { status: string; erpPrNo?: string | null; rejectReason?: string | null; rejectedLines?: { purchaseRequestLineId: string; reason: string }[]; lastCheckedAt?: string | null }
 
@@ -24,5 +25,12 @@ export async function submitDraft(purchaseRequestId: string, confirmedVersionNo:
   let failed: ApiError | undefined
   await api('POST', `${pathOf(purchaseRequestId)}/submit`, { body: { confirmedVersionNo }, idempotencyKey }).catch((e: ApiError) => { failed = e })
   if (failed?.code === 'AUTH_REQUIRED') throw failed
-  return { failed, now: await submissionOf(purchaseRequestId, every) }
+  const now = await submissionOf(purchaseRequestId, every)
+  // 권한이 없으면 등록 기록을 만들기 전에 거절되기도 함. 다시 보내지 않게 거절로 봄
+  if (failed?.code === 'ERP_FORBIDDEN' && (!now || now.status === 'CORRECTION_WAIT')) return { failed, now: { status: 'CORRECTION_WAIT', rejectReason: failed.message } }
+  return { failed, now }
 }
+
+// 다른 창에서 고치거나 등록한 내용까지 조회됐는지. 읽기 DB가 늦으면 화면의 옛 초안과 같은 것이 옴
+export const caughtUp = (draft: Draft, versionNo: number, now?: Submission) =>
+  now?.status === 'REGISTERED' ? draft.status === 'REGISTERED' : draft.versionNo > versionNo || (!!now && draft.status !== 'CONFIRM_WAIT')

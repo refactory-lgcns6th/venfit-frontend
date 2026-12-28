@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { submissionOf, submitDraft } from './submit.ts'
+import { caughtUp, submissionOf, submitDraft } from './submit.ts'
 
 const { fetch } = globalThis
 afterEach(() => { globalThis.fetch = fetch })
@@ -44,4 +44,20 @@ test('등록 중이면 정한 횟수까지만 확인하고, 로그인이 끝났�
   assert.equal(sent.length, 6)
   server(no(401, 'AUTH_REQUIRED'))
   await assert.rejects(submitDraft('p', 3, 'k', 0), { code: 'AUTH_REQUIRED' })
+})
+
+test('권한이 없으면 등록 기록이 없어도 거절로 봄. 이미 등록된 것은 바꾸지 않음', async () => {
+  server(no(403, 'ERP_FORBIDDEN'), no(404, 'NOT_FOUND'))
+  assert.deepEqual((await submitDraft('p', 3, 'k', 0)).now, { status: 'CORRECTION_WAIT', rejectReason: 'ERP_FORBIDDEN' })
+  server(no(403, 'ERP_FORBIDDEN'), ok({ status: 'REGISTERED' }))
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.status, 'REGISTERED')
+})
+
+test('다른 창에서 바꾼 내용이 조회될 때까지 옛 초안을 최신으로 보지 않음', () => {
+  const draft = (versionNo: number, status: string) => ({ purchaseRequestId: 'p', versionNo, status, lines: [] })
+  assert.equal(caughtUp(draft(1, 'CONFIRM_WAIT'), 1), false)
+  assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), 1), true)
+  assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), 1, { status: 'REGISTERED' }), false)
+  assert.equal(caughtUp(draft(2, 'REGISTERED'), 1, { status: 'REGISTERED' }), true)
+  assert.equal(caughtUp(draft(1, 'RESULT_WAIT'), 1, { status: 'RESULT_WAIT' }), true)
 })
