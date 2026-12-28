@@ -19,6 +19,8 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
   const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
   const [said, setSaid] = useState<{ text: string; error?: boolean }>()
   const box = useRef<HTMLDialogElement>(null)
+  const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
+  const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; go: () => void }>()
   const { box: body, live } = useResult(said)
   const id = useId()
 
@@ -81,18 +83,25 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
 
   // U-054
   const approve = ({ versionNo, payloadHash }: Mail) => run('메일을 보내고 있어요.', async () => {
-    const about = `${draftId} ${payloadHash}`
-    let settled = true
+    const about = `${draftId} ${versionNo} ${payloadHash}`
+    let again = false // 나가지 않은 것이 확실할 때만 다음 승인을 새 요청으로 보냄
     try {
-      return sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo, approvedPayloadHash: payloadHash }, idempotencyKey: keyFor(keys, about) })).status)
+      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo, approvedPayloadHash: payloadHash }, idempotencyKey: keyFor(keys, about) })).status)
+      again = !!sent.error
+      return sent
     } catch (e) {
-      settled = !unsure(e as ApiError)
+      again = !unsure(e as ApiError)
       throw e
     } finally {
-      if (settled) keys.delete(about)
+      if (again) keys.delete(about)
       onSent()
     }
   }, refusedOf)
+
+  const confirm = (title: string, text: string, yes: string, go: () => void) => {
+    setAsk({ title, text, yes, at: Date.now(), go })
+    sure.current!.showModal()
+  }
 
   const notice = mail && noticeOf(mail)
   const editable = notice?.editable && !readOnly
@@ -152,19 +161,29 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
               <p className="mail-text">{mail.body}</p>
             </section>
             {!readOnly && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
-            {!readOnly && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void approve(mail)}>승인하고 보내기</button>}
+            {!readOnly && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
-            {notice.unsent && <p className="note">{!readOnly && !editing && notice.sendable ? '승인하면 메일이 바로 나가고 되돌릴 수 없어요.' : '승인하기 전에는 메일이 나가지 않아요.'}</p>}
+            {notice.unsent && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (
               <section>
                 <h3>견적요청 대상</h3>
-                <p>이 업체를 대상에서 빼면 초안도 닫혀요. 닫힌 초안은 되살릴 수 없어요.</p>
-                <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.close(); onRemove() }}>대상에서 빼기</button>
+                <p>이 업체를 대상에서 빼면 초안도 닫혀요.</p>
+                <button type="button" className="btn btn-sec" disabled={locked} onClick={() => confirm('이 업체를 대상에서 뺄까요?', '초안도 닫히고, 닫힌 초안은 되살릴 수 없어요.', '빼기', () => { box.current!.close(); onRemove() })}>대상에서 빼기</button>
               </section>
             )}
           </>
         )}
       </div>
+      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
+        <h2 id={id + 'ask'}>{ask?.title}</h2>
+        <p>{ask?.text}</p>
+        <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+        <button type="button" className="btn btn-pri" onClick={() => {
+          if (Date.now() - ask!.at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
+          sure.current!.close()
+          ask!.go()
+        }}>{ask?.yes}</button>
+      </dialog>
     </dialog>
   )
 }
