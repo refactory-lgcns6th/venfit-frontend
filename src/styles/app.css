@@ -240,6 +240,21 @@ a { color: inherit; text-decoration: none; }
 .draft form input { width: 100%; height: 36px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; }
 .draft form input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .draft form .note { width: 100%; }
+.recommend { min-width: 0; }
+.recommend:focus { outline: none; }
+.recommend > p > span { margin-left: 4px; font-size: 13px; color: var(--muted); }
+.recommend .err { color: var(--risk); }
+.tbl-wrap { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); overflow-x: auto; }
+.tbl-wrap table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl-wrap th, .tbl-wrap td { padding: 12px 10px; text-align: left; vertical-align: top; white-space: nowrap; }
+.tbl-wrap thead th { padding-block: 9px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.tbl-wrap tbody tr { border-top: 1px solid var(--line-soft); }
+.tbl-wrap tbody th { font-weight: 600; }
+.tbl-wrap tbody span { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.tbl-wrap tbody .rank { font-weight: 600; color: var(--accent); }
+.tbl-wrap :is(th, td):first-child { padding-left: 18px; }
+.tbl-wrap :is(th, td):last-child { padding-right: 18px; }
+.tbl-wrap td.why { min-width: 220px; white-space: normal; color: var(--ink-2); }
 .msg-ai.error p { color: var(--risk); }
 
 /* 마스코트. 모드마다 색이 다름 */

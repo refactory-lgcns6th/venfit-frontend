@@ -57,6 +57,32 @@ for (const i of [0, 1, 1]) {
   summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[0].itemName }], hasActiveWork: false })
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
 }
+// PR 하나에 연결된 대화는 품목 하나의 대화로 봄. PR-2026-1016만 품목이 둘임
+const lineIdsOf = (conversationId: string) => {
+  const prNos = summaries.get(conversationId)?.prNos ?? []
+  return prNos.length !== 1 ? [] : prNos[0].endsWith('1016') ? ['line-1016', 'line-1016-2'] : [`line-${prNos[0].slice(-4)}`]
+}
+// PR 번호 끝자리마다 추천 결과가 다름. 나머지는 3곳을 추천함
+const runOf = (n: number) => {
+  const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict) => ({ criterionKey: 'mock', criterionSource: 'BASE', isRequired: false, verdict, reason: '가짜 판정' }))
+  const all = [
+    ['한빛정밀', true, 'TRADABLE', 'VERIFIED', 4, judge(5, 0, 0), '요청 규격이 모두 일치하고 같은 품목을 납품한 실적이 있음'],
+    ['대성기공', true, 'TRADABLE', 'PARTIAL', 3, judge(4, 0, 1), '규격 4개 중 3개가 일치함. 표면 처리 방식은 견적요청에서 확인이 필요함'],
+    ['새론테크', false, 'UNREGISTERED', 'VERIFIED', 4, judge(3, 1, 1), '규격은 모두 일치하지만 거래 실적이 없음'],
+    ['미래하이텍', false, 'UNREGISTERED', 'PENDING', null, judge(3, 0, 2), '규격 대조를 마치지 못해 나머지 조건으로 평가함'],
+    ['동서볼트', true, 'TRADABLE', 'NOT_MATCHED', 0, judge(2, 2, 1), '대체 규격만 취급해 확인이 필요함'],
+  ].map(([vendorName, isExistingSupplier, erpTradingStatus, specMatch, matchedSpecCount, judgments, reason], i) => ({ evalCandidateId: `c${i}`, vendorId: i + 1, vendorName, isExistingSupplier, erpTradingStatus, status: 'RECOMMENDABLE', rank: i + 1, shownRound: 1, reason, specMatch, matchedSpecCount, totalSpecCount: 4, judgments }))
+  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: [], exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: null, vendors: all.slice(0, 3) }
+  const none = { result: 'NONE', vendors: [] }
+  if (n === 1002) return { ...run, hasMore: true, vendors: all }
+  if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
+  if (n === 1007 && !searched.has(n)) { searched.add(n); return { ...run, status: 'EVALUATING', result: null, exclusions: [], vendors: [] } } // 다음 조회부터 끝나 있음
+  if (n === 1010) return { ...run, ...none }
+  if (n === 1011) return { ...run, ...none, result: 'LOOKUP_FAILED', exclusions: [] }
+  if (n === 1014) return { ...run, ...none, status: 'STOPPED', result: null, exclusions: [] }
+  return n === 1013 ? undefined : run
+}
+const searched = new Set<number>()
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
 const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
 const alerts: Alert[] = []
@@ -110,7 +136,7 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && !sub) {
       const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
-      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: id === 'readonly' ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: paused.has(id) } })
+      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: id === 'readonly' ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: lineIdsOf(id).map((purchaseRequestLineId) => ({ purchaseRequestLineId, status: 'RECOMMEND', asOf: new Date().toISOString() })), resumable: paused.has(id) } })
     }
     if (req.method === 'POST' && messages) {
       const { clientMessageId, text } = await readJson(req) as { clientMessageId: string; text: string }
@@ -182,6 +208,17 @@ createServer(async (req, res) => {
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
     return json(200, { data })
+  }
+
+  const recommendation = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation$/)
+  if (recommendation && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const n = Number(recommendation[1])
+    if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
+    const run = runOf(n)
+    return json(200, { data: { runs: run ? [run] : [], selectedVendorIds: [], mirrorVersion: 1 } })
   }
 
   const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission|cancel)$/)
