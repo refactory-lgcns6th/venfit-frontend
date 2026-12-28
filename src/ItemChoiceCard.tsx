@@ -67,7 +67,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
       </div>
       {done && !stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
-      {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec pick" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
+      {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
       {open && choice.result === 'MULTIPLE' && (
         <>
           <ul>

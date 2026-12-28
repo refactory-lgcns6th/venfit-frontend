@@ -39,32 +39,40 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
-  const still = useRef(false) // 초안 카드가 늦게 떠도 고를 품목이 손가락 밑에서 움직이지 않게 함
+  const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
-    const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`)
+    const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`, { signal: AbortSignal.timeout(10_000) }) // 카드의 버튼을 계속 잠가 두지 않게 함
     versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
     setDrafts((all) => all[purchaseRequestId]?.versionNo > d.versionNo ? all : { ...all, [purchaseRequestId]: d })
     return d
   }
 
-  // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음
-  const showDraft = async (purchaseRequestId: string) => {
-    setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+  // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음. 끝내 못 읽으면 오류 코드를 돌려줌
+  const latest = async (purchaseRequestId: string) => {
     for (let tries = 0; tries < 3; tries++) {
       if (tries) await new Promise((r) => setTimeout(r, 1000))
       if (left.current) return
       try {
         if ((await readDraft(purchaseRequestId)).versionNo >= versions.current.get(purchaseRequestId)!) return
       } catch (e) {
-        if (left.current) return
         const { code } = e as ApiError
-        if (code === 'AUTH_REQUIRED') return onSignedOut()
-        if (code !== 'NOT_FOUND') break // 방금 만든 초안은 아직 없다고 올 수 있음
+        if (code !== 'NOT_FOUND') return code || 'UNKNOWN' // 방금 만든 초안은 아직 없다고 올 수 있음
       }
     }
-    setUnread((all) => [...all, purchaseRequestId])
+    return 'OUTDATED'
+  }
+
+  const showDraft = async (purchaseRequestId: string) => {
+    setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+    setSettling((n) => n + 1)
+    const code = await latest(purchaseRequestId)
+    if (left.current) return
+    if (code === 'AUTH_REQUIRED') return onSignedOut()
+    if (code) setUnread((all) => [...all, purchaseRequestId])
+    // 카드가 뜨면서 자리가 밀린 버튼을 잘못 누르지 않게, 눈에 들어올 때까지 잠가 둠
+    setTimeout(() => setSettling((n) => n - 1), 500)
   }
 
   const saved = (purchaseRequestId: string, lineId: string, saved: { versionNo: number; line: Partial<DraftLine> }) => {
@@ -188,7 +196,6 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       })
     } finally {
       if (!signal.aborted || signal.reason === 'stop') onTurnEnd()
-      still.current = !!thread.current?.querySelector('.choice li button, .choice .pick')
       for (const d of changed) void showDraft(d)
     }
   }
@@ -196,7 +203,6 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const ask = (text: string) => {
     const clientMessageId = crypto.randomUUID()
     stick.current = true
-    still.current = false
     lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
     setLines((all) => {
       const last = all.at(-1)
@@ -240,14 +246,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음
   useEffect(() => {
     const t = thread.current!
-    const resized = new ResizeObserver(() => {
-      if (!stick.current || t.querySelector('.home')) return
-      if (still.current && t.scrollHeight - t.scrollTop - t.clientHeight >= 4) {
-        stick.current = still.current = false // 위로 올렸을 때처럼, 맨 아래로 가면 다시 따라 내려감
-        return anchor()
-      }
-      t.scrollTop = t.scrollHeight
-    })
+    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
     resized.observe(t)
     resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
@@ -257,14 +256,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
+  const locked = phase !== 'idle' || saving || settling > 0
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
-  const notice = failure && (
-    <div className={failure.calm ? undefined : 'error'} role={failure.calm ? 'status' : 'alert'}>
-      <p>{failure.text}</p>{failure.actions?.map((a) => (
-        <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
-      ))}
-    </div>
-  )
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
     <main className="main">
@@ -277,17 +270,23 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
-                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
-                {/* 초안 카드가 늦게 떠도 안내가 화면 밖으로 밀리지 않게 카드 위에 둠 */}
-                {l.drafts && l === lines.at(-1) && notice}
+                {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
                 {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} onReload={() => void showDraft(d)} />)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
-                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
-          {notice && !lines.at(-1)?.drafts && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" />{notice}</div>}
+          {failure && (
+            <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
+              <span className="ai-mark" aria-hidden="true" />
+              <div><p>{failure.text}</p>{failure.actions?.map((a) => (
+                <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
+              ))}</div>
+            </div>
+          )}
         </div>
       </div>
       <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
