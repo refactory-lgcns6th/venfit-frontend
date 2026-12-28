@@ -27,10 +27,11 @@ export function Composer({ initial, suggestions, working, blocked, onType, onSen
 
   // 대화를 늦게 불러와도, 그사이 사이드바에서 하던 입력과 이동은 뺏지 않음
   useEffect(() => {
+    const el = field.current!
+    el.setSelectionRange(text.length, text.length) // 되살린 글 끝에서 이어 씀
+    el.scrollTop = el.scrollHeight
     const at = document.activeElement
-    if (at?.closest('.side') && !at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) return
-    field.current!.focus()
-    field.current!.setSelectionRange(text.length, text.length) // 되살린 글 끝에서 이어 씀
+    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) el.focus()
   }, [])
 
   const change = (value: string) => { setText(value); setDismissed(false); onType(value) }

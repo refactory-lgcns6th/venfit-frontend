@@ -5,7 +5,7 @@ import { ChatList } from './ChatList'
 import { Login, Notice } from './Login'
 import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
-import { moveUnsent } from './unsent'
+import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
 type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
 
@@ -51,7 +51,7 @@ export function App() {
   const logout = () => {
     setLogoutError('')
     const done = (error?: string) => {
-      sessionStorage.clear() // 쓰던 글을 다음 사람이 볼 수 없게 함
+      clearUnsent() // 쓰던 글을 다음 사람이 볼 수 없게 함
       setState({ at: 'login', error })
     }
     api('POST', '/auth/logout').then(
@@ -76,7 +76,10 @@ export function App() {
     return <Notice title="아직 쓸 수 있는 역할이 없어요" body="벤핏 관리자에게 역할을 요청해 주세요." action="로그아웃" onAction={logout} error={logoutError} />
   }
   const { me } = state
-  const signedOut = () => setState({ at: 'login' })
+  const signedOut = () => {
+    restoreSending()
+    setState({ at: 'login' })
+  }
   // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
   const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
   return (

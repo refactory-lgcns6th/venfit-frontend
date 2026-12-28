@@ -14,3 +14,21 @@ export function moveUnsent(empNo: string, conversationId: string) {
   keepUnsent(empNo, conversationId, unsentOf(empNo))
   keepUnsent(empNo, undefined, '')
 }
+
+// 보냈지만 서버가 받았는지 모르는 글. 그 전에 로그인이 만료되면 입력창에 되돌림
+let sending: { empNo: string; conversationId?: string; text: string } | undefined
+
+export const holdSending = (empNo: string, conversationId: string | undefined, text: string) => { sending = { empNo, conversationId, text } }
+export const dropSending = () => { sending = undefined }
+
+export function restoreSending() {
+  if (!sending) return
+  const { empNo, conversationId, text } = sending
+  keepUnsent(empNo, conversationId, [text, unsentOf(empNo, conversationId)].filter(Boolean).join('\n'))
+  dropSending()
+}
+
+export function clearUnsent() {
+  sessionStorage.clear()
+  dropSending()
+}

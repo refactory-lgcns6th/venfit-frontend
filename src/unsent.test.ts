@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { keepUnsent, moveUnsent, unsentOf } from './unsent.ts'
+import { clearUnsent, dropSending, holdSending, keepUnsent, moveUnsent, restoreSending, unsentOf } from './unsent.ts'
 
 beforeEach(() => {
   const saved = new Map<string, string>()
@@ -8,6 +8,7 @@ beforeEach(() => {
     getItem: (k: string) => saved.get(k) ?? null,
     setItem: (k: string, v: string) => void saved.set(k, v),
     removeItem: (k: string) => void saved.delete(k),
+    clear: () => saved.clear(),
   } as Storage
 })
 
@@ -26,4 +27,25 @@ test('새 대화가 생기면 쓰던 글이 그 대화로 옮겨 감', () => {
   moveUnsent('E1', 'c1')
   assert.equal(unsentOf('E1'), '')
   assert.equal(unsentOf('E1', 'c1'), '다음 질문')
+})
+
+test('서버가 받기 전의 글만, 그사이 쓴 글 앞에 한 번 되돌림', () => {
+  holdSending('E1', 'c1', '보낸 글')
+  keepUnsent('E1', 'c1', '다음 글')
+  restoreSending()
+  restoreSending()
+  assert.equal(unsentOf('E1', 'c1'), '보낸 글\n다음 글')
+
+  holdSending('E1', 'c2', '받은 글')
+  dropSending()
+  restoreSending()
+  assert.equal(unsentOf('E1', 'c2'), '')
+})
+
+test('로그아웃하면 보내던 글도 남지 않음', () => {
+  keepUnsent('E1', undefined, '쓰던 글')
+  holdSending('E1', undefined, '보낸 글')
+  clearUnsent()
+  restoreSending()
+  assert.equal(unsentOf('E1'), '')
 })
