@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { EvidencePanel } from './EvidencePanel'
-import { choosable, excludedOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { choosable, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
 
 type Props = {
   lineId: string
@@ -18,6 +18,10 @@ const nameOf = (v: Vendor) => v.vendorName ?? '업체명 없음'
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
 
+// 품목마다 추가 후보를 찾는 작업. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 찾게 함
+type Search = { evalRunId: string; before: number; key: string; taskRunId?: string }
+const searches = new Map<string, Search>()
+
 export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
@@ -27,6 +31,10 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const [pending, setPending] = useState<Pending[]>([]) // 아직 저장하지 못한 것. 누른 순서대로임
   const [refused, setRefused] = useState<string[]>([])
   const [shown, setShown] = useState<{ evalRunId: string; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
+  const [search, setSearch] = useState(() => searches.get(lineId))
+  const [checks, setChecks] = useState(0)
+  const [found, setFound] = useState<Search>() // 방금 끝난 추가 후보 찾기
+  const [stuck, setStuck] = useState<{ text: string; recheck?: true }>()
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
 
@@ -89,6 +97,60 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
     setRun((now) => now?.evalRunId === evalRunId ? { ...now, fallbackAckAt } : now)
   })
 
+  // U-043, U-116. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
+  useEffect(() => {
+    if (!search) return
+    const stop = new AbortController()
+    const signal = () => AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])
+    const end = () => {
+      searches.delete(lineId)
+      setSearch(undefined)
+    }
+    const follow = async () => {
+      search.taskRunId ??= (await api<{ taskRunId: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation/next-page`, { body: { evalRunId: search.evalRunId }, idempotencyKey: search.key, signal: signal() })).taskRunId
+      for (;;) {
+        const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(search.taskRunId)}`, { signal: signal() })
+        if (status !== 'PENDING' && status !== 'RUNNING') {
+          end()
+          if (status === 'DONE') setFound(search)
+          else setStuck({ text: '추가 후보 찾기가 중간에 멈췄어요. 지금까지 추천한 업체는 그대로예요.' })
+          setBusy(true) // 표를 다시 읽기 전에 결과를 말하지 않음
+          return setTries((n) => n + 1)
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+        if (stop.signal.aborted) return
+      }
+    }
+    follow().catch((e: ApiError) => {
+      if (stop.signal.aborted) return
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const next = search.taskRunId ? { text: '추가 후보를 다 찾았는지 확인하지 못했어요.', recheck: true as const, lost: e.code !== 'NOT_FOUND' } : findingOf(e)
+      if (!next.lost) end()
+      setStuck(next)
+    })
+    return () => stop.abort()
+  }, [search, checks])
+
+  const findMore = ({ evalRunId, vendors }: Run) => {
+    onStay()
+    box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    setStuck(undefined)
+    setFound(undefined)
+    const next = { evalRunId, before: vendors.length, key: crypto.randomUUID() }
+    searches.set(lineId, next)
+    setSearch(next)
+  }
+  const recheck = () => {
+    onStay()
+    box.current!.focus({ preventScroll: true })
+    setStuck(undefined)
+    setFound(undefined)
+    setChecks((n) => n + 1)
+    setTries((n) => n + 1)
+  }
+
+  const added = found && run?.evalRunId === found.evalRunId ? run.vendors.length - found.before : undefined
+  const late = added === 0 && !!run?.hasMore && !failed && !busy
   const pickable = !!run && choosable(run) && !readOnly
   const blocked = !!run && needsAck(run)
   const elsewhere = selected.filter((id) => !run?.vendors.some((v) => v.vendorId === id)).length
@@ -139,9 +201,16 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
       {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
+      <div role="status">
+        {search && !stuck && !state && <p>추가 후보를 찾고 있어요. 지금까지 추천한 업체는 그대로 있어요.</p>}
+        {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
+        {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
+        {stuck && <p className="err">{stuck.text}</p>}
+      </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
+      {run && choosable(run) && run.hasMore && !readOnly && !search && !stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
+      {(failed || state?.wait || stuck?.recheck || late) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => {
         setShown(undefined)
         if (!document.activeElement?.matches('.why .link')) box.current!.focus({ preventScroll: true }) // 보는 동안 표가 바뀌어 누른 버튼이 사라짐

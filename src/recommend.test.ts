@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, evidenceOf, excludedOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -63,4 +63,10 @@ test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
   assert.match(evidenceOf({ evidenceId: 'e', referenceDate: today }).text, /^\d+년 \d+월 \d+일 기준$/)
   assert.equal(evidenceOf({ evidenceId: 'e', locator: '3쪽', capturedAt: '2020-01-01T00:00:00Z' }).text, '3쪽 · 2020년 1월 1일 수집')
+})
+
+test('추가 후보 요청의 응답을 받지 못하면 같은 키로 다시 보내게 함', () => {
+  for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.equal(findingOf({ code, message: '' }).lost, true) // 시간 초과는 code가 숫자임
+  assert.deepEqual([findingOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })].map((f) => [f.lost, f.recheck]), [[undefined, true]])
+  assert.deepEqual(findingOf({ code: 'NOT_FOUND', message: '없음' }), { text: '없음' })
 })
