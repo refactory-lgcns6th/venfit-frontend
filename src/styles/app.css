@@ -200,7 +200,7 @@ a { color: inherit; text-decoration: none; }
 .draft dt { color: var(--muted); }
 .draft dd { margin: 0; overflow-wrap: anywhere; }
 .draft .check { color: var(--muted); }
-.msg-ai.error p { color: var(--risk); }
+.msg-ai .error p { color: var(--risk); }
 
 /* 마스코트. 모드마다 색이 다름 */
 :root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); }
@@ -209,7 +209,7 @@ a { color: inherit; text-decoration: none; }
 .ai-mark { position: relative; display: block; width: 32px; height: 32px; background: var(--m-idle) center / contain no-repeat; }
 .hello .ai-mark { width: 48px; height: 48px; margin-bottom: 14px; }
 .msg-ai.working .ai-mark { background-image: var(--m-working); }
-.msg-ai.error .ai-mark { background-image: var(--m-error); }
+.msg-ai:has(.error) .ai-mark { background-image: var(--m-error); }
 
 /* 일하는 중: 마스코트 둘레와 입력창 테두리에 빛이 돎 */
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }

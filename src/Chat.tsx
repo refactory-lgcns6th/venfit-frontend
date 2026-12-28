@@ -132,7 +132,6 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
-    let choosing = false
     const changed = new Set<string>()
     const answer = (change: (line: Line) => Line) => setLines((all) => {
       const last = all.at(-1)!
@@ -157,7 +156,6 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           setUnread((all) => all.filter((d) => d !== purchaseRequestId))
           answer((l) => ({ ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] }))
         } else if (type === 'item.choice') {
-          choosing = true
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
@@ -190,7 +188,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       })
     } finally {
       if (!signal.aborted || signal.reason === 'stop') onTurnEnd()
-      still.current = choosing
+      still.current = !!thread.current?.querySelector('.choice li button, .choice .pick')
       for (const d of changed) void showDraft(d)
     }
   }
@@ -242,7 +240,14 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음
   useEffect(() => {
     const t = thread.current!
-    const resized = new ResizeObserver(() => { if (stick.current && !still.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
+    const resized = new ResizeObserver(() => {
+      if (!stick.current || t.querySelector('.home')) return
+      if (still.current && t.scrollHeight - t.scrollTop - t.clientHeight >= 4) {
+        stick.current = still.current = false // 위로 올렸을 때처럼, 맨 아래로 가면 다시 따라 내려감
+        return anchor()
+      }
+      t.scrollTop = t.scrollHeight
+    })
     resized.observe(t)
     resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
@@ -253,6 +258,13 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
+  const notice = failure && (
+    <div className={failure.calm ? undefined : 'error'} role={failure.calm ? 'status' : 'alert'}>
+      <p>{failure.text}</p>{failure.actions?.map((a) => (
+        <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
+      ))}
+    </div>
+  )
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
     <main className="main">
@@ -266,6 +278,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {/* 초안 카드가 늦게 떠도 안내가 화면 밖으로 밀리지 않게 카드 위에 둠 */}
+                {l.drafts && l === lines.at(-1) && notice}
                 {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} onReload={() => void showDraft(d)} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
@@ -273,14 +287,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}
           {waiting && <div className="msg-ai working"><span className="ai-mark" aria-hidden="true" /><p className="muted">요청을 읽고 있어요</p></div>}
-          {failure && (
-            <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
-              <span className="ai-mark" aria-hidden="true" />
-              <div><p>{failure.text}</p>{failure.actions?.map((a) => (
-                <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); (e.currentTarget.closest('main')!.querySelector('textarea') ?? thread.current!).focus() }}>{a.label}</button>
-              ))}</div>
-            </div>
-          )}
+          {notice && !lines.at(-1)?.drafts && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" />{notice}</div>}
         </div>
       </div>
       <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
