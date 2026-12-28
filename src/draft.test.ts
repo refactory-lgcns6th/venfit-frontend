@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, nameOf, resultOf, rowsOf, saveLine, specsOf, upToDate, type Draft } from './draft.ts'
+import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -43,4 +43,25 @@ test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래�
   assert.equal(upToDate(next, 3), next)
   // 버전 2를 못 읽은 채 1을 들고 있던 경우
   assert.equal(upToDate(saveLine({ ...draft, versionNo: 1 }, 2, 'a', saved), 3), undefined)
+})
+
+test('삭제한 품목만 초안에서 뺌', () => {
+  const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'READY' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'CONFIRM_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
+  const next = saveLine(draft, 2, 'a', { versionNo: 3 })
+  assert.deepEqual([next.versionNo, next.lines], [3, [draft.lines[1]]])
+})
+
+test('수량을 소수 3자리 문자열로 바꾸고, 수량으로 읽을 수 없으면 받지 않음', () => {
+  assert.deepEqual(['200', '1,500', '0.5', '007', '12.345'].map(qtyOf), ['200.000', '1500.000', '0.500', '7.000', '12.345'])
+  for (const text of ['', '0', '0.000', '-1', '1,5', '1.2345', '2박스', '1e3']) assert.equal(qtyOf(text), undefined, text)
+})
+
+test('바꾼 항목만 담고, 있던 값을 비우면 저장하지 않음', () => {
+  const line = { requestedQty: '200.000', requestedUom: 'EA', requestedDeliveryDate: null }
+  assert.deepEqual(editOf(line, {}), { body: {} })
+  assert.deepEqual(editOf(line, { requestedQty: '200.0', requestedUom: ' EA ', requestedDeliveryDate: '' }), { body: {} })
+  assert.deepEqual(editOf(line, { requestedQty: '1,000', requestedUom: 'EA', requestedDeliveryDate: '2027-01-15' }), { body: { requestedQty: '1000.000', requestedDeliveryDate: '2027-01-15' } })
+  assert.deepEqual(editOf(line, { requestedUom: ' ' }), { wrong: 'requestedUom' })
+  assert.deepEqual(editOf(line, { requestedQty: '0' }), { wrong: 'requestedQty' })
 })

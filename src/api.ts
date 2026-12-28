@@ -20,7 +20,9 @@ type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number; sign
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-async function request(method: 'GET' | 'POST', path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
+async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
   const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
@@ -38,7 +40,7 @@ async function request(method: 'GET' | 'POST', path: string, accept: string, { b
   throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
 }
 
-async function json(method: 'GET' | 'POST', path: string, options: Options) {
+async function json(method: Method, path: string, options: Options) {
   const res = await request(method, path, 'application/json', options)
   if (res.status === 204) return {}
   const body = await res.json().catch(() => null)
@@ -47,7 +49,7 @@ async function json(method: 'GET' | 'POST', path: string, options: Options) {
   return body
 }
 
-export const api = async <T>(method: 'GET' | 'POST', path: string, options: Options = {}): Promise<T> => (await json(method, path, options)).data
+export const api = async <T>(method: Method, path: string, options: Options = {}): Promise<T> => (await json(method, path, options)).data
 
 // partial이면 일부를 불러오지 못한 것이라 빈 목록이어도 없음으로 표시하지 않음
 export async function apiPage<T>(path: string, options: Options = {}): Promise<{ items: T[]; nextCursor: string | null; partial: boolean }> {

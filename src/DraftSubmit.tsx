@@ -9,6 +9,9 @@ type Props = {
   draft: Draft
   outdated: boolean // 최신 내용을 불러오지 못함
   locked: boolean // 답변을 받는 중이거나 저장하는 중
+  editing: boolean // 저장하지 않은 내용이 등록에서 빠지지 않게, 품목을 고치는 동안 버튼을 숨김
+  result?: Result
+  onResult: (result?: Result) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
   onEnded: () => void // 등록했거나 취소해서 더 바꿀 수 없음
@@ -16,15 +19,14 @@ type Props = {
 }
 
 // 요청자가 여기서 누를 때만 ERP에 등록되거나 초안이 취소됨
-export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onEnded, onSignedOut }: Props) {
+export function DraftSubmit({ draft, outdated, locked, editing, result, onResult, onReload, onSaving, onEnded, onSignedOut }: Props) {
   const { purchaseRequestId, versionNo } = draft
-  const [result, setResult] = useState<Result>()
   const [pressed, setPressed] = useState<number>() // 요청자가 버튼을 누를 때 보고 있던 버전
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const ask = useRef<HTMLDialogElement>(null) // 취소할지 묻는 창
   const id = useId()
   const keys = useRef(new Map<string, string>())
-  const { known, state, refused, waiting, unknown, fix, canSubmit, changed } = standingOf(draft, outdated, result, pressed)
+  const { known, state, refused, waiting, unknown, fix, open, canSubmit, changed } = standingOf(draft, outdated, result, pressed)
   const { box, live } = useResult((status?.error && status) || known)
 
   const run = async (what: 'submit' | 'check' | 'cancel') => {
@@ -46,11 +48,11 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onEnd
       // 다시 등록하다 실패하면 조회된 거절이 앞선 요청의 것일 수 있음. 같은 요청 키를 그대로 둠
       const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code] && failed.code !== 'IDEMPOTENCY_CONFLICT'
       if (now && !earlier) {
-        setResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined, cancelling: what === 'cancel' || (what === 'check' && known?.cancelling) })
+        onResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined, cancelling: what === 'cancel' || (what === 'check' && known?.cancelling) })
         setStatus(null)
         if (now.status === 'CORRECTION_WAIT') keys.current.clear() // 등록되지 않은 것이 확인돼 새 요청으로 보냄
       } else {
-        if (!now) setResult(undefined)
+        if (!now) onResult(undefined)
         setStatus({ text: failed?.message ?? '아직 등록되지 않았어요. 내용을 확인해 주세요.', error: true })
       }
     } catch {
@@ -60,7 +62,6 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onEnd
     }
   }
 
-  const cancellable = !outdated && (refused || ['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT'].includes(state))
   return (
     <div className="submit" ref={box} tabIndex={-1} role="group" aria-label="ERP 등록과 취소">
       <div ref={live} role="status">
@@ -84,9 +85,10 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onEnd
         {outdated && <p className="err">최신 내용을 불러오지 못했어요. 위 내용은 예전 것일 수 있어요.</p>}
       </div>
       {outdated && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
-      {canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void run('submit')}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
+      {editing && canSubmit && <p className="note">고치던 내용을 저장하거나 돌아가면 등록할 수 있어요.</p>}
+      {!editing && canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void run('submit')}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
       {(waiting || unknown) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run('check')}>등록 결과 확인</button>}
-      {cancellable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => ask.current!.showModal()}>초안 취소</button>}
+      {!editing && open && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => ask.current!.showModal()}>초안 취소</button>}
       <dialog ref={ask} aria-labelledby={id}>
         <h2 id={id}>구매요청 초안을 취소할까요?</h2>
         <p>취소하면 되돌릴 수 없어요. 다시 필요하면 새로 요청해 주세요.</p>
