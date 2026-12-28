@@ -6,11 +6,11 @@ type Props = {
   channel: Channel
   prNo?: string
   status?: string // 이 대화에서 만드는 초안의 상태. 있으면 조회하지 않음
-  turns: number // 답변이 끝날 때마다 늘어남
+  changes: number // 단계가 바뀌었을 수 있을 때마다 늘어남
   onSignedOut: () => void
 }
 
-export function StageBar({ channel, prNo, status, turns, onSignedOut }: Props) {
+export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props) {
   const [read, setRead] = useState<{ prNo: string; row?: RequestRow; failed?: boolean }>()
   const asked = status ? undefined : prNo
 
@@ -29,12 +29,12 @@ export function StageBar({ channel, prNo, status, turns, onSignedOut }: Props) {
       },
     )
     return () => stop.abort()
-  }, [asked, turns])
+  }, [asked, changes])
 
   const got = asked && read?.prNo === asked ? read : undefined
   if (got?.failed) return <p className="top-note" role="status">진행 단계를 불러오지 못했어요.</p>
-  if (got?.row?.status === 'DELETED') return <p className="top-note">ERP에서 삭제됨</p>
   const at = status ?? got?.row?.status
+  if (at === 'DELETED') return <p className="top-note">ERP에서 삭제됨</p>
   const stages = at && stagesOf(channel, at, got?.row?.stage)
   if (!stages) return null
   const { steps, done } = stages

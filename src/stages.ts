@@ -13,8 +13,11 @@ export function stagesOf(channel: Channel, status: string, stage: string | null 
   return status === 'REGISTERED' ? { steps: Object.values(BUYING), done: Object.keys(BUYING).indexOf(stage!) + 1 } : undefined
 }
 
-// 등록을 누른 뒤의 상태는 초안을 다시 읽기 전에 먼저 알게 됨. 등록 전으로 돌아왔으면 초안의 상태를 씀
-export const statusNow = (draft?: string, seen?: string) => {
-  if (draft === 'REGISTERED' || draft === 'CANCELLED' || draft === 'DELETED') return draft
-  return seen && seen !== 'CORRECTION_WAIT' ? seen : draft
+type At = { status: string; versionNo: number }
+export const FINAL = ['REGISTERED', 'CANCELLED', 'DELETED']
+
+// 등록을 누른 뒤의 상태(seen)는 초안을 다시 읽기 전에 먼저 알게 됨. 끝난 상태가 아니면 같은 버전에만 맞음
+export const statusNow = (draft?: At, seen?: At) => {
+  if (draft && FINAL.includes(draft.status)) return draft.status
+  return seen && (FINAL.includes(seen.status) || seen.versionNo === draft?.versionNo) ? seen.status : draft?.status
 }

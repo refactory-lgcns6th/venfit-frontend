@@ -17,9 +17,12 @@ test('취소되거나 삭제되면 단계가 없음', () => {
   assert.equal(stagesOf('BUYER', 'DELETED', 'RFQ'), undefined)
 })
 
-test('등록을 누른 뒤에는 확인한 상태를, 거절된 뒤에는 초안의 상태를 씀', () => {
-  assert.equal(statusNow('CONFIRM_WAIT', 'REGISTERED'), 'REGISTERED')
-  assert.equal(statusNow('REGISTERED', 'RESULT_WAIT'), 'REGISTERED')
-  assert.equal(statusNow('ANSWER_WAIT', 'CORRECTION_WAIT'), 'ANSWER_WAIT')
-  assert.equal(statusNow('CONFIRM_WAIT'), 'CONFIRM_WAIT')
+test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 때만 씀', () => {
+  const at = (status: string, versionNo: number) => ({ status, versionNo })
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1), at('REGISTERED', 1)), 'REGISTERED')
+  assert.equal(statusNow(at('REGISTERED', 1), at('RESULT_WAIT', 1)), 'REGISTERED')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1), at('RESULT_WAIT', 1)), 'RESULT_WAIT')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 2), at('RESULT_WAIT', 1)), 'CONFIRM_WAIT')
+  assert.equal(statusNow(undefined, at('CANCELLED', 1)), 'CANCELLED')
+  assert.equal(statusNow(at('CONFIRM_WAIT', 1)), 'CONFIRM_WAIT')
 })

@@ -13,7 +13,7 @@ type Props = {
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void
-  onStatus: (status: string) => void
+  onStatus: (status: string, versionNo: number) => void
   onSignedOut: () => void
 }
 

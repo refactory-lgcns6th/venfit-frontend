@@ -96,8 +96,8 @@ createServer(async (req, res) => {
       if (name === '장애') return fail('ERP_UNAVAILABLE', '대화 목록을 불러오지 못했습니다.')
       if (name === '일부') return json(200, { data: [], meta: { partial: true, failedSources: ['purchase_request'] } })
       const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
-      const from = Number(q.get('cursor') ?? 0)
-      return json(200, { data: found.slice(from, from + 20), meta: { nextCursor: from + 20 < found.length ? String(from + 20) : null, partial: false } })
+      const from = Number(q.get('cursor') ?? 0), limit = Number(q.get('limit') ?? 20)
+      return json(200, { data: found.slice(from, from + limit), meta: { nextCursor: from + limit < found.length ? String(from + limit) : null, partial: false } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
