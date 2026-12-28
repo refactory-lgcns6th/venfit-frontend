@@ -41,7 +41,8 @@ test('끝난 추천에서만 고르고, 대체 모델 결과는 재확인이 필
   assert.equal(needsAck(run({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })), false)
 })
 
-test('모르는 오류는 서버 문장을 그대로 보여 줌', () => {
+test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 확인하라고 보여 줌', () => {
+  for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.match(refusedOf({ code, message: '다시 시도해 주세요.' }), /확인하지 못했어요/)
   assert.match(refusedOf({ code: 'RFQ_ALREADY_SENT', message: 'x' }), /이미 보낸/)
   assert.equal(refusedOf({ code: 'ERP_UNAVAILABLE', message: '잠시 뒤 다시 시도해 주세요.' }), '잠시 뒤 다시 시도해 주세요.')
 })

@@ -56,7 +56,9 @@ const REFUSED: Record<string, string> = {
   VENDOR_NOT_ELIGIBLE: '지금은 고를 수 없는 업체예요. 바뀐 추천 결과를 확인해 주세요.',
   LINE_CLOSED: '끝난 업무라 업체를 바꿀 수 없어요.',
 }
-export const refusedOf = ({ code, message }: { code: string; message: string }) => REFUSED[code] ?? message
+// 응답을 받지 못하면 저장됐을 수도 있어 다시 누르라고 하지 않음. 시간 초과는 ApiError가 아니라 code가 문자열이 아님
+export const refusedOf = ({ code, message }: { code: unknown; message: string }) =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : REFUSED[code] ?? message
 
 export const excludedOf = (run: Run) => run.vendors.length < 5 && run.exclusions.length
   ? run.exclusions.map((e) => `${EXCLUDED[e.reason] ?? '기타'} ${e.count}곳`).join(' · ')
