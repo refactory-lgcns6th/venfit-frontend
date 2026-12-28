@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { EvidencePanel } from './EvidencePanel'
+import { MailPanel } from './MailPanel'
 import { forget, RfqForm } from './RfqForm'
 import { choosable, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
 import { rejectedOf, underway, type Rfq } from './rfq'
@@ -32,6 +33,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const [pending, setPending] = useState<Pending[]>([]) // 아직 저장하지 못한 것. 누른 순서대로임
   const [refused, setRefused] = useState<string[]>([])
   const [shown, setShown] = useState<{ evalRunId: string; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
+  const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string }>() // 메일을 보는 업체
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
@@ -104,6 +106,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const choose = (v: Target, on: boolean) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
     const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `${path}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
     setSelected(selectedVendorIds)
+    if (!on && sent.some((x) => x.vendorId === v.vendorId)) reload() // 초안도 함께 닫힘
     if (on && !selectedVendorIds.includes(v.vendorId)) setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`]) // 선택 목록에는 초안을 만들기 전인 업체만 옴
   })
 
@@ -168,6 +171,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
+  const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
   return (
@@ -196,7 +200,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
                         choose(v, e.target.checked)
                       }} /></label></td>
                     )}
-                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}</span>}</th>
+                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}{mailLink(going)}</span>}</th>
                     <td>{spec.text}{spec.sub && <span>{spec.sub}</span>}</td>
                     <td>{judged.text}{judged.sub && <span>{judged.sub}</span>}</td>
                     <td className="why">{v.reason} <button type="button" className="link" aria-label={`${nameOf(v)} 근거 보기`} aria-haspopup="dialog" onClick={() => setShown({ evalRunId: run.evalRunId, vendor: v })}>근거 보기</button></td>
@@ -219,7 +223,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
           choose(v, false)
         }}>대상에서 빼기</button></p>
       ))}
-      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v) => `${v.name} ${v.text}`).join(', ')}</p>}
+      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}</span>)}</p>}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
         <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
@@ -244,6 +248,17 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       {run && choosable(run) && run.hasMore && !readOnly && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
+      {mail && <MailPanel {...mail} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
+        box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
+        setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
+          const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)
+          return d && vendorIds?.length ? { ...d, vendorIds } : undefined
+        })
+        choose({ vendorId: mail.vendorId, vendorName: mail.name }, false)
+      } : undefined} onClose={() => {
+        setMail(undefined)
+        if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
       {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => {
         setShown(undefined)
         if (!document.activeElement?.matches('.why .link')) box.current!.focus({ preventScroll: true }) // 보는 동안 표가 바뀌어 누른 버튼이 사라짐

@@ -2,13 +2,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bodyOf, rejectedOf, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
-const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ kind: 'RFQ_MAIL', sentAt }] })
+const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
 const now = new Date('2026-12-28T00:00:00Z')
 
 test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 않음', () => {
   assert.deepEqual(underway(rfq(vendor(1, 'SELECTED'), vendor(2, 'REMOVED'), vendor(3, 'REPLY_WAIT'), vendor(4, 'NEW_STATUS'))).map((v) => [v.vendorId, v.text]), [[3, '회신 대기'], [4, '진행 중']])
   assert.deepEqual(underway(null), [])
+})
+
+test('다시 고른 업체는 닫힌 초안이 아니라 새 초안을 엶', () => {
+  const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'other', kind: 'REMINDER_MAIL', status: 'APPROVAL_WAIT' }] }
+  assert.deepEqual(underway(rfq(again, vendor(2, 'REPLY_WAIT', '2026-12-27T00:00:00Z'))).map((v) => [v.draftId, v.removable]), [['new', true], ['d2', false]])
 })
 
 test('고치지 않은 칸은 저장된 값을 보내고, 비운 칸은 비움', () => {
