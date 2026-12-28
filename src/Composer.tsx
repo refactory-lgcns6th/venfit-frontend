@@ -39,6 +39,7 @@ export function Composer({ initial, suggestions, working, blocked, onType, onSen
     if (working || blocked || !text.trim()) return
     onSend(text.trim())
     change('')
+    field.current!.focus() // 보내기 버튼이 사라지며 초점을 잃지 않게 함
   }
 
   return (
@@ -65,10 +66,11 @@ export function Composer({ initial, suggestions, working, blocked, onType, onSen
       </div>
       <div className="composer-bar">
         <span className="hint">Enter 보내기 · Shift+Enter 줄바꿈</span>
+        {/* key가 없으면 같은 버튼을 재사용해, 멈추기를 누르는 도중 보내기로 바뀌어 전송됨 */}
         {working
-          ? <button type="button" className="stop" onClick={(e) => { if (e.detail < 2) { onStop(); field.current!.focus() } }}><i />멈추기</button>
+          ? <button key="stop" type="button" className="stop" onClick={(e) => { if (e.detail < 2) { onStop(); field.current!.focus() } }}><i />멈추기</button>
           : (
-            <button type="submit" className="send" aria-label="보내기" disabled={blocked || !text.trim()}>
+            <button key="send" type="submit" className="send" aria-label="보내기" disabled={blocked || !text.trim()} onClick={(e) => { if (e.detail > 1) e.preventDefault() }}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" /></svg>
             </button>
           )}
