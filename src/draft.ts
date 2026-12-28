@@ -8,11 +8,17 @@ export type Draft = { purchaseRequestId: string; versionNo: number; status: stri
 
 const FIELD: Record<string, string> = { itemName: '품목명', erpItemCode: '품목코드', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
 
-// 품목명이 같고 규격만 다른 행이 있어 요청자가 쓴 원문을 먼저 씀
-export const nameOf = (line?: Pick<DraftLine, 'rawText' | 'itemName'>) => line?.rawText || line?.itemName
+// 품목명이 같고 규격만 다른 행이 있어 규격을 붙임. 원문의 수량은 고친 수량과 다를 수 있어 품목명을 모를 때만 씀
+export const nameOf = (line?: Pick<DraftLine, 'rawText' | 'itemName' | 'specs'>) => line?.itemName ? [line.itemName, specsOf(line.specs)].filter(Boolean).join(' · ') : line?.rawText
 
 // 이름을 모르는 항목은 답변 문장이 묻고 있으므로 영문 필드명을 드러내지 않음
 export const missingOf = (fields: string[]) => fields.map((f) => FIELD[f]).filter(Boolean).join(', ')
+
+// 되물은 항목 중 아직 부족한 것. 최신 초안을 모르면 되물은 그대로 보여 줌
+export const stillMissing = (draft: Draft | undefined, lineId: string, fields: string[]) => {
+  const line = draft?.lines.find((l) => l.purchaseRequestLineId === lineId)
+  return draft ? fields.filter((f) => line && (line.missingFields?.includes(f) ?? true)) : fields
+}
 
 // 고른 뒤 품목행 상태에 따라 요청자가 알아야 할 것
 export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'>) {
@@ -37,7 +43,7 @@ export function specsOf(specs: unknown): string {
   }).join(' · ')
 }
 
-const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
+export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
 
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
@@ -63,6 +69,7 @@ export function saveLine(draft: Draft, before: number, lineId: string, { version
 }
 
 export type Edit = { requestedQty: string; requestedUom: string; requestedDeliveryDate: string }
+export type DraftEdit = { lineId: string; typed: Partial<Edit> } // 고치고 있는 품목행과 손댄 칸. 나머지 칸은 최신 초안을 따라감
 
 // 고치는 칸에 처음 보여 줄 값
 export const editable = (line: Pick<DraftLine, keyof Edit>): Edit => ({ requestedQty: line.requestedQty ? String(Number(line.requestedQty)) : '', requestedUom: line.requestedUom ?? '', requestedDeliveryDate: line.requestedDeliveryDate?.slice(0, 10) ?? '' })

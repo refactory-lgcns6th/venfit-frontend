@@ -85,7 +85,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
         {outdated && <p className="err">최신 내용을 불러오지 못했어요. 위 내용은 예전 것일 수 있어요.</p>}
       </div>
       {outdated && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
-      {editing && canSubmit && <p className="note">고치던 내용을 저장하거나 돌아가면 등록할 수 있어요.</p>}
+      {editing && open && <p className="note">고치던 내용을 저장하거나 돌아가면 {canSubmit ? '등록하거나 취소할' : '초안을 취소할'} 수 있어요.</p>}
       {!editing && canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void run('submit')}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
       {(waiting || unknown) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run('check')}>등록 결과 확인</button>}
       {!editing && open && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => ask.current!.showModal()}>초안 취소</button>}

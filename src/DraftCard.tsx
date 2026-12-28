@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { nameOf, type Draft, type DraftLine } from './draft'
+import { nameOf, type Draft, type DraftEdit, type DraftLine } from './draft'
 import { DraftItem } from './DraftItem'
 import { DraftSubmit } from './DraftSubmit'
 import { standingOf, type Result } from './submit'
@@ -8,6 +8,8 @@ type Props = {
   draft?: Draft // 없으면 아직 불러오는 중
   failed: boolean
   locked: boolean // 답변을 받는 중이거나 저장하는 중
+  edit?: DraftEdit
+  onEdit: (edit?: DraftEdit) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void
@@ -16,13 +18,12 @@ type Props = {
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed, locked, onReload, onSaved, onSaving, onEnded, onSignedOut }: Props) {
+export function DraftCard({ draft, failed, locked, edit, onEdit, onReload, onSaved, onSaving, onEnded, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   const [result, setResult] = useState<Result>() // 등록하거나 취소한 결과
-  const [edit, setEdit] = useState<string>() // 고치고 있는 품목행
   const [removed, setRemoved] = useState('')
   const open = !!draft && standingOf(draft, failed, result).open
-  const editing = (open || failed) && draft?.lines.some((l) => l.purchaseRequestLineId === edit) ? edit : undefined
+  const editing = (open || failed) && draft?.lines.some((l) => l.purchaseRequestLineId === edit?.lineId) ? edit : undefined
   return (
     <section className="draft" ref={box} tabIndex={-1} aria-label={`구매요청 초안${draft?.lines[0] ? `: ${nameOf(draft.lines[0])}` : ''}`}>
       <div role="status">{!draft && !failed && <p className="note">구매요청 초안을 불러오고 있어요.</p>}{!draft && failed && <p className="err">구매요청 초안을 불러오지 못했어요.</p>}{draft && <span className="sr">구매요청 초안을 불러왔어요.</span>}</div>
@@ -30,7 +31,7 @@ export function DraftCard({ draft, failed, locked, onReload, onSaved, onSaving, 
       {draft && <>
         <p><b>구매요청 초안</b> <span>품목 {draft.lines.length}개</span></p>
         <ul>
-          {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(id) => { setRemoved(''); setEdit(id) }} onReload={onReload} onSaved={onSaved} onRemoved={(name) => { setRemoved(`${name}: 초안에서 삭제했어요.`); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
+          {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
         </ul>
         <div role="status">{removed && <p className="note">{removed}</p>}</div>
         <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onEnded={onEnded} onSignedOut={onSignedOut} />

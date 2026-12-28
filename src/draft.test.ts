@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, upToDate, type Draft } from './draft.ts'
+import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
 })
 
-test('품목명이 같은 행도 원문으로 구분함', () => {
-  assert.equal(nameOf({ rawText: '육각볼트 M8 100개', itemName: '육각볼트' }), '육각볼트 M8 100개')
+test('품목명이 같은 행은 규격으로 구분하고, 품목명을 모르면 원문을 씀', () => {
+  assert.equal(nameOf({ rawText: '밸브 DN20 200개', itemName: '밸브', specs: 'DN20' }), '밸브 · DN20')
+  assert.equal(nameOf({ rawText: '밸브 200개', itemName: '밸브' }), '밸브')
+  assert.equal(nameOf({ rawText: '밸브 200개', itemName: null }), '밸브 200개')
   assert.equal(nameOf(undefined), undefined)
 })
 
@@ -64,4 +66,13 @@ test('바꾼 항목만 담고, 있던 값을 비우면 저장하지 않음', () 
   assert.deepEqual(editOf(line, { requestedQty: '1,000', requestedUom: 'EA', requestedDeliveryDate: '2027-01-15' }), { body: { requestedQty: '1000.000', requestedDeliveryDate: '2027-01-15' } })
   assert.deepEqual(editOf(line, { requestedUom: ' ' }), { wrong: 'requestedUom' })
   assert.deepEqual(editOf(line, { requestedQty: '0' }), { wrong: 'requestedQty' })
+})
+
+test('되물은 항목은 아직 부족한 것만 남기고, 최신 초안을 모르면 그대로 둠', () => {
+  const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 1, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a', missingFields: ['requestedQty'] }] }
+  const asked = ['requestedQty', 'requestedDeliveryDate']
+  assert.deepEqual(stillMissing(draft, 'a', asked), ['requestedQty'])
+  assert.deepEqual(stillMissing(draft, '삭제한 품목', asked), [])
+  assert.deepEqual(stillMissing(undefined, 'a', asked), asked)
 })

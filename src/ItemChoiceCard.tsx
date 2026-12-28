@@ -11,7 +11,7 @@ type Props = {
   line?: DraftLine
   stale: boolean // 같은 품목의 새 후보가 아래에 나옴
   ended: boolean // 등록했거나 취소한 구매요청
-  removed: boolean // 초안에서 삭제한 품목
+  draft?: Draft // 최신 내용을 불러왔을 때만 있음
   locked: boolean // 답변을 받는 중이거나 다른 품목을 저장하는 중
   versions: Map<string, number>
   readDraft: (purchaseRequestId: string) => Promise<Draft>
@@ -21,7 +21,7 @@ type Props = {
 }
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
-export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, removed, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
+export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, draft, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
   const [done, setDone] = useState<{ title: string; saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'> } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
@@ -54,7 +54,9 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     }
   }
 
-  const detail = done && resultOf(line ?? done.saved) // 고른 뒤 초안에서 수량을 고칠 수 있음
+  const current = draft?.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId)
+  const removed = !!draft && !current
+  const detail = done && resultOf(current ?? done.saved) // 고른 뒤 초안에서 수량을 고칠 수 있음
   const open = !done && !stale && !ended && !removed && !!purchaseRequestId
   const prompt = stale ? '아래에 새로 찾은 결과가 있어요.'
     : removed ? '초안에서 삭제한 품목이에요.'

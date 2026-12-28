@@ -3,7 +3,7 @@ import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } 
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
 import { DraftCard } from './DraftCard'
-import { missingOf, nameOf, saveLine, upToDate, type Draft, type DraftLine, type ItemChoice } from './draft'
+import { missingOf, nameOf, saveLine, stillMissing, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice } from './draft'
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
@@ -14,7 +14,7 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[] }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestId?: string; purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[] }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
@@ -38,6 +38,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastDraft = useRef<string>(undefined)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
+  const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
   const [ended, setEnded] = useState<string[]>([]) // 여기서 등록했거나 취소한 구매요청
@@ -179,7 +180,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
         } else if (type === 'action.suggested' && channel === 'BUYER' && isHold(data)) {
           answer((l) => ({ ...l, holds: [...l.holds ?? [], data] }))
         } else if (type === 'clarification') {
-          answer((l) => ({ ...l, missing: [...l.missing ?? [], data as { purchaseRequestLineId: string; fields: string[] }] }))
+          answer((l) => ({ ...l, missing: [...l.missing ?? [], { ...data as { purchaseRequestLineId: string; fields: string[] }, purchaseRequestId: lastDraft.current }] }))
         } else if (type === 'turn.completed') {
           completed = true
           break // 서버가 연결을 늦게 닫아도 기다리지 않음
@@ -266,7 +267,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
   const isEnded = (purchaseRequestId = '') => ended.includes(purchaseRequestId) || ['REGISTERED', 'CANCELLED', 'DELETED'].includes(drafts[purchaseRequestId]?.status)
-  const isRemoved = ({ purchaseRequestId = '', purchaseRequestLineId }: { purchaseRequestId?: string; purchaseRequestLineId: string }) => !draftLines[purchaseRequestLineId] && !!upToDate(drafts[purchaseRequestId], versions.current.get(purchaseRequestId)!)
+  const freshOf = ({ purchaseRequestId, purchaseRequestLineId }: { purchaseRequestId?: string; purchaseRequestLineId: string }) => {
+    const d = draftLines[purchaseRequestLineId]?.purchaseRequestId ?? purchaseRequestId ?? ''
+    return upToDate(drafts[d], versions.current.get(d)!)
+  }
   const locked = phase !== 'idle' || saving || settling > 0
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && phase === 'idle' && !failure
@@ -280,10 +284,13 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
-                {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
+                {l.missing?.map((m, i) => {
+                  const fields = missingOf(stillMissing(freshOf(m), m.purchaseRequestLineId, m.fields))
+                  return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>
+                })}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onEnded={() => setEnded((all) => [...all, d])} onSignedOut={onSignedOut} />)}
-                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} removed={isRemoved(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onEnded={() => setEnded((all) => [...all, d])} onSignedOut={onSignedOut} />)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
