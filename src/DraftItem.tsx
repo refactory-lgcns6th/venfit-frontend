@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
-import { amount, editOf, editable, missingOf, nameOf, resultOf, rowsOf, type Draft, type DraftEdit, type DraftLine, type Edit } from './draft'
+import { amount, editOf, editable, missingOf, nameOf, resultOf, rowsOf, specsOf, type Draft, type DraftEdit, type DraftLine, type Edit } from './draft'
 import { caughtUp } from './submit'
 import { useResult } from './useResult'
 
@@ -24,7 +24,7 @@ type Props = {
 // 초안의 품목 하나. 수량·단위·희망 입고일을 고치거나(U-011) 지움(U-012)
 export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit, onReload, onSaved, onRemoved, onSaving, onSignedOut }: Props) {
   const lineId = line.purchaseRequestLineId
-  const name = nameOf(line) ?? '품목'
+  const name = nameOf(line)!
   const mine = editing?.lineId === lineId
   const typed = mine ? editing.typed : {}
   const [status, setStatus] = useState<{ text: string; error?: boolean; busy?: boolean; wrong?: keyof Edit } | null>(null)
@@ -98,7 +98,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
   return (
     <li>
       <div className="item" ref={box} tabIndex={-1} role="group" aria-label={name}>
-        <b>{line.itemName || name}</b>
+        <b>{name}</b>
         <dl>
           {rowsOf(line).map(({ label, value, check }) => (
             <div key={label}><dt>{label}</dt><dd>{value}{check && <span className="check">{value && ' · '}확인 필요</span>}</dd></div>
@@ -120,7 +120,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
         <div ref={live} role="status">{status && (open || outdated) && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}</div>
         <dialog ref={ask} aria-labelledby={id}>
           <h2 id={id}>이 품목을 삭제할까요?</h2>
-          <p>{[name, amount(line.requestedQty, line.requestedUom)].filter(Boolean).join(' · ')}</p>
+          <p>{[name, specsOf(line.specs), amount(line.requestedQty, line.requestedUom)].filter(Boolean).join(' · ')}</p>
           <button type="button" className="btn btn-sec" onClick={() => ask.current!.close()}>돌아가기</button>
           <button type="button" className="btn btn-pri" disabled={locked} onClick={() => { ask.current!.close(); void put() }}>삭제하기</button>
         </dialog>

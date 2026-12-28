@@ -245,7 +245,7 @@ createServer(async (req, res) => {
     await wait(300)
     if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
     if (req.headers['if-match'] !== String(draft.versionNo)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
-    if (['REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
+    if (['SUBMITTING', 'RESULT_WAIT', 'REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
     if (draft.edit === '저장 오류') { draft.edit = undefined; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
     draft.versionNo += 1
     if (!pr[3]) {

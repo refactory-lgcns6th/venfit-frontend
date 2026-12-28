@@ -1,15 +1,15 @@
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
-  purchaseRequestId: string; purchaseRequestLineId: string; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
+  purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
 const FIELD: Record<string, string> = { itemName: '품목명', erpItemCode: '품목코드', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
 
-// 품목명이 같고 규격만 다른 행이 있어 규격을 붙임. 원문의 수량은 고친 수량과 다를 수 있어 품목명을 모를 때만 씀
-export const nameOf = (line?: Pick<DraftLine, 'rawText' | 'itemName' | 'specs'>) => line?.itemName ? [line.itemName, specsOf(line.specs)].filter(Boolean).join(' · ') : line?.rawText
+// 품목명과 규격이 모두 같은 행도 있어 번호를 붙임. 원문의 수량은 고친 수량과 다를 수 있어 품목명을 모를 때만 씀
+export const nameOf = (line?: Pick<DraftLine, 'lineNo' | 'rawText' | 'itemName'>) => line && `${line.lineNo}. ${line.itemName || line.rawText}`
 
 // 이름을 모르는 항목은 답변 문장이 묻고 있으므로 영문 필드명을 드러내지 않음
 export const missingOf = (fields: string[]) => fields.map((f) => FIELD[f]).filter(Boolean).join(', ')
