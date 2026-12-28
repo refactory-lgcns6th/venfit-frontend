@@ -35,7 +35,8 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
-  const [drafted, setDrafted] = useState<number[]>() // 방금 초안을 만든 업체
+  const [rfqBusy, setRfqBusy] = useState(true)
+  const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
@@ -44,13 +45,14 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
     const stop = new AbortController()
     let before = 0
     setBusy(true)
+    setRfqBusy(true)
     const ready = Promise.resolve(queues.get(lineId))
     const onError = (show: (failed: boolean) => void) => (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       show(true)
     }
-    const table = ready.then(() => {
+    void ready.then(() => {
       before = edits.current
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
@@ -62,16 +64,19 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
         setFailed(false)
       },
       onError(setFailed),
-    )
-    // U-022. 추천과 따로 실패해도 표는 볼 수 있게 함
-    const line = ready.then(() => api<{ rfq: Rfq | null }>('GET', path, { signal: stop.signal })).then(
+    ).then(() => { if (!stop.signal.aborted) setBusy(false) })
+    // U-022. 추천과 따로 늦거나 실패해도 표는 쓸 수 있게 함
+    void ready.then(() => api<{ rfq: Rfq | null }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })).then(
       ({ rfq }) => {
         setRfq(rfq)
         setRfqFailed(false)
       },
       onError(setRfqFailed),
-    )
-    void Promise.all([table, line]).then(() => { if (!stop.signal.aborted) setBusy(false) })
+    ).then(() => {
+      if (stop.signal.aborted) return
+      setRfqBusy(false)
+      setDrafted((d) => d && { ...d, seen: true })
+    })
     return () => stop.abort()
   }, [lineId, changes, tries])
 
@@ -110,6 +115,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
 
   const reload = () => {
     setBusy(true) // 다시 읽기 전에 결과를 말하지 않음
+    setRfqBusy(true)
     setTries((n) => n + 1)
   }
   // U-043
@@ -125,9 +131,9 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
     unsure: '초안을 다 만들었는지 확인하지 못했어요.',
     halted: '초안을 끝까지 만들지 못했어요. 업체별 상태를 확인해 주세요.',
     refusedOf: rejectedOf,
-    onEnd: (done) => {
-      if (done) forget(lineId)
-      setDrafted(done)
+    onEnd: (vendorIds) => {
+      if (vendorIds) forget(lineId)
+      setDrafted(vendorIds && { vendorIds })
       reload()
     },
     onSignedOut,
@@ -144,6 +150,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const recheck = () => {
     begin()
     setFound(undefined)
+    setDrafted(undefined) // 다시 읽은 뒤에는 서버가 알려 준 상태를 따름
     more.recheck()
     draft.recheck()
     setTries((n) => n + 1)
@@ -152,12 +159,14 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
   const added = found && run?.evalRunId === found.evalRunId ? run.vendors.length - found.before : undefined
   const late = added === 0 && !!run?.hasMore && !failed && !busy
   const sent = underway(rfq)
-  const made = drafted && sent.filter((v) => drafted.includes(v.vendorId)).length
-  const unseen = made === 0 && !busy && !rfqFailed // 초안을 만들었는데 조회 결과가 늦음
+  const drafting = draft.task?.about ?? (drafted && !drafted.seen ? drafted.vendorIds : []) // 결과를 읽을 때까지 만드는 중으로 봄
+  const made = drafted?.seen && !rfqFailed ? sent.filter((v) => drafted.vendorIds.includes(v.vendorId)).length : undefined
+  const unseen = made === 0 // 초안을 만들었는데 조회 결과가 늦음
+  const chosen = selected.filter((id) => !drafting.includes(id) && !sent.some((v) => v.vendorId === id)) // 아직 초안을 요청하지 않은 업체
   const pickable = !!run && choosable(run) && !readOnly
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
-  const elsewhere = selected.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
+  const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
@@ -177,11 +186,12 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
               {run.vendors.map((v) => {
                 const [spec, judged] = [specOf(v), judgedOf(v)]
                 const going = sent.find((x) => x.vendorId === v.vendorId)
-                const checked = !!going || (pending.findLast((p) => p.vendorId === v.vendorId)?.on ?? selected.includes(v.vendorId))
+                const locked = !!going || drafting.includes(v.vendorId)
+                const checked = locked || (pending.findLast((p) => p.vendorId === v.vendorId)?.on ?? selected.includes(v.vendorId))
                 return (
                   <tr key={v.vendorId}>
                     {pickable && (
-                      <td><label className="pick"><input type="checkbox" aria-label={`${nameOf(v)} 견적요청 대상`} checked={checked} disabled={!!going || (blocked && !checked)} onChange={(e) => {
+                      <td><label className="pick"><input type="checkbox" aria-label={`${nameOf(v)} 견적요청 대상`} checked={checked} disabled={locked || (blocked && !checked)} onChange={(e) => {
                         if (blocked) box.current!.focus({ preventScroll: true }) // 해제하면 잠겨서 초점을 잃음
                         choose(v, e.target.checked)
                       }} /></label></td>
@@ -199,7 +209,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       )}
       {pickable && (
         <div role="status">
-          <p>{pending.length ? '저장하고 있어요.' : selected.length ? `${selected.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
+          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
           {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
         </div>
       )}
@@ -210,15 +220,16 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
         }}>대상에서 빼기</button></p>
       ))}
       {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v) => `${v.name} ${v.text}`).join(', ')}</p>}
-      {pickable && !blocked && !!selected.length && !draft.task && !draft.stuck?.recheck && !unseen && !rfqFailed && rfq !== undefined && (
-        <RfqForm lineId={lineId} rfq={rfq} vendorIds={selected} locked={busy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, selected) }} />
+      {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
+        <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
       <div role="status">
-        {draft.task && !draft.stuck && <p>견적요청 메일 초안을 만들고 있어요.</p>}
+        {!!drafting.length && !draft.stuck && <p>{drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.</p>}
+        {rfq === undefined && !rfqFailed && pickable && !!chosen.length && <p className="note">견적요청 상태를 불러오고 있어요.</p>}
         {!!made && <p>{made}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && <p className="err">{draft.stuck.text}</p>}
-        {rfqFailed && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!selected.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
+        {rfqFailed && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
       {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
