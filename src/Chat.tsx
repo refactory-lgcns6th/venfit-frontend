@@ -49,6 +49,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number }>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
+  const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
@@ -113,7 +114,8 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
       setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
-      if (channel === 'BUYER' && c.currentStatus.length === 1) setLineId(c.currentStatus[0].purchaseRequestLineId)
+      setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
+      setReads((n) => n + 1)
       setPhase(c.isReadOnly ? 'closed' : 'idle')
       const again = c.resumable ? [{ label: '이어쓰기', run: () => void resume(c.isReadOnly ? 'closed' : 'idle') }] : []
       if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? (again.length ? '지난 대화예요. 이어쓰기를 누르면 하던 업무를 이어 갈 수 있어요.' : '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.'), calm: true, info: true, actions: again })
@@ -262,10 +264,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
-  // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음
+  // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면과 방금 다시 확인한 추천은 위부터 읽음
   useEffect(() => {
     const t = thread.current!
-    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
+    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home, .recommend:focus-within')) t.scrollTop = t.scrollHeight })
     resized.observe(t)
     resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
@@ -302,7 +304,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard lineId={lineId} changes={turns} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={turns + reads} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>

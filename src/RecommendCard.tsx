@@ -60,7 +60,7 @@ export function RecommendCard({ lineId, changes, onSignedOut }: Props) {
           </table>
         </div>
       )}
-      {run?.isFallbackModel && <p className="note">대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.</p>}
+      {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.</p>}
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남게 함 */}

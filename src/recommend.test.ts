@@ -12,7 +12,7 @@ test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () =
   for (const change of [{ result: 'LOOKUP_FAILED' as const }, { status: 'FAILED', result: null }]) assert.match(stateOf(run({ ...change, vendors: [] }))!.text, /없다는 뜻은 아니에요/)
 })
 
-test('모두 제외돼 사유가 비어 있어도 없다고 안내함', () => assert.equal(stateOf(run({ result: 'NONE', vendors: [] }))!.text, '조건에 맞는 업체가 없어요.'))
+test('모두 제외돼 사유가 비면 조건에 안 맞는다고 단정하지 않음', () => assert.equal(stateOf(run({ result: 'NONE', vendors: [] }))!.text, '추천할 수 있는 업체가 없어요.'))
 
 test('끝나지 않은 추천은 다시 확인할 수 있고, 업체가 있으면 안내가 없음', () => {
   assert.ok(stateOf()!.wait)

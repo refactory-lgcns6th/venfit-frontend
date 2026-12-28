@@ -39,7 +39,7 @@ export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
   if (run.status !== 'DONE') return { text: '업체를 찾고 있어요.', wait: true }
-  if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '조건에 맞는 업체가 없어요.' }
+  if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
 
