@@ -58,13 +58,14 @@ export function Composer({ initial, suggestions, working, blocked, onType, onSen
             if (e.nativeEvent.isComposing || e.keyCode === 229) return // 한글 조합을 끝내는 Enter는 보내기가 아님. Safari는 229로만 알 수 있음
             if (e.key === 'Tab' && !e.shiftKey && hit) { e.preventDefault(); change(hit) }
             else if (e.key === 'Escape') setDismissed(true)
-            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) send() } // 멈추기에서 길게 누른 Enter가 이어져 보내지 않게 함
           }}
         />
         {hit && <div className="ghost" aria-hidden="true"><span className="typed">{text}</span>{hit.slice(text.length)}<kbd>Tab</kbd></div>}
         <span id={`${id}-hint`} className="sr">{hit ? `추천 문장: ${hit}. Tab 키로 입력, Esc 키로 숨김` : ''}</span>
       </div>
-      <div className="composer-bar">
+      {/* 더블클릭의 두 번째 누름이 입력창의 초점을 뺏지 않게 함 */}
+      <div className="composer-bar" onMouseDown={(e) => e.preventDefault()}>
         <span className="hint">Enter 보내기 · Shift+Enter 줄바꿈</span>
         {/* key가 없으면 같은 버튼을 재사용해, 멈추기를 누르는 도중 보내기로 바뀌어 전송됨 */}
         {working
