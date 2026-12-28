@@ -8,6 +8,7 @@ import { rejectedOf, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
 
 type Props = {
+  empNo: string
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -24,7 +25,7 @@ const nameOf = (v: Target) => v.vendorName ?? '업체명 없음'
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
 
-export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(true)
@@ -248,7 +249,7 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       {run && choosable(run) && run.hasMore && !readOnly && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
-      {mail && <MailPanel {...mail} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
+      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
           const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)
