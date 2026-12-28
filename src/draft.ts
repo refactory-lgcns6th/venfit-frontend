@@ -4,7 +4,7 @@ export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
 }
-export type Draft = { purchaseRequestId: string; versionNo: number; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
+export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
 const FIELD: Record<string, string> = { itemName: '품목명', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
 

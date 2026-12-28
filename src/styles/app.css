@@ -199,6 +199,10 @@ a { color: inherit; text-decoration: none; }
 .draft dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 3px 0; }
 .draft dt { color: var(--muted); }
 .draft dd { margin: 0; overflow-wrap: anywhere; }
+.submit { margin-top: 12px; }
+.submit:focus { outline: none; }
+.submit p { margin: 0; }
+.submit .err { margin-top: 6px; }
 .draft .check { color: var(--muted); }
 .msg-ai.error p { color: var(--risk); }
 

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import { caughtUp, standingOf, submissionOf, submitDraft } from './submit.ts'
+
+const { fetch } = globalThis
+afterEach(() => { globalThis.fetch = fetch })
+
+// 순서대로 응답하고 보낸 요청을 남김. 'lost'는 응답을 못 받은 것
+function server(...replies: ([number, unknown] | 'lost')[]) {
+  const sent: string[] = []
+  Object.assign(globalThis, { document: { cookie: '' } })
+  globalThis.fetch = async (url, init) => {
+    sent.push(`${init!.method} ${String(url).split('/').at(-1)}`)
+    const reply = replies.shift()!
+    if (reply === 'lost') throw new TypeError('network')
+    return new Response(JSON.stringify(reply[1]), { status: reply[0] })
+  }
+  return sent
+}
+const ok = (data: unknown): [number, unknown] => [200, { data }]
+const no = (status: number, code: string): [number, unknown] => [status, { error: { code, message: code } }]
+
+test('등록 요청의 응답을 못 받아도 다시 보내지 않고 결과를 확인함', async () => {
+  const sent = server('lost', ok({ status: 'SUBMITTING' }), ok({ status: 'REGISTERED', erpPrNo: 'PR-1' }))
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.erpPrNo, 'PR-1')
+  assert.deepEqual(sent, ['POST submit', 'GET submission', 'GET submission'])
+})
+
+test('결과도 확인하지 못하면 등록되지 않았다고 하지 않음', async () => {
+  server('lost', 'lost')
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.status, 'RESULT_WAIT')
+})
+
+test('등록한 적이 없으면 처음 오류를 알려 줌', async () => {
+  server(no(409, 'VERSION_MISMATCH'), no(404, 'NOT_FOUND'))
+  const { failed, now } = await submitDraft('p', 3, 'k', 0)
+  assert.equal(failed?.code, 'VERSION_MISMATCH')
+  assert.equal(now, undefined)
+})
+
+test('등록 중이면 정한 횟수까지만 확인하고, 로그인이 끝났으면 알림', async () => {
+  const sent = server(...Array(6).fill(ok({ status: 'SUBMITTING' })))
+  assert.equal((await submissionOf('p', 0))?.status, 'SUBMITTING')
+  assert.equal(sent.length, 6)
+  server(no(401, 'AUTH_REQUIRED'))
+  await assert.rejects(submitDraft('p', 3, 'k', 0), { code: 'AUTH_REQUIRED' })
+})
+
+test('권한이 없으면 등록 기록이 없어도 거절로 봄. 이미 등록된 것은 바꾸지 않음', async () => {
+  server(no(403, 'ERP_FORBIDDEN'), no(404, 'NOT_FOUND'))
+  assert.deepEqual((await submitDraft('p', 3, 'k', 0)).now, { status: 'CORRECTION_WAIT', rejectReason: 'ERP_FORBIDDEN' })
+  server(no(403, 'ERP_FORBIDDEN'), ok({ status: 'REGISTERED' }))
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.status, 'REGISTERED')
+})
+
+test('다른 창에서 바꾼 내용이 조회될 때까지 옛 초안을 최신으로 보지 않음', () => {
+  const draft = (versionNo: number, status: string) => ({ purchaseRequestId: 'p', versionNo, status, lines: [] })
+  const shown = draft(1, 'CONFIRM_WAIT')
+  assert.equal(caughtUp(shown, shown), false)
+  assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), shown), true)
+  assert.equal(caughtUp(draft(1, 'DELETED'), shown), true)
+  assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), shown, { status: 'REGISTERED' }), false)
+  assert.equal(caughtUp(draft(2, 'REGISTERED'), shown, { status: 'REGISTERED' }), true)
+  assert.equal(caughtUp(draft(1, 'CORRECTION_WAIT'), draft(1, 'CORRECTION_WAIT'), { status: 'CORRECTION_WAIT' }), true)
+})
+
+test('누른 뒤 초안이 바뀌었으면 등록 버튼과 함께 항상 알림', () => {
+  const draft = (versionNo: number, status = 'CONFIRM_WAIT') => ({ purchaseRequestId: 'p', versionNo, status, lines: [] })
+  const seen = (...args: Parameters<typeof standingOf>) => { const { canSubmit, changed } = standingOf(...args); return [canSubmit, changed] }
+  assert.deepEqual(seen(draft(1), false), [true, false])
+  assert.deepEqual(seen(draft(1), false, undefined, 1), [true, false])
+  assert.deepEqual(seen(draft(2), false, undefined, 1), [true, true])
+  assert.deepEqual(seen(draft(2), false, { status: 'CORRECTION_WAIT', versionNo: 2 }, 1), [true, true])
+  // 등록 버튼이 없으면 알릴 것도 없음
+  assert.deepEqual(seen(draft(2), true, undefined, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'RESULT_WAIT', versionNo: 2 }, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'REGISTERED', versionNo: 1 }, 1), [false, false])
+  assert.deepEqual(seen(draft(2), false, { status: 'CORRECTION_WAIT', versionNo: 2, failed: { code: 'ERP_FORBIDDEN', message: '' } as never }, 1), [false, false])
+})
