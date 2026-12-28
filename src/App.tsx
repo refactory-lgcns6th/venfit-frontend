@@ -5,6 +5,7 @@ import { ChatList } from './ChatList'
 import { Login, Notice } from './Login'
 import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
+import { moveUnsent } from './unsent'
 
 type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
 
@@ -40,7 +41,8 @@ export function App() {
     if (path !== location.pathname) history.pushState(null, '', path)
     setChat((c) => ({ id, opened: c.opened + 1 }))
   }
-  const onCreated = (id: string) => {
+  const onCreated = (empNo: string, id: string) => {
+    moveUnsent(empNo, id)
     history.pushState(null, '', `/chat/${encodeURIComponent(id)}`)
     setChat((c) => ({ ...c, id }))
     setCreatedId(id)
@@ -48,12 +50,16 @@ export function App() {
 
   const logout = () => {
     setLogoutError('')
+    const done = (error?: string) => {
+      sessionStorage.clear() // 쓰던 글을 다음 사람이 볼 수 없게 함
+      setState({ at: 'login', error })
+    }
     api('POST', '/auth/logout').then(
-      () => setState({ at: 'login' }),
+      () => done(),
       (error: ApiError) => {
         // 503은 벤핏 로그아웃은 끝났고 회사 로그인만 남은 상태
-        if (error.code === 'ERP_UNAVAILABLE') setState({ at: 'login', error: error.message })
-        else if (error.code === 'AUTH_REQUIRED') setState({ at: 'login' })
+        if (error.code === 'ERP_UNAVAILABLE') done(error.message)
+        else if (error.code === 'AUTH_REQUIRED') done()
         else setLogoutError(error.message)
       },
     )
@@ -83,7 +89,7 @@ export function App() {
       error={logoutError}
     >
       {channel
-        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={onCreated} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
         : <main className="main"><div className="col home"><div className="hello"><h2>{me.displayName}님, 안녕하세요</h2><p>채팅은 요청자와 구매 담당만 쓸 수 있어요.</p></div></div></main>}
     </Shell>
   )

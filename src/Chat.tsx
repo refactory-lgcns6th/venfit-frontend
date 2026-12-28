@@ -6,6 +6,7 @@ import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from '
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
+import { keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
@@ -142,7 +143,11 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       setPhase('idle')
       if (signal.aborted) return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, actions: id.current ? [reload] : [] })
       if (sent || !(e instanceof ApiError)) return setFailure({ text: '답변이 끝나기 전에 연결이 끊겼어요.', actions: [reload] })
-      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      if (e.code === 'AUTH_REQUIRED') {
+        // 받아들여지지 않은 글이라, 다시 로그인하면 입력창에 되돌려 놓음
+        keepUnsent(me.empNo, id.current, [text, unsentOf(me.empNo, id.current)].filter(Boolean).join('\n'))
+        return onSignedOut()
+      }
       if (e.code === 'SESSION_READ_ONLY') setPhase('closed')
       const retry = ['NETWORK', 'UNKNOWN', 'CUT'].includes(e.code) || e.code.endsWith('_UNAVAILABLE')
       setFailure({
@@ -236,7 +241,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       </div>
       <p className="sr" role="status">{phase === 'working' ? '벤핏이 답하는 중' : phase === 'idle' && lines.at(-1)?.from === 'venfit' && !failure ? '답변 끝' : ''}</p>
       {(phase === 'idle' || phase === 'working' || (phase !== 'closed' && lines.length > 0)) && (
-        <div className="dock"><Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed' || saving} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
+        <div className="dock"><Composer initial={unsentOf(me.empNo, conversationId)} onType={(text) => keepUnsent(me.empNo, id.current, text)} suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed' || saving} onSend={ask} onStop={() => running.current?.abort('stop')} /></div>
       )}
     </main>
   )
