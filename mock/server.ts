@@ -63,8 +63,8 @@ const lineIdsOf = (conversationId: string) => {
   return prNos.length !== 1 ? [] : prNos[0].endsWith('1016') ? ['line-1016', 'line-1016-2'] : [`line-${prNos[0].slice(-4)}`]
 }
 // PR 번호 끝자리마다 추천 결과가 다름. 나머지는 3곳을 추천함
+const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict, i) => ({ criterionKey: `C${i}`, criterionSource: ['BASE', 'BASE', 'CUSTOMER_ITEM', 'PR_EXTRA', 'BUYER_ADDED'][i], isRequired: i === 0, verdict, reason: '가짜 판정' }))
 const runOf = (n: number) => {
-  const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict) => ({ criterionKey: 'mock', criterionSource: 'BASE', isRequired: false, verdict, reason: '가짜 판정' }))
   const all = [
     ['한빛정밀', true, 'TRADABLE', 'VERIFIED', 4, judge(5, 0, 0), '요청 규격이 모두 일치하고 같은 품목을 납품한 실적이 있음'],
     ['대성기공', true, 'TRADABLE', 'PARTIAL', 3, judge(4, 0, 1), '규격 4개 중 3개가 일치함. 표면 처리 방식은 견적요청에서 확인이 필요함'],
@@ -83,6 +83,7 @@ const runOf = (n: number) => {
   return n === 1013 ? undefined : run
 }
 const searched = new Set<number>()
+const viewed = new Set<string>() // 근거를 한 번이라도 조회한 업체
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
@@ -223,6 +224,32 @@ createServer(async (req, res) => {
     if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
     const run = runOf(n)
     return json(200, { data: { runs: run ? [run] : [], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
+  }
+
+  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음
+  const evidence = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/vendors\/(\d+)$/)
+  if (evidence && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const v = runOf(Number(evidence[1]))?.vendors.find((x) => x.vendorId === Number(evidence[2]))
+    if (!v || url.searchParams.get('evalRunId') !== `run-${evidence[1]}`) return fail('NOT_FOUND', '추천 업체를 찾을 수 없습니다.')
+    const first = !viewed.has(evidence[0])
+    viewed.add(evidence[0])
+    if (v.vendorId === 4 && first) return fail('ERP_UNAVAILABLE', '근거를 불러오지 못했습니다.')
+    const judged = v.judgments as ReturnType<typeof judge>
+    const base = { evalCandidateId: v.evalCandidateId, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', vendorRaw: 'HEX BOLT M8X30 STS304' }, pastVsRfq: { past: [], toConfirmByRfq: [] } }
+    if (v.vendorId === 5) return json(200, { data: { ...base, bizStatus: null, bizStatusAsOf: null, itemMatch: null, specMatches: [], judgments: [], unknownItems: [] } })
+    const specs = [['호칭', 'M8', 'M8'], ['길이', '30 mm', '30mm'], ['소재', 'STS304', 'SUS304'], ['표면 처리', '무전해 니켈', null]]
+    return json(200, { data: {
+      ...base,
+      specMatches: v.specMatch === 'PENDING' ? [] : specs.map(([specName, requested, rawValue], i) => ({ specName, requested, vendorValue: rawValue && { rawValue, value: rawValue, unit: null }, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
+      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { site: '1공장' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
+        { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
+        ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
+      ] })),
+      unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: 'NO_RESULT', needed: '유효한 인증서' })),
+    } })
   }
 
   const choice = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/rfq-target-choices$/)

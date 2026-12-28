@@ -1,0 +1,101 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { api, type ApiError } from './api'
+import { whenOf } from './conversations'
+import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, type Evidence, type Vendor } from './recommend'
+
+type Props = { lineId: string; evalRunId: string; vendor: Vendor; onClose: () => void; onSignedOut: () => void }
+
+// U-041. 표에서 보던 추천 결과의 근거를 보여 주려고 evalRunId를 함께 보냄
+export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut }: Props) {
+  const [found, setFound] = useState<Evidence>()
+  const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
+  const [tries, setTries] = useState(0)
+  const box = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const id = useId()
+
+  useEffect(() => { box.current!.showModal() }, [])
+  useEffect(() => {
+    const stop = new AbortController()
+    setState('loading')
+    api<Evidence>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation/vendors/${vendor.vendorId}?${new URLSearchParams({ evalRunId })}`, { signal: stop.signal }).then(
+      (data) => {
+        setFound(data)
+        setState('done')
+      },
+      (e: ApiError) => {
+        if (stop.signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        setState('failed')
+      },
+    )
+    return () => stop.abort()
+  }, [lineId, evalRunId, vendor.vendorId, tries])
+
+  const judgments = found && judgmentsOf(found, vendor)
+  return (
+    <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
+      <header>
+        <h2 id={id}>{vendor.vendorName ?? '업체명 없음'} 추천 근거</h2>
+        <button type="button" className="btn btn-sec" onClick={() => box.current!.close()}>닫기</button>
+      </header>
+      <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
+        <div role="status">
+          {state === 'loading' && <p className="note">근거를 불러오고 있어요.</p>}
+          {state === 'failed' && <p className="err">{found ? '최신 근거를 불러오지 못했어요.' : '근거를 불러오지 못했어요.'}</p>}
+          {found?.isRefreshing && <p>이 업체의 근거를 새로 모으고 있어요. 아래 내용이 바뀔 수 있어요.</p>}
+        </div>
+        {(state === 'failed' || found?.isRefreshing) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+        {found && judgments && (
+          <>
+            <dl>
+              <div><dt>영업 상태</dt><dd>{found.bizStatus ?? '확인 안 됨'}{found.bizStatusAsOf && <span>{whenOf(found.bizStatusAsOf)} 확인</span>}</dd></div>
+              <div><dt>ERP 거래</dt><dd>{ERP[found.erpTradingStatus ?? ''] ?? '확인 안 됨'}</dd></div>
+              {found.itemMatch && <div><dt>비교한 품목</dt><dd>{found.itemMatch.internalName}<span>업체 표기: {found.itemMatch.vendorRaw}</span></dd></div>}
+            </dl>
+            <section>
+              <h3>스펙 비교</h3>
+              {found.specMatches.length ? (
+                <ul>
+                  {found.specMatches.map((s, i) => (
+                    <li key={i}>
+                      <p><b>{s.specName}</b><span className={`verdict ${s.result}`}>{SPEC_RESULT[s.result]}</span></p>
+                      <p>요청 {s.requested ?? '없음'} · 업체 {s.vendorValue?.rawValue ?? '확인 안 됨'}</p>
+                      {s.reviewRequired && <p className="note">담당자가 한 번 더 확인해야 해요.</p>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="note">{vendor.specMatch === 'PENDING' ? '스펙 대조를 마치지 못했어요. 맞지 않는다는 뜻은 아니에요.' : '비교한 스펙이 없어요.'}</p>}
+            </section>
+            <section>
+              <h3>조건별 판정</h3>
+              {judgments.length ? (
+                <ul>
+                  {judgments.map((j, i) => (
+                    <li key={i}>
+                      <p><b>{j.label}</b><span className={`verdict ${j.verdict}`}>{j.result}</span></p>
+                      {j.reason && <p>{j.reason}</p>}
+                      {j.missing && <p className="note">{j.missing}</p>}
+                      {j.validUntil && <p className="note">근거 유효기간: {j.validUntil}까지</p>}
+                      {j.limited && <p className="note">일부 모델이나 사업장에만 적용되는 판정이에요.</p>}
+                      {j.evidences.map((e) => {
+                        const { href, host, text } = evidenceOf(e)
+                        return (
+                          <div className="source" key={e.evidenceId}>
+                            {e.snippet && <p>“{e.snippet}”</p>}
+                            <p className="note">{href && <a href={href} target="_blank" rel="noreferrer">{host}<span className="sr"> 새 창</span></a>}{href && text && ' · '}{text || !href && '출처 정보 없음'}</p>
+                          </div>
+                        )
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="note">판정한 조건이 없어요.</p>}
+            </section>
+            <p className="note">현재 단가, 납기, 공급 가능 수량은 견적요청으로 확인해요.</p>
+          </>
+        )}
+      </div>
+    </dialog>
+  )
+}
