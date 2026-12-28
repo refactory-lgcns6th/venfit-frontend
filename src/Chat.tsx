@@ -3,7 +3,7 @@ import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } 
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
 import { DraftCard } from './DraftCard'
-import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from './draft'
+import { missingOf, nameOf, saveLine, upToDate, type Draft, type DraftLine, type ItemChoice } from './draft'
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
@@ -14,7 +14,7 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestLineId: string; fields: string[] }[]; draft?: Pick<Draft, 'purchaseRequestId' | 'versionNo'> }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[] }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
@@ -38,6 +38,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
   const [saving, setSaving] = useState(false)
+  const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
+  const still = useRef(false) // 초안 카드가 늦게 떠도 고를 품목이 손가락 밑에서 움직이지 않게 함
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
@@ -50,25 +52,25 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음
   const showDraft = async (purchaseRequestId: string) => {
     setUnread((all) => all.filter((d) => d !== purchaseRequestId))
-    try {
-      for (let left = 3; left; left--) {
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) await new Promise((r) => setTimeout(r, 1000))
+      if (left.current) return
+      try {
         if ((await readDraft(purchaseRequestId)).versionNo >= versions.current.get(purchaseRequestId)!) return
-        await new Promise((r) => setTimeout(r, 1000))
+      } catch (e) {
+        if (left.current) return
+        const { code } = e as ApiError
+        if (code === 'AUTH_REQUIRED') return onSignedOut()
+        if (code !== 'NOT_FOUND') break // 방금 만든 초안은 아직 없다고 올 수 있음
       }
-    } catch (e) {
-      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
     }
     setUnread((all) => [...all, purchaseRequestId])
   }
 
-  const saved = (purchaseRequestId: string, lineId: string, { versionNo, line }: { versionNo: number; line: Partial<DraftLine> }) => {
-    const before = versions.current.get(purchaseRequestId)
-    versions.current.set(purchaseRequestId, versionNo)
-    setDrafts((all) => {
-      const d = all[purchaseRequestId]
-      // 저장하기 전의 최신 초안일 때만 합침. 더 오래된 초안이면 다른 품목이 옛 내용일 수 있음
-      return d?.versionNo === before ? { ...all, [purchaseRequestId]: { ...d, versionNo, lines: d.lines.map((l) => l.purchaseRequestLineId === lineId ? { ...l, erpQty: null, erpUom: null, ...line } : l) } } : all
-    })
+  const saved = (purchaseRequestId: string, lineId: string, saved: { versionNo: number; line: Partial<DraftLine> }) => {
+    const before = versions.current.get(purchaseRequestId)!
+    versions.current.set(purchaseRequestId, saved.versionNo)
+    setDrafts((all) => all[purchaseRequestId] ? { ...all, [purchaseRequestId]: saveLine(all[purchaseRequestId], before, lineId, saved) } : all)
   }
 
   const start = () => {
@@ -130,6 +132,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
+    let choosing = false
     const changed = new Set<string>()
     const answer = (change: (line: Line) => Line) => setLines((all) => {
       const last = all.at(-1)!
@@ -151,8 +154,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           versions.current.set(purchaseRequestId, versionNo)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
-          answer((l) => ({ ...l, draft: { purchaseRequestId, versionNo } }))
+          setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+          answer((l) => ({ ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] }))
         } else if (type === 'item.choice') {
+          choosing = true
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
@@ -185,6 +190,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       })
     } finally {
       if (!signal.aborted || signal.reason === 'stop') onTurnEnd()
+      still.current = choosing
       for (const d of changed) void showDraft(d)
     }
   }
@@ -192,6 +198,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const ask = (text: string) => {
     const clientMessageId = crypto.randomUUID()
     stick.current = true
+    still.current = false
     lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
     setLines((all) => {
       const last = all.at(-1)
@@ -202,8 +209,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   }
 
   useEffect(() => {
+    left.current = false
     if (id.current) void load()
     return () => {
+      left.current = true
       running.current?.abort()
       dropSendingSoon()
     }
@@ -233,14 +242,14 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   // 입력창이 커지거나 카드 높이가 바뀌어도 마지막 줄이 가려지지 않게 함. 첫 화면은 위부터 읽음
   useEffect(() => {
     const t = thread.current!
-    const resized = new ResizeObserver(() => { if (stick.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
+    const resized = new ResizeObserver(() => { if (stick.current && !still.current && !t.querySelector('.home')) t.scrollTop = t.scrollHeight })
     resized.observe(t)
     resized.observe(t.firstElementChild!)
     return () => resized.disconnect()
   }, [])
 
   const draftLines: Record<string, DraftLine> = Object.fromEntries(Object.values(drafts).flatMap((d) => d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId: d.purchaseRequestId }])))
-  const lastDraftOf = new Map(lines.flatMap((l) => l.draft ? [[l.draft.purchaseRequestId, l.draft]] : []))
+  const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
@@ -255,10 +264,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
-                {/* 초안 카드가 확인할 항목을 같이 보여 줌 */}
-                {!l.draft && l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
+                {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
-                {l.draft && lastDraftOf.get(l.draft.purchaseRequestId) === l.draft && <DraftCard draft={drafts[l.draft.purchaseRequestId]?.versionNo >= l.draft.versionNo ? drafts[l.draft.purchaseRequestId] : undefined} failed={unread.includes(l.draft.purchaseRequestId)} onReload={() => void showDraft(l.draft!.purchaseRequestId)} />}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} onReload={() => void showDraft(d)} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}

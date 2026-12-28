@@ -32,7 +32,8 @@ export function specsOf(specs: unknown): string {
   return list.map(({ specName, unit, value, minValue, maxValue, categorical }) => {
     const u = unit ?? ''
     const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
-    return `${specName} ${range || `${categorical ?? value ?? ''}${u}`}`.trim()
+    const one = categorical ?? value
+    return `${specName} ${range || (one == null ? '값 없음' : `${one}${u}`)}`
   }).join(' · ')
 }
 
@@ -50,4 +51,13 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
     ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
   ]
   return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => !line[f] || line.missingFields?.includes(f)) }))
+}
+
+// 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음
+export const upToDate = (draft: Draft | undefined, versionNo: number) => draft && draft.versionNo >= versionNo ? draft : undefined
+
+// 저장 응답(U-014)을 초안에 합침. 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
+export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line: Partial<DraftLine> }): Draft {
+  if (draft.versionNo !== before) return draft
+  return { ...draft, versionNo, lines: draft.lines.map((l) => l.purchaseRequestLineId === lineId ? { ...l, erpQty: null, erpUom: null, ...line } : l) }
 }
