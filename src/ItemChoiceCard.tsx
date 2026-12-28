@@ -10,6 +10,7 @@ type Props = {
   purchaseRequestId?: string
   line?: DraftLine
   stale: boolean // 같은 품목의 새 후보가 아래에 나옴
+  ended: boolean // 등록했거나 취소한 구매요청
   locked: boolean // 답변을 받는 중이거나 다른 품목을 저장하는 중
   versions: Map<string, number>
   readDraft: (purchaseRequestId: string) => Promise<Draft>
@@ -19,7 +20,7 @@ type Props = {
 }
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
-export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
+export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
   const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
@@ -52,8 +53,9 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
     }
   }
 
-  const open = !done && !stale && !!purchaseRequestId
+  const open = !done && !stale && !ended && !!purchaseRequestId
   const prompt = stale ? '아래에 새로 찾은 결과가 있어요.'
+    : ended ? '등록했거나 취소한 구매요청이라 고를 수 없어요.'
     : choice.result === 'LOOKUP_FAILED' ? 'ERP 품목을 조회하지 못했어요. 잠시 뒤 다시 찾아 달라고 말씀해 주세요.'
     : choice.result === 'FORBIDDEN' ? 'ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.'
     : !purchaseRequestId ? LOST
@@ -65,7 +67,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
       <div ref={live} role="status">
         {done ? <><p><b>{done.title}</b></p>{done.detail && <p className="note">{done.detail}</p>}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
-      {done && !stale && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
+      {done && !stale && !ended && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
       {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
       {open && choice.result === 'MULTIPLE' && (

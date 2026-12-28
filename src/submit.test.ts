@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { caughtUp, standingOf, submissionOf, submitDraft } from './submit.ts'
+import { cancelDraft, caughtUp, standingOf, submissionOf, submitDraft } from './submit.ts'
 
 const { fetch } = globalThis
 afterEach(() => { globalThis.fetch = fetch })
@@ -76,4 +76,22 @@ test('누른 뒤 초안이 바뀌었으면 등록 버튼과 함께 항상 알림
   assert.deepEqual(seen(draft(2), false, { status: 'RESULT_WAIT', versionNo: 2 }, 1), [false, false])
   assert.deepEqual(seen(draft(2), false, { status: 'REGISTERED', versionNo: 1 }, 1), [false, false])
   assert.deepEqual(seen(draft(2), false, { status: 'CORRECTION_WAIT', versionNo: 2, failed: { code: 'ERP_FORBIDDEN', message: '' } as never }, 1), [false, false])
+})
+
+test('취소됐다는 응답이 없으면 취소했다고 하지 않음', async () => {
+  server(ok({ status: 'CANCELLED' }))
+  assert.equal((await cancelDraft('p', 0)).now?.status, 'CANCELLED')
+  server('lost', no(404, 'NOT_FOUND'))
+  assert.equal((await cancelDraft('p', 0)).failed?.code, 'NETWORK')
+  server('lost', 'lost')
+  assert.equal((await cancelDraft('p', 0)).failed?.code, 'NETWORK')
+  server(ok({ status: 'RESULT_WAIT', executionId: 'e' }), 'lost')
+  assert.equal((await cancelDraft('p', 0)).now?.status, 'RESULT_WAIT')
+})
+
+test('취소 응답을 못 받았거나 이미 등록됐으면 확인한 결과를 알려 줌', async () => {
+  server('lost', ok({ status: 'CANCELLED' }))
+  assert.equal((await cancelDraft('p', 0)).now?.status, 'CANCELLED')
+  server(no(409, 'ALREADY_REGISTERED'), ok({ status: 'REGISTERED', erpPrNo: 'PR-1' }))
+  assert.equal((await cancelDraft('p', 0)).now?.erpPrNo, 'PR-1')
 })
