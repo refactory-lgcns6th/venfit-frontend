@@ -21,7 +21,8 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
   const [said, setSaid] = useState<{ text: string; error?: boolean }>()
   const box = useRef<HTMLDialogElement>(null)
   const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
-  const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; go: () => void }>()
+  const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; path?: string; go: (reason: string) => void }>() // path가 있으면 그 이름으로 남겨 둔 사유도 받음
+  const [reason, setReason] = useState('')
   const { box: body, live } = useResult(said)
   const id = useId()
 
@@ -124,8 +125,26 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
     }
   }, ({ message }) => message)
 
-  const confirm = (title: string, text: string, yes: string, go: () => void) => {
-    setAsk({ title, text, yes, at: Date.now(), go })
+  // U-055, U-056
+  const decide = (kind: 'reject' | 'revoke', target: string, body: { reason: string }) => run('저장하고 있어요.', async () => {
+    let settled = true
+    try {
+      await api('POST', `${target}/${kind}`, { body })
+      return { text: kind === 'reject' ? '메일을 거절했어요.' : '승인을 철회했어요.' }
+    } catch (e) {
+      settled = (e as ApiError).code === 'ALREADY_SENT'
+      throw e
+    } finally {
+      if (settled) keepUnsent(empNo, `${path}/${kind}`, '')
+      onSent()
+    }
+  }, (e) => unsure(e) ? `${kind === 'reject' ? '거절이' : '철회가'} 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.`
+    : e.code !== 'ALREADY_SENT' ? e.message
+      : kind === 'reject' ? '이미 발송을 시작했거나 끝난 메일이라 거절할 수 없어요.' : '이미 발송을 시작해서 바로 철회하지 못했어요. 지금 표시된 상태를 확인해 주세요.')
+
+  const confirm = (title: string, text: string, yes: string, go: (reason: string) => void, path?: string) => {
+    setAsk({ title, text, yes, at: Date.now(), path, go })
+    setReason(path ? unsentOf(empNo, path) : '')
     sure.current!.showModal()
   }
 
@@ -156,6 +175,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
           {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
           {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
           {mail?.holdReason && <p>보류 중이에요. 사유: {mail.holdReason}</p>}
+          {notice?.rejected && <p>거절한 초안이에요. 고쳐서 저장하면 다시 승인할 수 있어요.</p>}
           {notice?.reapproval && <p>{notice.reapproval}</p>}
           {notice?.fallback && <p>{notice.fallback}</p>}
         </div>
@@ -194,8 +214,10 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
             {!readOnly && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
             {!readOnly && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void check(last)}>발송 결과 확인</button>}
+            {!readOnly && notice.waiting && last && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => void decide('revoke', `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
-            {!readOnly && notice.waiting && last && <p className="note">ERP에서 아직 보내지 않은 메일이면 이어서 보내요.</p>}
+            {!readOnly && !editing && notice.rejectable && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => void decide('reject', path, { reason }), `${path}/reject`)}>거절하기</button>}
+            {!readOnly && notice.waiting && last && <p className="note">ERP에서 아직 보내지 않은 메일이면 이어서 보내요. 철회를 요청했으면 보내지 않아요.</p>}
             {notice.unsent && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (
               <section>
@@ -210,12 +232,21 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
       <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id + 'ask'}>{ask?.title}</h2>
         <p>{ask?.text}</p>
-        <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
-        <button type="button" className="btn btn-pri" onClick={() => {
+        <form onSubmit={(e) => {
+          e.preventDefault()
           if (Date.now() - ask!.at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
           sure.current!.close()
-          ask!.go()
-        }}>{ask?.yes}</button>
+          ask!.go(reason.trim())
+        }}>
+          {ask?.path && (
+            <div>
+              <label htmlFor={id + 'why'}>사유</label>
+              <input id={id + 'why'} value={reason} required autoFocus autoComplete="off" onChange={(e) => { setReason(e.target.value); keepUnsent(empNo, ask.path, e.target.value) }} onKeyDown={noEnter} />
+            </div>
+          )}
+          <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+          <button type="submit" className="btn btn-pri" disabled={!!ask?.path && !reason.trim()}>{ask?.yes}</button>
+        </form>
       </dialog>
     </dialog>
   )

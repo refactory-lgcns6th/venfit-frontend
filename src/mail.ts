@@ -16,11 +16,11 @@ export type Mail = {
   changesFromLastApproved: string[] | null
   isFallbackModel: boolean
   fallbackAckAt: string | null
-  approvals: unknown[]
+  approvals: { decision: string; approvedPayloadHash: string }[]
 }
 
 // U-117의 발송 이력
-export type Send = { executionId: string; status: string }
+export type Send = { executionId: string; approvalId: string; status: string }
 
 // 고치는 중인 값. base는 고치기 시작한 판
 export type Edit = { base: string; to: string; subject: string; body: string }
@@ -71,6 +71,8 @@ export function noticeOf(m: Mail) {
     unsent,
     waiting: m.status === 'EXECUTING',
     needsAck,
+    rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
+    rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
     editable: ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음

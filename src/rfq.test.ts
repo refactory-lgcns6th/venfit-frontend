@@ -11,6 +11,11 @@ test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 �
   assert.deepEqual(underway(null), [])
 })
 
+test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
+  const rejected = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'd1', kind: 'RFQ_MAIL', status: 'WRITING' }] }
+  assert.deepEqual(underway(rfq(rejected, vendor(2, 'DRAFT_APPROVAL_WAIT'))).map((v) => [v.text, v.removable]), [['초안 수정 필요', true], ['초안 승인 대기', true]])
+})
+
 test('다시 고른 업체는 닫힌 초안이 아니라 새 초안을 엶', () => {
   const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'other', kind: 'REMINDER_MAIL', status: 'APPROVAL_WAIT' }] }
   assert.deepEqual(underway(rfq(again, vendor(2, 'REPLY_WAIT', '2026-12-27T00:00:00Z'))).map((v) => [v.draftId, v.removable]), [['new', true], ['d2', false]])
