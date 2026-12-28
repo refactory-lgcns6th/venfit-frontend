@@ -5,7 +5,7 @@
 // '초안'은 구매요청 초안 카드. '완성'을 같이 쓰면 빠진 것이 없고, '늦은'은 옛 버전이 먼저 조회되고, '초안 실패'는 조회 실패
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
-// '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
+// '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
@@ -205,8 +205,9 @@ createServer(async (req, res) => {
     const body = url.pathname + reason
     const before = holds.get(key)
     if (before) return before.body === body ? json(200, { data: before.data }) : fail('IDEMPOTENCY_CONFLICT', '같은 키로 다른 요청을 보냈습니다.')
-    if (hold[3] === 'resume' && reason.includes('삭제')) return fail('NOT_RESUMABLE', '재개할 수 없는 업무입니다.')
-    if (hold[3] === 'hold' && reason.includes('삭제')) return fail('LINE_CLOSED', '종료된 품목행입니다.')
+    if (hold[3] === 'resume' && reason.includes('삭제')) return fail('NOT_RESUMABLE', '끝났거나 삭제된 업무라 재개할 수 없습니다.')
+    if (hold[3] === 'resume' && reason.includes('이미')) return fail('NOT_RESUMABLE', '보류 중인 업무가 아닙니다.')
+    if (hold[3] === 'hold' && reason.includes('삭제')) return fail('LINE_CLOSED', '끝났거나 삭제된 업무라 보류할 수 없습니다.')
     const line = hold[1] === 'purchase-request-lines'
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
