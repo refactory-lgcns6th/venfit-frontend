@@ -36,14 +36,14 @@ export const caughtUp = (next: Draft, shown: Draft, now?: Submission) =>
   now?.status === 'REGISTERED' ? next.status === 'REGISTERED' || next.status === 'DELETED'
     : next.versionNo > shown.versionNo || next.status !== shown.status || (!!now && next.status !== 'CONFIRM_WAIT')
 
-export type Result = Submission & { versionNo: number; failed?: ApiError }
+export type Result = Submission & { versionNo: number; failed?: ApiError; cancelling?: boolean }
 
 export const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
 
 // 백엔드가 같은 내용으로는 받지 않는 경우 할 일
 export const FIX: Record<string, string> = { VERSION_MISMATCH: '고칠 내용을 말씀해 주시면 초안을 다시 만들어 드릴게요.', ERP_FORBIDDEN: 'ERP 담당자에게 구매요청 등록 권한을 확인해 주세요. 권한을 받은 뒤 다시 말씀해 주세요.' }
 
-// 지금 초안에 무엇을 보여 줄지. pressed는 마지막으로 등록을 누른 버전
+// 지금 초안에 무엇을 보여 줄지. pressed는 요청자가 버튼을 누를 때 보고 있던 버전
 export function standingOf(draft: Draft, outdated: boolean, result?: Result, pressed?: number) {
   // 초안을 고치면 앞 버전의 결과는 버림. 등록이나 취소는 어느 버전이든 끝난 것이라 남김
   const known = result && (result.versionNo === draft.versionNo || result.status === 'REGISTERED' || ENDED[result.status]) ? result : undefined
@@ -55,4 +55,15 @@ export function standingOf(draft: Draft, outdated: boolean, result?: Result, pre
   const canSubmit = !outdated && (state === 'CONFIRM_WAIT' || (refused && !fix))
   // 누른 뒤 내용이 바뀌었으면, 확인하지 않은 내용이 등록되지 않게 알림
   return { known, state, refused, waiting, unknown, fix, canSubmit, changed: canSubmit && pressed !== undefined && pressed !== draft.versionNo }
+}
+
+// U-016. 취소됐다는 응답이 없으면 그사이 취소되거나 등록됐는지 확인함
+export async function cancelDraft(purchaseRequestId: string, every?: number): Promise<{ failed?: ApiError; now?: Submission }> {
+  let failed: ApiError | undefined
+  const done = await api<Submission>('POST', `${pathOf(purchaseRequestId)}/cancel`, { body: {} }).catch((e: ApiError) => { failed = e })
+  if (failed?.code === 'AUTH_REQUIRED') throw failed
+  if (done?.status === 'CANCELLED') return { now: done }
+  const now = await submissionOf(purchaseRequestId, every) ?? { status: 'RESULT_WAIT' }
+  // 취소도 등록도 확인되지 않았으면 처음 오류를 알림
+  return failed && failed.code !== 'ALREADY_REGISTERED' && now.status !== 'CANCELLED' && now.status !== 'REGISTERED' ? { failed } : { failed, now }
 }

@@ -8,11 +8,12 @@ type Props = {
   locked: boolean // 답변을 받는 중이거나 저장하는 중
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
+  onEnded: () => void
   onSignedOut: () => void
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed, locked, onReload, onSaving, onSignedOut }: Props) {
+export function DraftCard({ draft, failed, locked, onReload, onSaving, onEnded, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   return (
     <section className="draft" ref={box} tabIndex={-1} aria-label={`구매요청 초안${draft?.lines[0] ? `: ${nameOf(draft.lines[0])}` : ''}`}>
@@ -33,7 +34,7 @@ export function DraftCard({ draft, failed, locked, onReload, onSaving, onSignedO
             </li>
           ))}
         </ul>
-        <DraftSubmit draft={draft} outdated={failed} locked={locked} onReload={onReload} onSaving={onSaving} onSignedOut={onSignedOut} />
+        <DraftSubmit draft={draft} outdated={failed} locked={locked} onReload={onReload} onSaving={onSaving} onEnded={onEnded} onSignedOut={onSignedOut} />
       </>}
     </section>
   )

@@ -22,8 +22,9 @@ type Props = { me: Me; onNewChat?: () => void; alerts?: ReactNode; list?: ReactN
 
 export function Shell({ me, onNewChat, alerts, list, onLogout, error, children }: Props) {
   const open = onNewChat && follow(onNewChat)
+  // 누르면 버튼 자리가 바뀌거나 확인창이 닫히므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함
   return (
-    <div className="app">
+    <div className="app" onClickCapture={(e) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation() } }}>
       <nav className="side" aria-label="벤핏">
         <a className="brand" href="/" onClick={open} aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
         {onNewChat && <a className="new-btn" href="/" onClick={open}>새 대화</a>}

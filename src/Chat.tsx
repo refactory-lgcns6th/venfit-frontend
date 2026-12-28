@@ -40,6 +40,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
+  const [ended, setEnded] = useState<string[]>([]) // 여기서 등록했거나 취소한 구매요청
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
@@ -264,6 +265,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
+  const isEnded = (purchaseRequestId = '') => ended.includes(purchaseRequestId) || ['REGISTERED', 'CANCELLED', 'DELETED'].includes(drafts[purchaseRequestId]?.status)
   const locked = phase !== 'idle' || saving || settling > 0
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && phase === 'idle' && !failure
@@ -279,8 +281,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} onReload={(until) => showDraft(d, until)} onSaving={setSaving} onSignedOut={onSignedOut} />)}
-                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} onReload={(until) => showDraft(d, until)} onSaving={setSaving} onEnded={() => setEnded((all) => [...all, d])} onSignedOut={onSignedOut} />)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
