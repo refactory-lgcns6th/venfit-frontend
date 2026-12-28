@@ -87,8 +87,10 @@ const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING' }
+const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
-const sends = new Map<string, unknown>() // 승인의 요청 키마다 처음 결과
+type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number }
+const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
@@ -390,7 +392,7 @@ createServer(async (req, res) => {
   // U-052. 첫째는 ERP 주소와 같고, 둘째는 buyer2@example.com으로 고쳐야 같고, 셋째는 ERP에 없는 거래처임. PR-2026-1020의 첫째는 ERP 확인이 한 번 실패, PR-2026-1022의 첫째는 조회가 한 번 실패함
   // U-053. example.net은 사내 주소로 봄. PR-2026-1020의 둘째는 다른 곳에서 먼저 한 번 고침, PR-2026-1022의 둘째는 저장한 뒤 응답이 한 번 유실됨
   // U-054. PR-2026-1020의 첫째는 발송이 한 번 실패, 둘째는 ERP 승인 전이라 한 번 거절됨. PR-2026-1022의 첫째는 보낸 뒤 응답이 유실되고 둘째는 결과를 모름. PR-2026-1008은 먼저 재확인해야 함(U-126)
-  const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)(\/approve)?$/) ?? url.pathname.match(/^\/api\/v1\/draft-versions\/dv-(\d+)-(\d+)(\/fallback-review\/acknowledge)$/)
+  const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)(\/approve)?$/) ?? url.pathname.match(/^\/api\/v1\/draft-versions\/dv-(\d+)-(\d+)-\d+(\/fallback-review\/acknowledge)$/)
   if (mail && ['GET', 'PATCH', 'POST'].includes(req.method!)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
@@ -415,7 +417,7 @@ createServer(async (req, res) => {
       if ((request.payloadHash ?? request.approvedPayloadHash) !== hash) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다. 다시 확인해 주세요.')
       if (mail[3] !== '/approve') {
         mailAcks.set(version, mailAcks.get(version) ?? new Date().toISOString())
-        return json(200, { data: { draftVersionId: `dv-${n}-${vendorId}`, fallbackAckBy: me.empNo, fallbackAckAt: mailAcks.get(version) } })
+        return json(200, { data: { draftVersionId: `dv-${version.slice(2)}`, fallbackAckBy: me.empNo, fallbackAckAt: mailAcks.get(version) } })
       }
       const key = String(req.headers['idempotency-key'])
       if (sends.has(key)) return json(202, { data: sends.get(key) })
@@ -423,10 +425,12 @@ createServer(async (req, res) => {
       if (check !== 'MATCHED') return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.')
       if (runOf(n)?.isFallbackModel && !mailAcks.has(version)) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 쓴 메일입니다. 먼저 재확인해 주세요.')
       if (n === 1020 && vendorId === 2 && first) return fail('ERP_NOT_READY', 'ERP에서 구매요청이 최종 승인되지 않았습니다.')
+      const send: Send = { approvalId: randomUUID(), executionId: randomUUID(), status: 'STARTED', targetId: `dv-${version.slice(2)}`, draft: id, action: 'MAIL_SEND', checks: 0 }
+      sends.set(key, send)
+      rfq.made.set(vendorId, 'SEND_RESULT_WAIT')
       await wait(1000)
-      const result = n === 1020 && vendorId === 1 && first ? 'FAILED' : n === 1022 && vendorId === 2 ? 'UNKNOWN' : 'SUCCEEDED'
-      sends.set(key, { approvalId: randomUUID(), executionId: randomUUID(), status: result })
-      if (result !== 'FAILED') rfq.made.set(vendorId, result === 'UNKNOWN' ? 'SEND_RESULT_WAIT' : 'REPLY_WAIT')
+      send.status = n === 1020 && vendorId === 1 && first ? 'FAILED' : (n === 1022 && vendorId === 2) || (n === 1023 && first) ? 'UNKNOWN' : 'SUCCEEDED'
+      rfq.made.set(vendorId, sentState[send.status]!)
       if (n === 1022 && vendorId === 1 && first) return res.destroy()
       return json(202, { data: sends.get(key) })
     }
@@ -445,10 +449,25 @@ createServer(async (req, res) => {
     }
     const now = mails.get(id) ?? written
     return json(200, { data: {
-      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? 'APPROVAL_WAIT', holdReason: null, needsReapproval: changed, priceCutRequested: false, approvals: [], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
+      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
+      attachments: [], status: mailStatus[state] ?? 'APPROVAL_WAIT', holdReason: null, needsReapproval: changed, priceCutRequested: false, approvals: [...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED' })), changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
+  }
+
+  // U-117, U-058. PR-2026-1022는 두 번째 확인에서 나간 것으로, PR-2026-1023은 첫 확인에서 나가지 않은 것으로 나옴
+  const reconcile = url.pathname.match(/^\/api\/v1\/mail-sends\/([^/]+)\/reconcile$/)
+  if (reconcile || url.pathname === '/api/v1/executions') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    if (!reconcile) return json(200, { data: [...sends.values()].filter((s) => s.targetId === url.searchParams.get('targetId')).reverse().slice(0, 1), meta: { nextCursor: null } })
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const send = [...sends.values()].find((s) => s.executionId === reconcile[1])
+    if (!send) return fail('NOT_FOUND', '발송 이력을 찾을 수 없습니다.')
+    const [n, vendorId] = send.draft.split('-').slice(1).map(Number) as [number, number]
+    if (send.status === 'UNKNOWN') send.status = n === 1023 ? 'FAILED' : send.checks++ ? 'SUCCEEDED' : 'UNKNOWN'
+    if (send.status !== 'STARTED') rfqOf(n).made.set(vendorId, sentState[send.status]!)
+    return json(200, { data: { status: send.status, result: null, lastCheckedAt: new Date().toISOString() } })
   }
 
   const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission|cancel)$/)

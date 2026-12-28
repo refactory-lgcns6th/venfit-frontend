@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
+import { checkedOf, editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
 
-const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, ...over })
+const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
 
 test('받는 사람에 할 일이 있을 때만 알림', () => {
   assert.equal(noticeOf(mail({})).recipient, undefined)
@@ -49,4 +49,12 @@ test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
   for (const status of ['STARTED', 'UNKNOWN', 'NEW']) assert.match(sentOf(status).text, /확인하지 못했어요/)
   assert.match(refusedOf({ code: 'NETWORK', message: '' }), /확인하지 못했어요/)
   assert.equal(refusedOf({ code: 'ERP_NOT_READY', message: '서버 문장' }), '서버 문장')
+})
+
+test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않음', () => {
+  assert.match(checkedOf('SUCCEEDED').text, /나간 것을 확인/)
+  for (const status of ['FAILED', 'REJECTED', 'NOT_PROCESSED']) assert.match(checkedOf(status).text, /나가지 않은 것을 확인.*다시 승인/)
+  for (const status of ['STARTED', 'UNKNOWN', 'NEW']) assert.match(checkedOf(status).text, /아직.*확인하지 못했어요/)
+  assert.equal(noticeOf(mail({ status: 'EXECUTING' })).waiting, true)
+  assert.equal(noticeOf(mail({})).waiting, false)
 })
