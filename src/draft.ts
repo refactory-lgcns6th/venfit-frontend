@@ -1,18 +1,24 @@
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
-  purchaseRequestId: string; purchaseRequestLineId: string; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
+  purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
-const FIELD: Record<string, string> = { itemName: '품목명', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
+const FIELD: Record<string, string> = { itemName: '품목명', erpItemCode: '품목코드', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
 
-// 품목명이 같고 규격만 다른 행이 있어 요청자가 쓴 원문을 먼저 씀
-export const nameOf = (line?: Pick<DraftLine, 'rawText' | 'itemName'>) => line?.rawText || line?.itemName
+// 품목명과 규격이 모두 같은 행도 있어 번호를 붙임. 원문의 수량은 고친 수량과 다를 수 있어 품목명을 모를 때만 씀
+export const nameOf = (line?: Pick<DraftLine, 'lineNo' | 'rawText' | 'itemName'>) => line && `${line.lineNo}. ${line.itemName || line.rawText}`
 
 // 이름을 모르는 항목은 답변 문장이 묻고 있으므로 영문 필드명을 드러내지 않음
 export const missingOf = (fields: string[]) => fields.map((f) => FIELD[f]).filter(Boolean).join(', ')
+
+// 되물은 항목 중 아직 부족한 것. 최신 초안을 모르면 되물은 그대로 보여 줌
+export const stillMissing = (draft: Draft | undefined, lineId: string, fields: string[]) => {
+  const line = draft?.lines.find((l) => l.purchaseRequestLineId === lineId)
+  return draft ? fields.filter((f) => line && (line.missingFields?.includes(f) ?? true)) : fields
+}
 
 // 고른 뒤 품목행 상태에 따라 요청자가 알아야 할 것
 export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'>) {
@@ -37,7 +43,7 @@ export function specsOf(specs: unknown): string {
   }).join(' · ')
 }
 
-const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
+export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
 
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
@@ -56,8 +62,35 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
 // 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음
 export const upToDate = (draft: Draft | undefined, versionNo: number) => draft && draft.versionNo >= versionNo ? draft : undefined
 
-// 저장 응답(U-014)을 초안에 합침. 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
-export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line: Partial<DraftLine> }): Draft {
+// 저장 응답(U-011, U-014)을 초안에 합침. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
+export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line?: Partial<DraftLine> }): Draft {
   if (draft.versionNo !== before) return draft
-  return { ...draft, versionNo, lines: draft.lines.map((l) => l.purchaseRequestLineId === lineId ? { ...l, erpQty: null, erpUom: null, ...line } : l) }
+  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, ...line } : []) }
+}
+
+export type Edit = { requestedQty: string; requestedUom: string; requestedDeliveryDate: string }
+export type DraftEdit = { lineId: string; typed: Partial<Edit> } // 고치고 있는 품목행과 손댄 칸. 나머지 칸은 최신 초안을 따라감
+
+// 고치는 칸에 처음 보여 줄 값
+export const editable = (line: Pick<DraftLine, keyof Edit>): Edit => ({ requestedQty: line.requestedQty ? String(Number(line.requestedQty)) : '', requestedUom: line.requestedUom ?? '', requestedDeliveryDate: line.requestedDeliveryDate?.slice(0, 10) ?? '' })
+
+// 명세의 수량 형식인 소수 3자리 문자열로 바꿈. 0이거나 수량으로 읽을 수 없으면 undefined
+export function qtyOf(text: string) {
+  const [, whole, part = ''] = text.match(/^(\d{1,15}|\d{1,3}(?:,\d{3}){1,4})(?:\.(\d{1,3}))?$/) ?? []
+  const n = Number(whole?.replaceAll(',', ''))
+  return n || Number(part) ? `${n}.${part.padEnd(3, '0')}` : undefined
+}
+
+// 적은 것 중 지금 초안과 다른 항목만 담음. 비웠거나 잘못 적은 항목이 있으면 그 이름을 돌려줌
+export function editOf(line: Pick<DraftLine, keyof Edit>, typed: Partial<Edit>): { body?: Partial<Edit>; wrong?: keyof Edit } {
+  const now = editable(line)
+  const body: Partial<Edit> = {}
+  for (const [name, text] of Object.entries(typed) as [keyof Edit, string][]) {
+    const read = (v: string) => name === 'requestedQty' ? qtyOf(v) : v
+    const value = text.trim()
+    if (value === now[name] || (read(value) && read(value) === read(now[name]))) continue
+    if (!read(value)) return { wrong: name }
+    body[name] = read(value)
+  }
+  return { body }
 }

@@ -53,8 +53,9 @@ export function standingOf(draft: Draft, outdated: boolean, result?: Result, pre
   const unknown = !refused && !waiting && !ENDED[state] && !['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'REGISTERED'].includes(state)
   const fix = known?.failed && FIX[known.failed.code]
   const canSubmit = !outdated && (state === 'CONFIRM_WAIT' || (refused && !fix))
+  const open = !outdated && (refused || ['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT'].includes(state)) // 등록 전이라 고치거나 취소할 수 있음
   // 누른 뒤 내용이 바뀌었으면, 확인하지 않은 내용이 등록되지 않게 알림
-  return { known, state, refused, waiting, unknown, fix, canSubmit, changed: canSubmit && pressed !== undefined && pressed !== draft.versionNo }
+  return { known, state, refused, waiting, unknown, fix, open, canSubmit, changed: canSubmit && pressed !== undefined && pressed !== draft.versionNo }
 }
 
 // U-016. 취소됐다는 응답이 없으면 그사이 취소되거나 등록됐는지 확인함

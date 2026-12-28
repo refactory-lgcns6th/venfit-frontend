@@ -31,7 +31,7 @@ type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boole
 const summaries = new Map<string, Summary>()
 const paused = new Set<string>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean; specs?: unknown; requestedDeliveryDate?: string | null }
-type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
+type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
 const vendors = ['한빛정밀', '대성기공']
 const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name })) }))
@@ -139,6 +139,7 @@ createServer(async (req, res) => {
         draft.stale = text.includes('늦은') ? 1 : 0
         draft.broken = text.includes('초안 실패')
         draft.submit = ['등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실'].find((w) => text.includes(w))
+        draft.edit = ['저장 오류', '저장 유실'].find((w) => text.includes(w))
         draft.cancel = ['취소 오류', '이미 등록', '취소 지연', '취소 유실'].find((w) => text.includes(w))
         event('draft.updated', { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo })
         draft.conflict = text.includes('충돌')
@@ -228,7 +229,7 @@ createServer(async (req, res) => {
     return json(202, { data: { executionId: randomUUID(), status: 'STARTED' } })
   }
 
-  const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(?:draft|lines\/([^/]+)\/item-selection)$/)
+  const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(?:draft|lines\/([^/]+?)(\/item-selection)?)$/)
   if (pr) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     const draft = [...drafts.values()].find((d) => d.purchaseRequestId === pr[1])
@@ -238,13 +239,27 @@ createServer(async (req, res) => {
       return json(200, { data: draft.stale ? { ...draft, versionNo: draft.versionNo - draft.stale--, lines: [] } : draft })
     }
     const line = draft.lines.find((l) => l.purchaseRequestLineId === pr[2])
-    if (req.method !== 'POST' || !line) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
+    if (!(pr[3] ? ['POST'] : ['PATCH', 'DELETE']).includes(req.method!) || !line) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
-    const { itemCode, unregistered } = await readJson(req) as { itemCode?: string; unregistered?: true }
+    const { itemCode, unregistered, ...change } = req.method === 'DELETE' ? {} as never : await readJson(req) as { itemCode?: string; unregistered?: true } & Partial<Line>
     await wait(300)
     if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
     if (req.headers['if-match'] !== String(draft.versionNo)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
+    if (['SUBMITTING', 'RESULT_WAIT', 'REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
+    if (draft.edit === '저장 오류') { draft.edit = undefined; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
     draft.versionNo += 1
+    if (!pr[3]) {
+      if (req.method === 'DELETE') draft.lines = draft.lines.filter((l) => l !== line)
+      else {
+        const recount = 'requestedQty' in change || 'requestedUom' in change
+        Object.assign(line, change, { missingFields: line.missingFields.filter((f) => !(f in change)) })
+        // 단위가 EA가 아니면 환산 근거가 없는 것으로 봄
+        if (recount && line.erpItemCode) Object.assign(line, line.requestedUom === 'EA' ? { lineStatus: 'READY', erpQty: line.requestedQty, erpUom: 'EA' } : { lineStatus: 'QTY_HOLD', erpQty: null, erpUom: null })
+      }
+      draft.status = draft.lines.every((l) => l.erpItemCode && l.lineStatus !== 'QTY_HOLD' && !l.missingFields.length) ? 'CONFIRM_WAIT' : 'ANSWER_WAIT'
+      if (draft.edit === '저장 유실') { draft.edit = undefined; return res.destroy() }
+      return json(200, { data: { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo, ...(req.method === 'PATCH' && { line, needsReconfirm: 'requestedQty' in change || 'requestedUom' in change ? ['requestedQty', 'requestedUom'] : [] }) } })
+    }
     Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', erpQty: undefined } : line.hold ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: 'NEEDS_ANSWER', erpQty: line.requestedQty, erpUom: 'EA' })
     return json(200, { data: { versionNo: draft.versionNo, line } })
   }

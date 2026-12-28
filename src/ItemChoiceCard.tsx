@@ -11,6 +11,7 @@ type Props = {
   line?: DraftLine
   stale: boolean // 같은 품목의 새 후보가 아래에 나옴
   ended: boolean // 등록했거나 취소한 구매요청
+  draft?: Draft // 최신 내용을 불러왔을 때만 있음
   locked: boolean // 답변을 받는 중이거나 다른 품목을 저장하는 중
   versions: Map<string, number>
   readDraft: (purchaseRequestId: string) => Promise<Draft>
@@ -20,8 +21,8 @@ type Props = {
 }
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
-export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
-  const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
+export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, draft, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
+  const [done, setDone] = useState<{ title: string; saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'> } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
   const name = nameOf(line)
@@ -29,7 +30,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
   const pick = async (item: Item | null) => {
     const id = purchaseRequestId!
     const settle = (saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'>) => {
-      setDone({ title: item ? `${[item.standardName, item.spec].filter(Boolean).join(' · ')} (${item.itemCode})` : `${name} · ERP 미등록 품목`, detail: resultOf(saved) })
+      setDone({ title: item ? `${[item.standardName, item.spec].filter(Boolean).join(' · ')} (${item.itemCode})` : `${name} · ERP 미등록 품목`, saved })
       setStatus(null)
     }
     onSaving(true)
@@ -53,8 +54,12 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     }
   }
 
-  const open = !done && !stale && !ended && !!purchaseRequestId
+  const current = draft?.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId)
+  const removed = !!draft && !current
+  const detail = done && resultOf(current ?? done.saved) // 고른 뒤 초안에서 수량을 고칠 수 있음
+  const open = !done && !stale && !ended && !removed && !!purchaseRequestId
   const prompt = stale ? '아래에 새로 찾은 결과가 있어요.'
+    : removed ? '초안에서 삭제한 품목이에요.'
     : ended ? '등록했거나 취소한 구매요청이라 고를 수 없어요.'
     : choice.result === 'LOOKUP_FAILED' ? 'ERP 품목을 조회하지 못했어요. 잠시 뒤 다시 찾아 달라고 말씀해 주세요.'
     : choice.result === 'FORBIDDEN' ? 'ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.'
@@ -63,11 +68,11 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     : '맞는 품목을 골라 주세요.'
   return (
     <div className="choice" ref={box} tabIndex={-1} role="group" aria-label={`${name ?? '품목'} 고르기`}>
-      {!done && <p>{name && <b>{name}: </b>}{prompt}</p>}
+      {(!done || removed) && <p>{name && <b>{name}: </b>}{prompt}</p>}
       <div ref={live} role="status">
-        {done ? <><p><b>{done.title}</b></p>{done.detail && <p className="note">{done.detail}</p>}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+        {removed ? null : done ? <><p><b>{done.title}</b></p>{detail && <p className="note">{detail}</p>}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
-      {done && !stale && !ended && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
+      {done && !stale && !ended && !removed && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
       {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
       {open && choice.result === 'MULTIPLE' && (

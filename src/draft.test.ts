@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, nameOf, resultOf, rowsOf, saveLine, specsOf, upToDate, type Draft } from './draft.ts'
+import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
 })
 
-test('품목명이 같은 행도 원문으로 구분함', () => {
-  assert.equal(nameOf({ rawText: '육각볼트 M8 100개', itemName: '육각볼트' }), '육각볼트 M8 100개')
+test('품목이 같은 행도 번호로 구분하고, 품목명을 모르면 원문을 씀', () => {
+  assert.equal(nameOf({ lineNo: 1, rawText: '밸브 200개', itemName: '밸브' }), '1. 밸브')
+  assert.equal(nameOf({ lineNo: 2, rawText: '밸브 10개', itemName: '밸브' }), '2. 밸브')
+  assert.equal(nameOf({ lineNo: 3, rawText: '밸브 10개', itemName: null }), '3. 밸브 10개')
   assert.equal(nameOf(undefined), undefined)
 })
 
@@ -25,7 +27,7 @@ test('규격은 명세의 모양이면 읽기 쉽게, 아니면 받은 그대로
 })
 
 test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르면 두 수량을 모두 보여 줌', () => {
-  const line = { purchaseRequestLineId: 'l', rawText: '볼트 10박스', itemName: '육각볼트', specs: 'M8', erpItemCode: 'V-1', lineStatus: 'READY', requestedQty: '10.000', requestedUom: 'BOX', erpQty: '2000.500', erpUom: 'EA', requestedDeliveryDate: '2027-01-15', missingFields: [] }
+  const line = { purchaseRequestLineId: 'l', lineNo: 1, rawText: '볼트 10박스', itemName: '육각볼트', specs: 'M8', erpItemCode: 'V-1', lineStatus: 'READY', requestedQty: '10.000', requestedUom: 'BOX', erpQty: '2000.500', erpUom: 'EA', requestedDeliveryDate: '2027-01-15', missingFields: [] }
   const rows = rowsOf(line)
   assert.equal(rows.find((r) => r.label === '수량')!.value, '요청 10 BOX → ERP 등록 2,000.5 EA')
   assert.equal(rows.find((r) => r.label === '희망 입고일')!.value, '2027년 1월 15일')
@@ -35,7 +37,7 @@ test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르�
 })
 
 test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래된 초안은 보여 주지 않음', () => {
-  const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER', erpQty: '1.000' }
+  const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER', erpQty: '1.000' }
   const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
   const saved = { versionNo: 3, line: { erpItemCode: 'V-1', lineStatus: 'QTY_HOLD' } }
   const next = saveLine(draft, 2, 'a', saved)
@@ -43,4 +45,34 @@ test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래�
   assert.equal(upToDate(next, 3), next)
   // 버전 2를 못 읽은 채 1을 들고 있던 경우
   assert.equal(upToDate(saveLine({ ...draft, versionNo: 1 }, 2, 'a', saved), 3), undefined)
+})
+
+test('삭제한 품목만 초안에서 뺌', () => {
+  const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'READY' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'CONFIRM_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
+  const next = saveLine(draft, 2, 'a', { versionNo: 3 })
+  assert.deepEqual([next.versionNo, next.lines], [3, [draft.lines[1]]])
+})
+
+test('수량을 소수 3자리 문자열로 바꾸고, 수량으로 읽을 수 없으면 받지 않음', () => {
+  assert.deepEqual(['200', '1,500', '0.5', '007', '12.345'].map(qtyOf), ['200.000', '1500.000', '0.500', '7.000', '12.345'])
+  for (const text of ['', '0', '0.000', '-1', '1,5', '1.2345', '2박스', '1e3']) assert.equal(qtyOf(text), undefined, text)
+})
+
+test('바꾼 항목만 담고, 있던 값을 비우면 저장하지 않음', () => {
+  const line = { requestedQty: '200.000', requestedUom: 'EA', requestedDeliveryDate: null }
+  assert.deepEqual(editOf(line, {}), { body: {} })
+  assert.deepEqual(editOf(line, { requestedQty: '200.0', requestedUom: ' EA ', requestedDeliveryDate: '' }), { body: {} })
+  assert.deepEqual(editOf(line, { requestedQty: '1,000', requestedUom: 'EA', requestedDeliveryDate: '2027-01-15' }), { body: { requestedQty: '1000.000', requestedDeliveryDate: '2027-01-15' } })
+  assert.deepEqual(editOf(line, { requestedUom: ' ' }), { wrong: 'requestedUom' })
+  assert.deepEqual(editOf(line, { requestedQty: '0' }), { wrong: 'requestedQty' })
+})
+
+test('되물은 항목은 아직 부족한 것만 남기고, 최신 초안을 모르면 그대로 둠', () => {
+  const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 1, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a', missingFields: ['requestedQty'] }] }
+  const asked = ['requestedQty', 'requestedDeliveryDate']
+  assert.deepEqual(stillMissing(draft, 'a', asked), ['requestedQty'])
+  assert.deepEqual(stillMissing(draft, '삭제한 품목', asked), [])
+  assert.deepEqual(stillMissing(undefined, 'a', asked), asked)
 })
