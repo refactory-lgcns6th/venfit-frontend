@@ -198,10 +198,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       }
       if (sent || !(e instanceof ApiError)) return setFailure({ text: '답변이 끝나기 전에 연결이 끊겼어요.', actions: [reload] })
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      if (e.code === 'SESSION_READ_ONLY') setPhase('closed')
+      if (['SESSION_READ_ONLY', 'RETENTION_EXPIRED'].includes(e.code)) setPhase('closed')
       const retry = ['NETWORK', 'UNKNOWN', 'CUT'].includes(e.code) || e.code.endsWith('_UNAVAILABLE')
       setFailure({
-        text: e.code === 'CUT' ? '답변을 받지 못했어요.' : e.message,
+        text: e.code === 'CUT' ? '답변을 받지 못했어요.' : e.code === 'RETENTION_EXPIRED' ? '보존 기간이 지난 대화예요. 새 대화를 시작해 주세요.' : e.message,
         actions: retry ? [{ label: '다시 보내기', run: () => void send(text, clientMessageId) }] : [],
       })
     } finally {
