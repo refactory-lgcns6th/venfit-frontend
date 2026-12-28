@@ -6,7 +6,7 @@ type Props = {
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
-  onRetry: () => void
+  onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
   onSignedOut: () => void
 }
 
@@ -14,7 +14,10 @@ type Pending = { vendorId?: number; on?: boolean } // 재확인을 저장하는 
 
 const nameOf = (v: Vendor) => v.vendorName ?? '업체명 없음'
 
-export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut }: Props) {
+// 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
+const queues = new Map<string, Promise<void>>()
+
+export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(true)
@@ -22,20 +25,22 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
   const [selected, setSelected] = useState<number[]>([])
   const [pending, setPending] = useState<Pending[]>([]) // 아직 저장하지 못한 것. 누른 순서대로임
   const [refused, setRefused] = useState<string[]>([])
-  const queue = useRef(Promise.resolve())
-  const edits = useRef(0) // 고르기 전에 시작한 조회가 옛 선택으로 되돌리지 않게 함
+  const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const stop = new AbortController()
-    const before = edits.current
+    let before = 0
     setBusy(true)
-    api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal }).then(
+    Promise.resolve(queues.get(lineId)).then(() => {
+      before = edits.current
+      return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal })
+    }).then(
       ({ runs, selectedVendorIds }) => {
         const next = runs[0] ?? null
-        // 재확인하기 전에 시작한 조회가 다시 잠그지 않게 함
-        setRun((now) => next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
-        if (edits.current === before) setSelected(selectedVendorIds)
+        const old = edits.current !== before // 조회하는 동안 고르거나 재확인함
+        setRun((now) => old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
+        if (!old) setSelected(selectedVendorIds)
         setFailed(false)
         setBusy(false)
       },
@@ -51,10 +56,11 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
+    onStay()
     edits.current++
     if (!pending.length) setRefused([])
     setPending((p) => [...p, what])
-    queue.current = queue.current.then(async () => {
+    queues.set(lineId, Promise.resolve(queues.get(lineId)).then(async () => {
       try {
         await work(AbortSignal.timeout(10_000))
       } catch (e) {
@@ -65,7 +71,7 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
         edits.current++
         setPending((p) => p.slice(1))
       }
-    })
+    }))
   }
 
   // U-046
@@ -105,7 +111,10 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
                 return (
                   <tr key={v.vendorId}>
                     {pickable && (
-                      <td><label className="pick"><input type="checkbox" aria-label={`${nameOf(v)} 견적요청 대상`} checked={checked} disabled={blocked && !checked} onChange={(e) => choose(v, e.target.checked)} /></label></td>
+                      <td><label className="pick"><input type="checkbox" aria-label={`${nameOf(v)} 견적요청 대상`} checked={checked} disabled={blocked && !checked} onChange={(e) => {
+                        if (blocked) box.current!.focus({ preventScroll: true }) // 해제하면 잠겨서 초점을 잃음
+                        choose(v, e.target.checked)
+                      }} /></label></td>
                     )}
                     <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span></th>
                     <td>{spec.text}{spec.sub && <span>{spec.sub}</span>}</td>
@@ -120,7 +129,7 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
       )}
       {pickable && (
         <div role="status">
-          <p>{selected.length ? `${selected.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : '견적을 요청할 업체를 골라 주세요.'}</p>
+          <p>{pending.length ? '저장하고 있어요.' : selected.length ? `${selected.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : '견적을 요청할 업체를 골라 주세요.'}</p>
           {elsewhere > 0 && <p className="note">이 표에 없는 업체 {elsewhere}곳도 들어 있어요.</p>}
           {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
         </div>
@@ -130,7 +139,7 @@ export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut 
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onRetry(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
+      {(failed || state?.wait) && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button>}
     </div>
   )
 }
