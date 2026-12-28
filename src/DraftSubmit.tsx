@@ -84,7 +84,7 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onEnd
         {outdated && <p className="err">최신 내용을 불러오지 못했어요. 위 내용은 예전 것일 수 있어요.</p>}
       </div>
       {outdated && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
-      {canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={(e) => { if (e.detail < 2) void run('submit') }}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
+      {canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void run('submit')}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
       {(waiting || unknown) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run('check')}>등록 결과 확인</button>}
       {cancellable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => ask.current!.showModal()}>초안 취소</button>}
       <dialog ref={ask} aria-labelledby={id}>

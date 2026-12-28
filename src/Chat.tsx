@@ -271,7 +271,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const fresh = !lines.length && phase === 'idle' && !failure
   return (
     <main className="main">
-      <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
+      {/* 버튼을 누르면 자리가 바뀌므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함 */}
+      <div className="thread" ref={thread} tabIndex={-1} onScroll={watch} onClickCapture={(e) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation() } }}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}

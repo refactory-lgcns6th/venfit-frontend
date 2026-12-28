@@ -75,8 +75,7 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
             <label htmlFor={id}>{verb} 사유</label>
             {/* 한글을 조합하는 중의 Enter로 적용되지 않게 함 */}
             <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => { setReason(e.target.value); keepUnsent(empNo, path, e.target.value) }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
-            {/* '재개하기'를 더블클릭하면 두 번째가 이 자리로 올라온 버튼을 누름 */}
-            <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()} onClick={(e) => { if (e.detail > 1) e.preventDefault() }}>{scope} {verb}</button>
+            <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()}>{scope} {verb}</button>
           </form>
         </>
       )}
