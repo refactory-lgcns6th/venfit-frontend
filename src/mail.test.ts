@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { editOf, isSaved, noticeOf, type Mail } from './mail.ts'
+import { editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
 
-const mail = (over: Partial<Mail>): Mail => ({ versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, ...over })
+const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, ...over })
 
 test('받는 사람에 할 일이 있을 때만 알림', () => {
   assert.equal(noticeOf(mail({})).recipient, undefined)
@@ -32,4 +32,21 @@ test('응답을 못 받아도 저장된 판과 같으면 저장된 것으로 봄
   assert.equal(isSaved(mail({ subject: '남이 고친 제목', payloadHash: 'h2' }), edit), false)
   assert.equal(isSaved(mail({}), editOf(mail({}))), false) // 고치기만 누르고 아직 바꾸지 않음
   assert.equal(editOf(mail({ to: [] })).to, '')
+})
+
+test('보내도 되는 초안만 승인할 수 있음', () => {
+  assert.equal(noticeOf(mail({})).sendable, true)
+  assert.equal(noticeOf(mail({ recipientCheck: 'NOT_APPLICABLE' })).sendable, true)
+  assert.equal(noticeOf(mail({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })).sendable, true)
+  for (const over of [{ to: [] }, { recipientCheck: 'EMAIL_NOT_MATCHED' }, { recipientCheck: 'CHECK_FAILED' }, { recipientCheck: null }, { holdReason: '예산 확인' }, { isFallbackModel: true }, { status: 'WRITING' }, { status: 'EXECUTING' }, { status: 'DONE' }]) assert.equal(noticeOf(mail(over)).sendable, false, JSON.stringify(over))
+  assert.equal(noticeOf(mail({ isFallbackModel: true })).needsAck, true)
+  assert.equal(noticeOf(mail({ isFallbackModel: true, status: 'DONE' })).needsAck, false)
+})
+
+test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
+  assert.match(sentOf('SUCCEEDED').text, /보냈어요/)
+  assert.match(sentOf('REJECTED').text, /다시 승인/)
+  for (const status of ['STARTED', 'UNKNOWN', 'NEW']) assert.match(sentOf(status).text, /확인하지 못했어요/)
+  assert.match(refusedOf({ code: 'NETWORK', message: '' }), /확인하지 못했어요/)
+  assert.equal(refusedOf({ code: 'ERP_NOT_READY', message: '서버 문장' }), '서버 문장')
 })

@@ -1,21 +1,26 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, type ApiError } from './api'
-import { editOf, isSaved, noticeOf, type Edit, type Mail } from './mail'
+import { keyFor } from './hold'
+import { editOf, isSaved, noticeOf, refusedOf, sentOf, unsure, type Edit, type Mail } from './mail'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
-type Props = { empNo: string; name: string; draftId: string; readOnly: boolean; onRemove?: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; name: string; draftId: string; readOnly: boolean; onRemove?: () => void; onSent: () => void; onClose: () => void; onSignedOut: () => void }
 
-// U-052, U-053. 조회할 때마다 받는 사람을 ERP와 다시 비교함
-export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, onSignedOut }: Props) {
+const keys = new Map<string, string>() // 승인의 요청 키. 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
+
+// 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
+export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, onClose, onSignedOut }: Props) {
   const [mail, setMail] = useState<Mail>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [tries, setTries] = useState(0)
   const path = `/mail-drafts/${encodeURIComponent(draftId)}`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 닫기 전에 고치던 값
-  const [saving, setSaving] = useState(false)
+  const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
   const [said, setSaid] = useState<{ text: string; error?: boolean }>()
   const box = useRef<HTMLDialogElement>(null)
+  const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
+  const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; go: () => void }>()
   const { box: body, live } = useResult(said)
   const id = useId()
 
@@ -46,31 +51,63 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
     return () => stop.abort()
   }, [draftId, tries])
 
-  const save = async (ifMatch: string, sent: Edit) => {
-    const { to, subject, body } = sent
-    setSaving(true)
+  // 끝나면 메일을 다시 읽음. 실패해도 이미 처리됐거나 메일의 상태가 바뀌었을 수 있음
+  const run = async (what: string, work: () => Promise<{ text: string; error?: boolean }>, failed: (e: ApiError) => string) => {
+    setDoing(what)
     setSaid(undefined)
     try {
-      await api('PATCH', path, { body: { ...(to && { to: [to] }), subject, body }, ifMatch })
-      setEdit(undefined)
-      if (unsentOf(empNo, path) === JSON.stringify(sent)) keepUnsent(empNo, path, '') // 닫았다 다시 열어 새로 쓴 글은 남김
-      setSaid({ text: '저장했어요.' })
-      setTries((n) => n + 1)
+      setSaid(await work())
     } catch (e) {
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setSaid({ text: code === 'RECIPIENT_NOT_ALLOWED' ? '이 주소로는 보낼 수 없어요. 주소를 확인해 주세요. 사내 주소는 넣을 수 없어요.' : code === 'VERSION_MISMATCH' ? '다른 곳에서 먼저 바뀐 메일이라 저장하지 않았어요.' : message, error: true })
-      if (code !== 'RECIPIENT_NOT_ALLOWED' && code !== 'VALIDATION_FAILED') setTries((n) => n + 1) // 저장됐거나 메일의 상태가 바뀌었을 수 있음
+      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      setSaid({ text: failed(e as ApiError), error: true })
     } finally {
-      setSaving(false)
+      setDoing(undefined)
     }
+    setTries((n) => n + 1)
+  }
+
+  // U-053
+  const save = (ifMatch: string, sent: Edit) => run('저장하고 있어요.', async () => {
+    const { to, subject, body } = sent
+    await api('PATCH', path, { body: { ...(to && { to: [to] }), subject, body }, ifMatch })
+    setEdit(undefined)
+    if (unsentOf(empNo, path) === JSON.stringify(sent)) keepUnsent(empNo, path, '') // 닫았다 다시 열어 새로 쓴 글은 남김
+    return { text: '저장했어요.' }
+  }, ({ code, message }) => code === 'RECIPIENT_NOT_ALLOWED' ? '이 주소로는 보낼 수 없어요. 주소를 확인해 주세요. 사내 주소는 넣을 수 없어요.' : code === 'VERSION_MISMATCH' ? '다른 곳에서 먼저 바뀐 메일이라 저장하지 않았어요.' : message)
+
+  // U-126
+  const acknowledge = ({ draftVersionId, payloadHash }: Mail) => run('저장하고 있어요.', async () => {
+    await api('POST', `/draft-versions/${encodeURIComponent(draftVersionId)}/fallback-review/acknowledge`, { body: { payloadHash } })
+    return { text: '내용을 확인했다고 저장했어요.' }
+  }, ({ code, message }) => code === 'VERSION_MISMATCH' ? '그사이 메일이 바뀌었어요. 지금 내용을 다시 확인해 주세요.' : message)
+
+  // U-054
+  const approve = ({ versionNo, payloadHash }: Mail) => run('메일을 보내고 있어요.', async () => {
+    const about = `${draftId} ${versionNo} ${payloadHash}`
+    let again = false // 나가지 않은 것이 확실할 때만 다음 승인을 새 요청으로 보냄
+    try {
+      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo, approvedPayloadHash: payloadHash }, idempotencyKey: keyFor(keys, about) })).status)
+      again = !!sent.error
+      return sent
+    } catch (e) {
+      again = !unsure(e as ApiError)
+      throw e
+    } finally {
+      if (again) keys.delete(about)
+      onSent()
+    }
+  }, refusedOf)
+
+  const confirm = (title: string, text: string, yes: string, go: () => void) => {
+    setAsk({ title, text, yes, at: Date.now(), go })
+    sure.current!.showModal()
   }
 
   const notice = mail && noticeOf(mail)
   const editable = notice?.editable && !readOnly
   const editing = editable ? edit : undefined
   const moved = editing && editing.base !== mail!.payloadHash
-  const locked = saving || state === 'loading'
+  const locked = !!doing || state === 'loading'
   const field = (name: 'to' | 'subject' | 'body') => ({ id: id + name, value: editing![name], readOnly: locked, onChange: (e: { target: { value: string } }) => change({ ...editing!, [name]: e.target.value }) })
   // 한글을 조합하는 중의 Enter로 저장되지 않게 함
   const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }
@@ -83,7 +120,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
         <div ref={live} role="status">
           {said && <p className={said.error ? 'err' : 'note'}>{said.text}</p>}
-          {saving && <p className="note">저장하고 있어요.</p>}
+          {doing && <p className="note">{doing}</p>}
           {moved && state === 'done' && <p>고치는 동안 저장된 메일이 바뀌었어요. 아래의 지금 저장된 메일을 확인해 주세요. 저장하면 지금 쓴 내용으로 바뀌어요.</p>}
           {state === 'loading' && <p className="note">메일을 불러오고 있어요.</p>}
           {state === 'failed' && <p className="err">{mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.'}</p>}
@@ -107,7 +144,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
               <textarea {...field('body')} required rows={14} />
             </div>
             <button type="submit" className="btn btn-pri" disabled={locked || !editing.subject.trim() || !editing.body.trim()}>저장</button>
-            <button type="button" className="btn btn-sec" disabled={saving} onClick={() => { change(); setSaid(undefined); body.current!.focus() }}>고치지 않기</button>
+            <button type="button" className="btn btn-sec" disabled={!!doing} onClick={() => { change(); setSaid(undefined); body.current!.focus() }}>고치지 않기</button>
           </form>
         )}
         {mail && notice && (!editing || moved) && (
@@ -123,18 +160,30 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
               <h3>본문</h3>
               <p className="mail-text">{mail.body}</p>
             </section>
+            {!readOnly && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
+            {!readOnly && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
             {notice.unsent && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (
               <section>
                 <h3>견적요청 대상</h3>
-                <p>이 업체를 대상에서 빼면 초안도 닫혀요. 닫힌 초안은 되살릴 수 없어요.</p>
-                <button type="button" className="btn btn-sec" onClick={() => { box.current!.close(); onRemove() }}>대상에서 빼기</button>
+                <p>이 업체를 대상에서 빼면 초안도 닫혀요.</p>
+                <button type="button" className="btn btn-sec" disabled={locked} onClick={() => confirm('이 업체를 대상에서 뺄까요?', '초안도 닫히고, 닫힌 초안은 되살릴 수 없어요.', '빼기', () => { box.current!.close(); onRemove() })}>대상에서 빼기</button>
               </section>
             )}
           </>
         )}
       </div>
+      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
+        <h2 id={id + 'ask'}>{ask?.title}</h2>
+        <p>{ask?.text}</p>
+        <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+        <button type="button" className="btn btn-pri" onClick={() => {
+          if (Date.now() - ask!.at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
+          sure.current!.close()
+          ask!.go()
+        }}>{ask?.yes}</button>
+      </dialog>
     </dialog>
   )
 }
