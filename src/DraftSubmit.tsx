@@ -10,7 +10,7 @@ type Props = {
   draft: Draft
   outdated: boolean // 최신 내용을 불러오지 못함
   locked: boolean // 답변을 받는 중이거나 저장하는 중
-  onReload: (until?: (d: Draft) => boolean) => Promise<void>
+  onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
   onSignedOut: () => void
 }
@@ -18,7 +18,7 @@ type Props = {
 const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
 
 // 백엔드가 같은 내용으로는 받지 않는 경우 할 일
-const FIX: Record<string, string> = { VERSION_MISMATCH: '고칠 내용을 말씀해 주시면 초안을 다시 만들어 드릴게요.', ERP_FORBIDDEN: 'ERP 담당자에게 구매요청 등록 권한을 확인해 주세요.' }
+const FIX: Record<string, string> = { VERSION_MISMATCH: '고칠 내용을 말씀해 주시면 초안을 다시 만들어 드릴게요.', ERP_FORBIDDEN: 'ERP 담당자에게 구매요청 등록 권한을 확인해 주세요. 권한을 받은 뒤 다시 말씀해 주세요.' }
 
 // 요청자가 여기서 누를 때만 ERP에 등록됨
 export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onSignedOut }: Props) {
@@ -41,18 +41,20 @@ export function DraftSubmit({ draft, outdated, locked, onReload, onSaving, onSig
     try {
       const { failed, now } = submit ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys.current, String(versionNo))) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
       if (failed) setStatus({ text: '최신 내용을 확인하고 있어요.' })
-      // 다른 창에서 고치거나 등록했을 수 있어, 그 내용을 불러온 뒤에 결과를 보여 줌
-      if (failed?.code === 'VERSION_MISMATCH' || failed?.code === 'ALREADY_REGISTERED') await onReload((d) => caughtUp(d, versionNo, now))
-      if (failed?.code === 'MISSING_REQUIRED') await onReload()
+      // 이번 요청으로 등록된 것이 확실하지 않으면 다른 창에서 바꿨을 수 있어, 초안도 다시 읽고 그 버전에 결과를 묶음
+      const moved = failed?.code === 'VERSION_MISMATCH' || failed?.code === 'ALREADY_REGISTERED'
+      const pending = now?.status === 'SUBMITTING' || now?.status === 'RESULT_WAIT'
+      const next = moved || ((failed || !submit) && !pending) ? await onReload(moved || now?.status === 'REGISTERED' ? (d) => caughtUp(d, draft, now) : undefined) : undefined
+      const seen = next?.versionNo ?? versionNo
       // 다시 등록하다 실패하면 조회된 거절이 앞선 요청의 것일 수 있음. 같은 요청 키를 그대로 둠
-      const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code]
+      const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code] && failed.code !== 'IDEMPOTENCY_CONFLICT'
       if (now && !earlier) {
-        setResult({ ...now, versionNo, failed })
+        setResult({ ...now, versionNo: seen, failed: seen === versionNo ? failed : undefined })
         setStatus(null)
         if (now.status === 'CORRECTION_WAIT') keys.current.clear() // 등록되지 않은 것이 확인돼 새 요청으로 보냄
       } else {
         if (!now) setResult(undefined)
-        setStatus({ text: failed?.message ?? '아직 등록되지 않았어요. 내용을 확인하고 다시 등록해 주세요.', error: true })
+        setStatus({ text: failed?.message ?? '아직 등록되지 않았어요. 내용을 확인해 주세요.', error: true })
       }
     } catch {
       onSignedOut() // 로그인이 끝난 오류만 여기로 옴

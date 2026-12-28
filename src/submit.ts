@@ -32,5 +32,6 @@ export async function submitDraft(purchaseRequestId: string, confirmedVersionNo:
 }
 
 // 다른 창에서 고치거나 등록한 내용까지 조회됐는지. 읽기 DB가 늦으면 화면의 옛 초안과 같은 것이 옴
-export const caughtUp = (draft: Draft, versionNo: number, now?: Submission) =>
-  now?.status === 'REGISTERED' ? draft.status === 'REGISTERED' : draft.versionNo > versionNo || (!!now && draft.status !== 'CONFIRM_WAIT')
+export const caughtUp = (next: Draft, shown: Draft, now?: Submission) =>
+  now?.status === 'REGISTERED' ? next.status === 'REGISTERED' || next.status === 'DELETED'
+    : next.versionNo > shown.versionNo || next.status !== shown.status || (!!now && next.status !== 'CONFIRM_WAIT')

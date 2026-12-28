@@ -6,7 +6,7 @@ type Props = {
   draft?: Draft // 없으면 아직 불러오는 중
   failed: boolean
   locked: boolean // 답변을 받는 중이거나 저장하는 중
-  onReload: (until?: (d: Draft) => boolean) => Promise<void>
+  onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
   onSignedOut: () => void
 }

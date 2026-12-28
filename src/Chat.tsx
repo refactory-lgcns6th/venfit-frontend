@@ -51,7 +51,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   }
 
   // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음. 끝내 못 읽으면 오류 코드를 돌려줌
-  const latest = async (purchaseRequestId: string) => {
+  const latest = async (purchaseRequestId: string): Promise<Draft | string | undefined> => {
     for (let tries = 0; tries < 3; tries++) {
       if (tries) await new Promise((r) => setTimeout(r, 1000))
       if (left.current) return
@@ -59,7 +59,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
         const d = await readDraft(purchaseRequestId)
         if (d.versionNo >= versions.current.get(purchaseRequestId)! && awaited.current.get(purchaseRequestId)?.(d) !== false) {
           awaited.current.delete(purchaseRequestId)
-          return
+          return d
         }
       } catch (e) {
         const { code } = e as ApiError
@@ -73,12 +73,13 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     if (until) awaited.current.set(purchaseRequestId, until)
     setUnread((all) => all.filter((d) => d !== purchaseRequestId))
     setSettling((n) => n + 1)
-    const code = await latest(purchaseRequestId)
+    const got = await latest(purchaseRequestId)
     if (left.current) return
-    if (code === 'AUTH_REQUIRED') return onSignedOut()
-    if (code) setUnread((all) => [...all, purchaseRequestId])
+    if (got === 'AUTH_REQUIRED') { onSignedOut(); return }
+    if (typeof got === 'string') setUnread((all) => [...all, purchaseRequestId])
     // 카드가 뜨면서 자리가 밀린 버튼을 잘못 누르지 않게, 눈에 들어올 때까지 잠가 둠
     setTimeout(() => setSettling((n) => n - 1), 500)
+    return typeof got === 'string' ? undefined : got
   }
 
   const saved = (purchaseRequestId: string, lineId: string, saved: { versionNo: number; line: Partial<DraftLine> }) => {
