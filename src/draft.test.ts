@@ -36,7 +36,7 @@ test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르�
 
 test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래된 초안은 보여 주지 않음', () => {
   const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER', erpQty: '1.000' }
-  const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
   const saved = { versionNo: 3, line: { erpItemCode: 'V-1', lineStatus: 'QTY_HOLD' } }
   const next = saveLine(draft, 2, 'a', saved)
   assert.deepEqual([next.versionNo, next.lines[0].erpItemCode, next.lines[0].erpQty, next.lines[1]], [3, 'V-1', null, draft.lines[1]])

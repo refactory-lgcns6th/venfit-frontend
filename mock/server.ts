@@ -3,6 +3,7 @@
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 // '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
 // '초안'은 구매요청 초안 카드. '완성'을 같이 쓰면 빠진 것이 없고, '늦은'은 옛 버전이 먼저 조회되고, '초안 실패'는 조회 실패
+// '완성 초안'에 '등록 지연', '등록 거절', '등록 권한', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 재개 거절
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
@@ -18,7 +19,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -29,7 +30,7 @@ type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boole
 const summaries = new Map<string, Summary>()
 const paused = new Set<string>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean; specs?: unknown; requestedDeliveryDate?: string | null }
-type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean }
+type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean; submit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
 const vendors = ['한빛정밀', '대성기공']
 const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name })) }))
@@ -135,6 +136,7 @@ createServer(async (req, res) => {
         if (text.includes('완성')) { draft.status = 'CONFIRM_WAIT'; for (const [i, l] of draft.lines.entries()) Object.assign(l, { erpItemCode: `VDF-80${i + 1}`, lineStatus: 'READY', missingFields: [], requestedDeliveryDate: '2027-01-15', requestedQty: i ? '10.000' : '200.000', requestedUom: i ? 'BOX' : 'EA', erpQty: '200.000', erpUom: 'EA' }) }
         draft.stale = text.includes('늦은') ? 1 : 0
         draft.broken = text.includes('초안 실패')
+        draft.submit = ['등록 지연', '등록 거절', '등록 권한', '응답 유실'].find((w) => text.includes(w))
         event('draft.updated', { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo })
         draft.conflict = text.includes('충돌')
         for (const { purchaseRequestLineId, itemName } of draft.lines) {
@@ -174,6 +176,37 @@ createServer(async (req, res) => {
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
     return json(200, { data })
+  }
+
+  const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission)$/)
+  if (submit) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const draft = [...drafts.values()].find((d) => d.purchaseRequestId === submit[1])
+    if (!draft) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    if (submit[2] === 'submission') {
+      if (!['SUBMITTING', 'RESULT_WAIT', 'CORRECTION_WAIT', 'REGISTERED'].includes(draft.status)) return fail('NOT_FOUND', '제출한 구매요청이 없습니다.')
+      const { status, purchaseRequestId, erpPrNo = null, rejectReason = null, rejectedLines = [] } = draft
+      if (status === 'RESULT_WAIT') Object.assign(draft, { status: 'REGISTERED', erpPrNo: 'PR-2026-3001' }) // 다음 확인부터 등록됨
+      return json(200, { data: { status, purchaseRequestId, erpPrNo, erpDocStatus: null, lines: [], rejectReason, rejectedLines, lastCheckedAt: new Date().toISOString() } })
+    }
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { confirmedVersionNo } = await readJson(req) as { confirmedVersionNo: number }
+    await wait(500)
+    if (draft.key !== req.headers['idempotency-key']) {
+      if (draft.status === 'REGISTERED') return fail('ALREADY_REGISTERED', '이미 등록된 구매요청입니다.')
+      if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
+      if (confirmedVersionNo !== draft.versionNo || !['CONFIRM_WAIT', 'CORRECTION_WAIT'].includes(draft.status)) return fail('VERSION_MISMATCH', '최신 구매요청 초안을 다시 확인해 주세요.')
+      draft.key = String(req.headers['idempotency-key'])
+      const how = draft.submit
+      draft.submit = undefined
+      Object.assign(draft, how === '등록 지연' ? { status: 'RESULT_WAIT' }
+        : how === '등록 거절' ? { status: 'CORRECTION_WAIT', rejectReason: 'ERP가 응답하지 않아 처리하지 않았습니다.', rejectedLines: [{ purchaseRequestLineId: draft.lines[0].purchaseRequestLineId, reason: '사용이 중지된 품목코드' }] }
+        : how === '등록 권한' ? { status: 'CORRECTION_WAIT', rejectReason: 'ERP 등록 권한이 없습니다.' }
+        : { status: 'REGISTERED', erpPrNo: 'PR-2026-3001' })
+      if (how === '응답 유실') return res.destroy()
+      if (how === '등록 권한') return fail('ERP_FORBIDDEN', 'ERP 등록 권한이 없습니다.')
+    }
+    return json(202, { data: { executionId: randomUUID(), status: 'STARTED' } })
   }
 
   const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(?:draft|lines\/([^/]+)\/item-selection)$/)

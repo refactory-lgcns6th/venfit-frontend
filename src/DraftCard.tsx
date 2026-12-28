@@ -1,14 +1,18 @@
 import { useRef } from 'react'
 import { nameOf, resultOf, rowsOf, type Draft } from './draft'
+import { DraftSubmit } from './DraftSubmit'
 
 type Props = {
   draft?: Draft // 없으면 아직 불러오는 중
   failed: boolean
+  locked: boolean // 답변을 받는 중이거나 저장하는 중
   onReload: () => void
+  onSaving: (saving: boolean) => void
+  onSignedOut: () => void
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed, onReload }: Props) {
+export function DraftCard({ draft, failed, locked, onReload, onSaving, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   return (
     <section className="draft" ref={box} tabIndex={-1} aria-label={`구매요청 초안${draft?.lines[0] ? `: ${nameOf(draft.lines[0])}` : ''}`}>
@@ -29,6 +33,7 @@ export function DraftCard({ draft, failed, onReload }: Props) {
             </li>
           ))}
         </ul>
+        <DraftSubmit draft={draft} locked={locked} onReload={onReload} onSaving={onSaving} onSignedOut={onSignedOut} />
       </>}
     </section>
   )

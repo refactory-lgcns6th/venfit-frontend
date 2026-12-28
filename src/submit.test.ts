@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import { submissionOf, submitDraft } from './submit.ts'
+
+const { fetch } = globalThis
+afterEach(() => { globalThis.fetch = fetch })
+
+// 순서대로 응답하고 보낸 요청을 남김. 'lost'는 응답을 못 받은 것
+function server(...replies: ([number, unknown] | 'lost')[]) {
+  const sent: string[] = []
+  Object.assign(globalThis, { document: { cookie: '' } })
+  globalThis.fetch = async (url, init) => {
+    sent.push(`${init!.method} ${String(url).split('/').at(-1)}`)
+    const reply = replies.shift()!
+    if (reply === 'lost') throw new TypeError('network')
+    return new Response(JSON.stringify(reply[1]), { status: reply[0] })
+  }
+  return sent
+}
+const ok = (data: unknown): [number, unknown] => [200, { data }]
+const no = (status: number, code: string): [number, unknown] => [status, { error: { code, message: code } }]
+
+test('등록 요청의 응답을 못 받아도 다시 보내지 않고 결과를 확인함', async () => {
+  const sent = server('lost', ok({ status: 'SUBMITTING' }), ok({ status: 'REGISTERED', erpPrNo: 'PR-1' }))
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.erpPrNo, 'PR-1')
+  assert.deepEqual(sent, ['POST submit', 'GET submission', 'GET submission'])
+})
+
+test('결과도 확인하지 못하면 등록되지 않았다고 하지 않음', async () => {
+  server('lost', 'lost')
+  assert.equal((await submitDraft('p', 3, 'k', 0)).now?.status, 'RESULT_WAIT')
+})
+
+test('등록한 적이 없으면 처음 오류를 알려 줌', async () => {
+  server(no(409, 'VERSION_MISMATCH'), no(404, 'NOT_FOUND'))
+  const { failed, now } = await submitDraft('p', 3, 'k', 0)
+  assert.equal(failed?.code, 'VERSION_MISMATCH')
+  assert.equal(now, undefined)
+})
+
+test('등록 중이면 정한 횟수까지만 확인하고, 로그인이 끝났으면 알림', async () => {
+  const sent = server(...Array(6).fill(ok({ status: 'SUBMITTING' })))
+  assert.equal((await submissionOf('p', 0))?.status, 'SUBMITTING')
+  assert.equal(sent.length, 6)
+  server(no(401, 'AUTH_REQUIRED'))
+  await assert.rejects(submitDraft('p', 3, 'k', 0), { code: 'AUTH_REQUIRED' })
+})
