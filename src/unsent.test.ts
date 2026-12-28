@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { beforeEach, test } from 'node:test'
-import { clearUnsent, dropSending, holdSending, keepUnsent, moveUnsent, restoreSending, unsentOf } from './unsent.ts'
+import { beforeEach, mock, test } from 'node:test'
+import { clearUnsent, dropSending, dropSendingSoon, holdSending, keepUnsent, moveUnsent, restoreSending, unsentOf } from './unsent.ts'
 
 beforeEach(() => {
   const saved = new Map<string, string>()
@@ -48,4 +48,21 @@ test('로그아웃하면 보내던 글도 남지 않음', () => {
   clearUnsent()
   restoreSending()
   assert.equal(unsentOf('E1'), '')
+})
+
+test('화면을 떠나면 보내던 글을 잠시만 들고 있고, 그 뒤에 보낸 글은 건드리지 않음', () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  holdSending('E1', 'c1', '옮기기 전 글')
+  dropSendingSoon()
+  mock.timers.tick(10_000)
+  restoreSending()
+  assert.equal(unsentOf('E1', 'c1'), '')
+
+  holdSending('E1', 'c1', '옮기기 전 글')
+  dropSendingSoon()
+  holdSending('E1', 'c2', '새로 보낸 글')
+  mock.timers.tick(10_000)
+  restoreSending()
+  assert.equal(unsentOf('E1', 'c2'), '새로 보낸 글')
+  mock.timers.reset()
 })

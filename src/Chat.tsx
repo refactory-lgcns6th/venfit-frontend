@@ -6,7 +6,7 @@ import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from '
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
-import { dropSending, holdSending, keepUnsent, unsentOf } from './unsent'
+import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
@@ -176,7 +176,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
 
   useEffect(() => {
     if (id.current) void load()
-    return () => running.current?.abort()
+    return () => {
+      running.current?.abort()
+      dropSendingSoon()
+    }
     // 다른 대화로 옮기면 App이 key를 바꿔 새로 그림
   }, [])
 

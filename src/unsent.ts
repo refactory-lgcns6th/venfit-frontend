@@ -21,6 +21,12 @@ let sending: { empNo: string; conversationId?: string; text: string } | undefine
 export const holdSending = (empNo: string, conversationId: string | undefined, text: string) => { sending = { empNo, conversationId, text } }
 export const dropSending = () => { sending = undefined }
 
+// 답이 오기 전에 화면을 떠나면 받았는지 알 수 없음. 만료라면 곧 드러나므로 잠시만 들고 있음
+export function dropSendingSoon() {
+  const held = sending
+  setTimeout(() => { if (sending === held) dropSending() }, 10_000)
+}
+
 export function restoreSending() {
   if (!sending) return
   const { empNo, conversationId, text } = sending
