@@ -2,9 +2,11 @@ import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { keyFor, pathOf, type HoldAction } from './hold'
+import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
 type Props = {
+  empNo: string
   action: HoldAction
   stale: boolean // 같은 대상의 새 버튼이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중
@@ -13,9 +15,9 @@ type Props = {
 }
 
 // 보류와 재개는 담당자가 여기서 누를 때만 적용됨(U-121~U-124)
-export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props) {
+export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }: Props) {
   const [type, setType] = useState(action.type) // 다음에 누를 일
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(() => unsentOf(empNo, pathOf(action, type))) // 같은 대상에 쓰다 만 사유
   const [done, setDone] = useState<{ title: string; notes: string[]; resumable: boolean } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const keys = useRef(new Map<string, string>())
@@ -24,6 +26,8 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
   const verb = type === 'HOLD' ? '보류' : '재개'
   const scope = action.scope === 'LINE' ? '이 품목' : '구매요청 전체'
   const asking = !stale && (!done || (done.resumable && type === 'RESUME'))
+
+  const write = (text: string) => { setReason(text); keepUnsent(empNo, pathOf(action, type), text) }
 
   const apply = async () => {
     const why = reason.trim()
@@ -38,7 +42,7 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
         resumable: type === 'HOLD',
       })
       setStatus(null)
-      setReason('')
+      write('')
       keys.current.clear()
     } catch (e) {
       const { code, message } = e as ApiError
@@ -59,7 +63,7 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
         {done && <><p><b>{done.title}</b></p>{done.notes.map((n) => <p key={n} className="note">{n}</p>)}</>}
         {!stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
-      {!stale && !asking && done?.resumable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setType('RESUME'); box.current!.focus() }}>재개하기</button>}
+      {!stale && !asking && done?.resumable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setType('RESUME'); setReason(unsentOf(empNo, pathOf(action, 'RESUME'))); box.current!.focus() }}>재개하기</button>}
       {asking && (
         <>
           <p><b>{scope}{action.scope === 'LINE' ? '을' : '를'} {verb}할까요?</b></p>
@@ -69,7 +73,7 @@ export function HoldCard({ action, stale, locked, onSaving, onSignedOut }: Props
           <form onSubmit={(e) => { e.preventDefault(); if (!locked && reason.trim()) void apply() }}>
             <label htmlFor={id}>{verb} 사유</label>
             {/* 한글을 조합하는 중의 Enter로 적용되지 않게 함 */}
-            <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
+            <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => write(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
             <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()}>{scope} {verb}</button>
           </form>
         </>

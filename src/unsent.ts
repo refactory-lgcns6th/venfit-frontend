@@ -1,5 +1,5 @@
 // 보내지 않은 글. 로그인하러 나갔다 와도 남게 탭이 닫힐 때까지 둠
-// 같은 탭에서 다른 사람이 로그인해도 보이지 않게 사번으로 나눔. 대화 ID가 없으면 새 대화
+// 같은 탭에서 다른 사람이 로그인해도 보이지 않게 사번으로 나눔. 대화 ID가 없으면 새 대화. 보류 사유는 대화 ID 대신 대상의 API 경로로 나눔
 const keyOf = (empNo: string, conversationId = '') => `unsent ${empNo} ${conversationId}`
 
 export const unsentOf = (empNo: string, conversationId?: string) => sessionStorage.getItem(keyOf(empNo, conversationId)) ?? ''
