@@ -330,7 +330,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: false, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'REPLY_WAIT' ? 'SENT' : 'APPROVAL_WAIT', sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: false, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'REPLY_WAIT' ? 'DONE' : 'APPROVAL_WAIT', sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -374,9 +374,37 @@ createServer(async (req, res) => {
     if (n === 1002 && vendorId === 5) return fail('RFQ_ALREADY_SENT', '이미 발송한 업체입니다.')
     const chosen = targets.get(n) ?? new Set<number>()
     targets.set(n, chosen)
-    if (action === 'REMOVED') chosen.delete(vendorId)
+    if (action === 'REMOVED') {
+      chosen.delete(vendorId)
+      rfqOf(n).made.delete(vendorId) // 보내지 않은 초안도 닫힘
+    }
     else if (!rfqOf(n).made.has(vendorId)) chosen.add(vendorId)
     return json(200, { data: { rfqVendorId: randomUUID(), selectedVendorIds: [...chosen] } })
+  }
+
+  // U-052. 첫째는 ERP 주소와 같고, 둘째는 다르고, 셋째는 ERP에 없는 거래처임. PR-2026-1020의 첫째는 ERP 확인이 한 번 실패, PR-2026-1022의 첫째는 조회가 한 번 실패함
+  const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)$/)
+  if (mail && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(500)
+    const [n, vendorId] = [Number(mail[1]), Number(mail[2])]
+    const rfq = rfqOf(n)
+    const state = rfq.made.get(vendorId)
+    if (!state) return fail('NOT_FOUND', '메일 초안을 찾을 수 없습니다.')
+    const first = !viewed.has(mail[0])
+    viewed.add(mail[0])
+    if (n === 1022 && vendorId === 1 && first) return fail('ERP_UNAVAILABLE', '메일 초안을 불러오지 못했습니다.')
+    const check = n === 1020 && vendorId === 1 && first ? 'CHECK_FAILED' : ['', 'MATCHED', 'EMAIL_NOT_MATCHED', 'VENDOR_NOT_REGISTERED'][vendorId] ?? 'MATCHED'
+    const changed = n === 1002 && vendorId === 3 // 승인한 뒤 고친 초안
+    const terms = [rfq.conditions.deliveryPlace && `- 납품 장소: ${rfq.conditions.deliveryPlace}`, rfq.conditions.paymentTerms && `- 결제 조건: ${rfq.conditions.paymentTerms}`].filter(Boolean)
+    return json(200, { data: {
+      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, versionNo: changed ? 2 : 1, payloadHash: `hash-${n}-${vendorId}`,
+      to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], recipientCheck: check, subject: '[견적요청] 육각볼트 M8 100개',
+      body: [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n'),
+      attachments: [], status: state === 'REPLY_WAIT' ? 'DONE' : 'APPROVAL_WAIT', holdReason: null, needsReapproval: changed, priceCutRequested: false, approvals: [], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
+      isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
+    } })
   }
 
   const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission|cancel)$/)

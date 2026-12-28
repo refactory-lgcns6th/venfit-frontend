@@ -6,7 +6,7 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { vendorId: number; vendorName: string | null; status: string; drafts: { kind: string; sentAt?: string | null }[] }[]
+  vendors: { vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
 const STATUS: Record<string, string> = {
@@ -15,7 +15,13 @@ const STATUS: Record<string, string> = {
 }
 
 // 초안을 만든 뒤의 업체. 고르기만 했거나 해제한 업체는 없음
-export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.status !== 'SELECTED' && v.status !== 'REMOVED').map((v) => ({ vendorId: v.vendorId, name: v.vendorName ?? '업체명 없음', text: STATUS[v.status] ?? '진행 중' }))
+export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.status !== 'SELECTED' && v.status !== 'REMOVED').map((v) => ({
+  vendorId: v.vendorId,
+  name: v.vendorName ?? '업체명 없음',
+  text: STATUS[v.status] ?? '진행 중',
+  draftId: v.drafts.findLast((d) => d.kind === 'RFQ_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')?.draftId, // 뺐다가 다시 고르면 닫힌 초안이 함께 옴
+  removable: v.status === 'DRAFT_APPROVAL_WAIT', // 보내기 전에만 뺄 수 있음
+}))
 
 // 한 곳이라도 보냈으면 구매 조건을 바꿀 수 없음
 export const sentAny = (rfq: Rfq | null) => !!rfq?.vendors.some((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt))

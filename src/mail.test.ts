@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { noticeOf, type Mail } from './mail.ts'
+
+const mail = (over: Partial<Mail>): Mail => ({ versionNo: 1, to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, ...over })
+
+test('받는 사람에 할 일이 있을 때만 알림', () => {
+  assert.equal(noticeOf(mail({})).recipient, undefined)
+  assert.equal(noticeOf(mail({ recipientCheck: 'NOT_APPLICABLE' })).recipient, undefined)
+  assert.match(noticeOf(mail({ to: [], recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient!, /받는 사람을 넣어야/)
+  assert.match(noticeOf(mail({ to: [], recipientCheck: 'VENDOR_NOT_REGISTERED' })).recipient!, /거래처와 담당자 이메일/)
+  assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient, undefined)
+  assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'CHECK_FAILED' })).uncertain, false)
+})
+
+test('다시 승인할 이유와 대체 모델 확인을 알림', () => {
+  assert.match(noticeOf(mail({ needsReapproval: true, changesFromLastApproved: ['to', 'subject'] })).reapproval!, /바뀐 곳: 받는 사람, 제목$/)
+  assert.match(noticeOf(mail({ isFallbackModel: true })).fallback!, /승인하기 전에/)
+  assert.match(noticeOf(mail({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })).fallback!, /확인했어요/)
+  assert.equal(noticeOf(mail({ status: 'NEW' })).status, '확인 안 됨')
+})
