@@ -4,7 +4,10 @@ const keyOf = (empNo: string, conversationId = '') => `unsent ${empNo} ${convers
 
 export const unsentOf = (empNo: string, conversationId?: string) => sessionStorage.getItem(keyOf(empNo, conversationId)) ?? ''
 
+let loggedOut = false // 로그인하면 화면을 새로 열어 처음 값으로 돌아감
+
 export function keepUnsent(empNo: string, conversationId: string | undefined, text: string) {
+  if (loggedOut) return // 늦게 온 실패가 지운 글을 되살리지 않게 함
   if (text) sessionStorage.setItem(keyOf(empNo, conversationId), text)
   else sessionStorage.removeItem(keyOf(empNo, conversationId))
 }
@@ -35,6 +38,7 @@ export function restoreSending() {
 }
 
 export function clearUnsent() {
+  loggedOut = true
   sessionStorage.clear()
   dropSending()
 }

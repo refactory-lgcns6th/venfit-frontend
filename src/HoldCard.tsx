@@ -17,7 +17,8 @@ type Props = {
 // 보류와 재개는 담당자가 여기서 누를 때만 적용됨(U-121~U-124)
 export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }: Props) {
   const [type, setType] = useState(action.type) // 다음에 누를 일
-  const [reason, setReason] = useState(() => unsentOf(empNo, pathOf(action, type))) // 같은 대상에 쓰다 만 사유
+  const path = pathOf(action, type)
+  const [reason, setReason] = useState(() => unsentOf(empNo, path)) // 같은 대상에 쓰다 만 사유
   const [done, setDone] = useState<{ title: string; notes: string[]; resumable: boolean } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const keys = useRef(new Map<string, string>())
@@ -27,14 +28,13 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
   const scope = action.scope === 'LINE' ? '이 품목' : '구매요청 전체'
   const asking = !stale && (!done || (done.resumable && type === 'RESUME'))
 
-  const write = (text: string) => { setReason(text); keepUnsent(empNo, pathOf(action, type), text) }
-
   const apply = async () => {
     const why = reason.trim()
     onSaving(true)
+    keepUnsent(empNo, path, '') // 적용하는 동안 새 카드가 나와도 같은 사유를 또 내지 않게 함
     setStatus({ text: '저장하고 있어요.' })
     try {
-      const saved = await api<{ createdAt: string; reapprovalDraftIds?: string[] }>('POST', pathOf(action, type), { body: { reason: why }, idempotencyKey: keyFor(keys.current, why) })
+      const saved = await api<{ createdAt: string; reapprovalDraftIds?: string[] }>('POST', path, { body: { reason: why }, idempotencyKey: keyFor(keys.current, why) })
       const again = saved.reapprovalDraftIds?.length
       setDone({
         title: `${scope} ${verb}함 · ${whenOf(saved.createdAt)}`,
@@ -42,10 +42,11 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
         resumable: type === 'HOLD',
       })
       setStatus(null)
-      write('')
+      setReason('')
       keys.current.clear()
     } catch (e) {
       const { code, message } = e as ApiError
+      if (code !== 'NOT_RESUMABLE' && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'NOT_RESUMABLE') {
         setDone({ title: '끝났거나 삭제된 업무라 재개할 수 없어요.', notes: [], resumable: false })
@@ -73,8 +74,9 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
           <form onSubmit={(e) => { e.preventDefault(); if (!locked && reason.trim()) void apply() }}>
             <label htmlFor={id}>{verb} 사유</label>
             {/* 한글을 조합하는 중의 Enter로 적용되지 않게 함 */}
-            <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => write(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
-            <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()}>{scope} {verb}</button>
+            <input id={id} value={reason} required readOnly={locked} autoComplete="off" onChange={(e) => { setReason(e.target.value); keepUnsent(empNo, path, e.target.value) }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
+            {/* '재개하기'를 더블클릭하면 두 번째가 이 자리로 올라온 버튼을 누름 */}
+            <button type="submit" className="btn btn-pri" disabled={locked || !reason.trim()} onClick={(e) => { if (e.detail > 1) e.preventDefault() }}>{scope} {verb}</button>
           </form>
         </>
       )}
