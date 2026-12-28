@@ -1,16 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 type Props = {
+  initial: string // 지난번에 쓰다 만 글
   suggestions: string[] // 입력과 앞부분이 같은 문장의 나머지를 회색으로 보여 줌
   working: boolean
   blocked: boolean // 대화를 불러오거나 고른 품목을 저장하는 중. 쓰던 글은 남기고 보내기만 막음
+  onType: (text: string) => void
   onSend: (text: string) => void
   onStop: () => void
 }
 
 // Tab 추천 받기, Esc 추천 숨기기, Enter 보내기, Shift+Enter 줄바꿈
-export function Composer({ suggestions, working, blocked, onSend, onStop }: Props) {
-  const [text, setText] = useState('')
+export function Composer({ initial, suggestions, working, blocked, onType, onSend, onStop }: Props) {
+  const [text, setText] = useState(initial)
   const [dismissed, setDismissed] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const id = useId()
@@ -25,11 +27,14 @@ export function Composer({ suggestions, working, blocked, onSend, onStop }: Prop
 
   // 대화를 늦게 불러와도, 그사이 사이드바에서 하던 입력과 이동은 뺏지 않음
   useEffect(() => {
+    const el = field.current!
+    el.setSelectionRange(text.length, text.length) // 되살린 글 끝에서 이어 씀
+    el.scrollTop = el.scrollHeight
     const at = document.activeElement
-    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) field.current!.focus()
+    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) el.focus()
   }, [])
 
-  const change = (value: string) => { setText(value); setDismissed(false) }
+  const change = (value: string) => { setText(value); setDismissed(false); onType(value) }
   const send = () => {
     if (working || blocked || !text.trim()) return
     onSend(text.trim())
