@@ -63,7 +63,7 @@ export function MailPanel({ name, draftId, onRemove, onClose, onSignedOut }: Pro
             {notice.unsent && onRemove && (
               <section>
                 <h3>견적요청 대상</h3>
-                <p>이 업체를 대상에서 빼면 초안도 닫혀요. 다시 고르면 초안을 새로 만들어야 해요.</p>
+                <p>이 업체를 대상에서 빼면 초안도 닫혀요. 닫힌 초안은 되살릴 수 없어요.</p>
                 <button type="button" className="btn btn-sec" onClick={() => { box.current!.close(); onRemove() }}>대상에서 빼기</button>
               </section>
             )}

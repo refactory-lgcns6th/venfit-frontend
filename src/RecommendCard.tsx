@@ -250,7 +250,10 @@ export function RecommendCard({ lineId, changes, readOnly, onStay, onSignedOut }
       {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
-        setDrafted(undefined) // 뺀 업체를 늦게 나오는 초안으로 보지 않음
+        setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
+          const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)
+          return d && vendorIds?.length ? { ...d, vendorIds } : undefined
+        })
         choose({ vendorId: mail.vendorId, vendorName: mail.name }, false)
       } : undefined} onClose={() => {
         setMail(undefined)
