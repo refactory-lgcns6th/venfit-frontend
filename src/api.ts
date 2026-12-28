@@ -16,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number; signal?: AbortSignal }
+type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
