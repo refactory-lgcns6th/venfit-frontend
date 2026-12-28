@@ -188,6 +188,18 @@ a { color: inherit; text-decoration: none; }
 .choice form input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .choice form .btn { margin: 0; }
 .choice .err { margin-top: 6px; }
+.draft { margin-top: 14px; }
+.draft:focus { outline: none; }
+.draft > p > span { margin-left: 4px; font-size: 13px; color: var(--muted); }
+.draft ul { margin: 8px 0 0; padding: 0 18px; list-style: none; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); }
+.draft li { padding: 14px 0; }
+.draft li + li { border-top: 1px solid var(--line-soft); }
+.draft b { font-weight: 600; }
+.draft dl { margin: 6px 0 0; font-size: 14px; }
+.draft dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 3px 0; }
+.draft dt { color: var(--muted); }
+.draft dd { margin: 0; overflow-wrap: anywhere; }
+.draft .check { color: var(--muted); }
 .msg-ai.error p { color: var(--risk); }
 
 /* 마스코트. 모드마다 색이 다름 */

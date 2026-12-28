@@ -1,6 +1,9 @@
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
-export type DraftLine = { purchaseRequestId: string; purchaseRequestLineId: string; rawText: string; itemName: string | null; erpItemCode: string | null; lineStatus: string; erpQty?: string | null; erpUom?: string | null }
+export type DraftLine = {
+  purchaseRequestId: string; purchaseRequestLineId: string; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
+  requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
+}
 export type Draft = { purchaseRequestId: string; versionNo: number; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
 const FIELD: Record<string, string> = { itemName: '품목명', specs: '규격', requestedQty: '수량', requestedUom: '단위', requestedDeliveryDate: '희망 입고일' }
@@ -16,4 +19,35 @@ export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom
   if (line.lineStatus === 'ITEM_UNREGISTERED') return 'ERP에 없는 품목이라 구매요청을 아직 등록할 수 없어요. 사내 품목 등록을 마친 뒤 다시 찾아 주세요.'
   if (line.lineStatus === 'QTY_HOLD') return '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
+}
+
+type Spec = { specName: string; unit?: string | null; value?: unknown; minValue?: unknown; maxValue?: unknown; categorical?: unknown }
+
+// 명세(T-03)의 모양이 아니면 등록될 내용을 숨기지 않게 받은 그대로 보여 줌
+export function specsOf(specs: unknown): string {
+  if (typeof specs === 'string') return specs
+  if (!specs) return ''
+  const list = (specs as { specList?: Spec[] }).specList
+  if (!Array.isArray(list)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
+  return list.map(({ specName, unit, value, minValue, maxValue, categorical }) => {
+    const u = unit ?? ''
+    const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
+    return `${specName} ${range || `${categorical ?? value ?? ''}${u}`}`.trim()
+  }).join(' · ')
+}
+
+const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
+
+// 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
+export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
+  const asked = amount(line.requestedQty, line.requestedUom)
+  const erp = amount(line.erpQty, line.erpUom)
+  const rows: [string, string, (keyof typeof line)[]][] = [
+    ['품목명', line.itemName ?? '', ['itemName']],
+    ['품목코드', line.erpItemCode ?? '', ['erpItemCode']],
+    ['규격', specsOf(line.specs), ['specs']],
+    ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}` : asked, ['requestedQty', 'requestedUom']],
+    ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
+  ]
+  return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => !line[f] || line.missingFields?.includes(f)) }))
 }

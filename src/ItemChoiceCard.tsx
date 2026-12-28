@@ -13,12 +13,13 @@ type Props = {
   locked: boolean // 답변을 받는 중이거나 다른 품목을 저장하는 중
   versions: Map<string, number>
   readDraft: (purchaseRequestId: string) => Promise<Draft>
+  onSaved: (purchaseRequestId: string, purchaseRequestLineId: string, saved: { versionNo: number; line: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void
   onSignedOut: () => void
 }
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
-export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked, versions, readDraft, onSaving, onSignedOut }: Props) {
+export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
   const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
@@ -35,7 +36,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, locked,
     try {
       const path = `/purchase-requests/${encodeURIComponent(id)}/lines/${encodeURIComponent(choice.purchaseRequestLineId)}/item-selection`
       const saved = await api<{ versionNo: number; line: DraftLine }>('POST', path, { body: item ? { itemCode: item.itemCode } : { unregistered: true }, ifMatch: versions.get(id) })
-      versions.set(id, saved.versionNo)
+      onSaved(id, choice.purchaseRequestLineId, saved)
       settle(saved.line)
     } catch (e) {
       const { code, message } = e as ApiError

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
+import { DraftCard } from './DraftCard'
 import { missingOf, nameOf, type Draft, type DraftLine, type ItemChoice } from './draft'
 import { isHold, pressable, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
@@ -13,7 +14,7 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestLineId: string; fields: string[] }[] }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestLineId: string; fields: string[] }[]; draft?: Pick<Draft, 'purchaseRequestId' | 'versionNo'> }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
@@ -34,15 +35,40 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const running = useRef<AbortController>(undefined)
   const versions = useRef(new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
   const lastDraft = useRef<string>(undefined)
-  const [draftLines, setDraftLines] = useState<Record<string, DraftLine>>({})
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
   const [saving, setSaving] = useState(false)
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
     const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`)
     versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
-    setDraftLines((all) => ({ ...all, ...Object.fromEntries(d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId }])) }))
+    setDrafts((all) => all[purchaseRequestId]?.versionNo > d.versionNo ? all : { ...all, [purchaseRequestId]: d })
     return d
+  }
+
+  // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음
+  const showDraft = async (purchaseRequestId: string) => {
+    setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+    try {
+      for (let left = 3; left; left--) {
+        if ((await readDraft(purchaseRequestId)).versionNo >= versions.current.get(purchaseRequestId)!) return
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+    } catch (e) {
+      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+    }
+    setUnread((all) => [...all, purchaseRequestId])
+  }
+
+  const saved = (purchaseRequestId: string, lineId: string, { versionNo, line }: { versionNo: number; line: Partial<DraftLine> }) => {
+    const before = versions.current.get(purchaseRequestId)
+    versions.current.set(purchaseRequestId, versionNo)
+    setDrafts((all) => {
+      const d = all[purchaseRequestId]
+      // 저장하기 전의 최신 초안일 때만 합침. 더 오래된 초안이면 다른 품목이 옛 내용일 수 있음
+      return d?.versionNo === before ? { ...all, [purchaseRequestId]: { ...d, versionNo, lines: d.lines.map((l) => l.purchaseRequestLineId === lineId ? { ...l, erpQty: null, erpUom: null, ...line } : l) } } : all
+    })
   }
 
   const start = () => {
@@ -104,7 +130,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
-    const drafts = new Set<string>()
+    const changed = new Set<string>()
     const answer = (change: (line: Line) => Line) => setLines((all) => {
       const last = all.at(-1)!
       return last.id === answerId ? [...all.slice(0, -1), change(last)] : [...all, change({ id: answerId, from: 'venfit', text: '' })]
@@ -124,7 +150,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           const { purchaseRequestId, versionNo } = data as Draft
           versions.current.set(purchaseRequestId, versionNo)
           lastDraft.current = purchaseRequestId
-          drafts.add(purchaseRequestId)
+          changed.add(purchaseRequestId)
+          answer((l) => ({ ...l, draft: { purchaseRequestId, versionNo } }))
         } else if (type === 'item.choice') {
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
@@ -158,7 +185,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       })
     } finally {
       if (!signal.aborted || signal.reason === 'stop') onTurnEnd()
-      for (const d of drafts) void readDraft(d).catch(() => {}) // 품목명만 비므로 화면을 막지 않음
+      for (const d of changed) void showDraft(d)
     }
   }
 
@@ -212,6 +239,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     return () => resized.disconnect()
   }, [])
 
+  const draftLines: Record<string, DraftLine> = Object.fromEntries(Object.values(drafts).flatMap((d) => d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId: d.purchaseRequestId }])))
+  const lastDraftOf = new Map(lines.flatMap((l) => l.draft ? [[l.draft.purchaseRequestId, l.draft]] : []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
@@ -226,8 +255,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
                 {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
-                {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
-                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {/* 초안 카드가 확인할 항목을 같이 보여 줌 */}
+                {!l.draft && l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
+                {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.draft && lastDraftOf.get(l.draft.purchaseRequestId) === l.draft && <DraftCard draft={drafts[l.draft.purchaseRequestId]?.versionNo >= l.draft.versionNo ? drafts[l.draft.purchaseRequestId] : undefined} failed={unread.includes(l.draft.purchaseRequestId)} onReload={() => void showDraft(l.draft!.purchaseRequestId)} />}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
