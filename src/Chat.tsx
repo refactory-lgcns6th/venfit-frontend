@@ -25,7 +25,7 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
-  summary?: ConversationSummary // 목록에 없는 대화면 없음
+  summary?: ConversationSummary | null // 없으면 찾는 중, null이면 불러오지 못함
   turns: number
   onCreated: (conversationId: string) => void
   onTurnEnd: () => void
@@ -290,6 +290,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
       {conversationId && (
         <header className="top">
           {summary && <h1>{titleOf(summary)}</h1>}
+          {summary === null && <p className="top-note" role="status">대화 정보를 불러오지 못했어요.</p>}
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
           <StageBar channel={channel} status={asking} prNo={linked} changes={turns + holds} onSignedOut={onSignedOut} />
         </header>

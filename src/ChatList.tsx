@@ -17,12 +17,12 @@ type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
   turns: number // 답변이 끝날 때마다 늘어남
-  onCurrent: (current: ConversationSummary) => void // 보고 있는 대화의 정보가 오거나 바뀜
+  onInfo: (conversationId: string, info: ConversationSummary | null) => void // 보고 있는 대화의 정보. null이면 불러오지 못함
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
 }
 
-export function ChatList({ currentId, createdId, turns, onCurrent, onOpen, onSignedOut }: Props) {
+export function ChatList({ currentId, createdId, turns, onInfo, onOpen, onSignedOut }: Props) {
   const [list, setList] = useState<ConversationSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [partial, setPartial] = useState(false)
@@ -78,7 +78,7 @@ export function ChatList({ currentId, createdId, turns, onCurrent, onOpen, onSig
       const page = await apiPage<ConversationSummary>('/chat/sessions?', { signal })
       seen(page.items)
       const now = page.items.find((c) => c.conversationId === currentId)
-      if (now) onCurrent(now)
+      if (now) onInfo(now.conversationId, now)
       setList((old) => query ? old.map((c) => page.items.find((i) => i.conversationId === c.conversationId) ?? c) : merge(page.items, old))
       if (!query) setPartial((p) => p || page.partial)
     } catch (e) {
@@ -98,23 +98,26 @@ export function ChatList({ currentId, createdId, turns, onCurrent, onOpen, onSig
     const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, temporary: true }
     created.current = merge([row], created.current)
     told.current = createdId
-    onCurrent(row) // 찾는 중에는 목록에 넣지 않아 따로 알림
+    onInfo(createdId, row) // 찾는 중에는 목록에 넣지 않아 따로 알림
     if (!query) setList((old) => merge([row], old))
   }, [createdId])
   // 찾는 중이거나 첫 쪽보다 오래된 대화는 목록에 없어 한 번 따로 찾음
   // shortcut: 최근 100개까지만 찾음. U-004가 품목과 PR 번호를 주면 그것으로 바꿈
   const current = list.find((c) => c.conversationId === currentId)
   useEffect(() => {
-    if (current) { told.current = currentId; return onCurrent(current) }
-    if (!currentId || phase !== 'idle' || told.current === currentId) return
+    if (current) { told.current = currentId; return onInfo(current.conversationId, current) }
+    if (!currentId || phase === 'loading' || told.current === currentId) return
     const stop = new AbortController()
     apiPage<ConversationSummary>('/chat/sessions?limit=100', { signal: stop.signal }).then(
       ({ items }) => {
         told.current = currentId
-        const found = items.find((c) => c.conversationId === currentId)
-        if (found) onCurrent(found)
+        onInfo(currentId, items.find((c) => c.conversationId === currentId) ?? null)
       },
-      (e: ApiError) => { if (!stop.signal.aborted && e.code === 'AUTH_REQUIRED') onSignedOut() },
+      (e: ApiError) => {
+        if (stop.signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        onInfo(currentId, null)
+      },
     )
     return () => stop.abort()
   }, [current, currentId, phase])
