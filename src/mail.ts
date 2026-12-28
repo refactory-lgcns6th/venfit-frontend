@@ -45,13 +45,13 @@ export const notSent = (status: string) => ['FAILED', 'REJECTED', 'NOT_PROCESSED
 // U-054의 status. 보내지 못한 것이 확실할 때만 다시 승인하게 함
 export const sentOf = (status: string) =>
   status === 'SUCCEEDED' ? { text: '승인했어요. 메일을 보냈어요.' }
-    : notSent(status) ? { text: '메일을 보내지 못했어요. 내용을 확인하고 다시 승인해 주세요.', error: true }
+    : notSent(status) ? { text: '메일을 보내지 못했어요.', error: true }
       : { text: '승인했지만 메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.' }
 
 // U-058의 status
 export const checkedOf = (status: string) =>
   status === 'SUCCEEDED' ? { text: '메일이 나간 것을 확인했어요.' }
-    : notSent(status) ? { text: '메일이 나가지 않은 것을 확인했어요. 내용을 확인하고 다시 승인해 주세요.', error: true }
+    : notSent(status) ? { text: '메일이 나가지 않은 것을 확인했어요.', error: true }
       : { text: '아직 발송 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.' }
 
 const REFUSED: Record<string, string> = {
