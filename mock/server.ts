@@ -199,10 +199,13 @@ createServer(async (req, res) => {
       draft.key = String(req.headers['idempotency-key'])
       const how = draft.submit
       draft.submit = undefined
-      Object.assign(draft, how === '등록 지연' ? { status: 'RESULT_WAIT' }
-        : how === '등록 거절' ? { status: 'CORRECTION_WAIT', rejectReason: 'ERP가 응답하지 않아 처리하지 않았습니다.', rejectedLines: [{ purchaseRequestLineId: draft.lines[0].purchaseRequestLineId, reason: '사용이 중지된 품목코드' }] }
-        : how === '등록 권한' ? { status: 'CORRECTION_WAIT', rejectReason: 'ERP 등록 권한이 없습니다.' }
-        : { status: 'REGISTERED', erpPrNo: 'PR-2026-3001' })
+      draft.status = how === '등록 지연' ? 'RESULT_WAIT' : how === '등록 거절' || how === '등록 권한' ? 'CORRECTION_WAIT' : 'REGISTERED'
+      if (draft.status === 'REGISTERED') draft.erpPrNo = 'PR-2026-3001'
+      if (how === '등록 권한') draft.rejectReason = 'ERP 등록 권한이 없습니다.'
+      if (how === '등록 거절') {
+        draft.rejectReason = 'ERP가 응답하지 않아 처리하지 않았습니다.'
+        draft.rejectedLines = [{ purchaseRequestLineId: draft.lines[0].purchaseRequestLineId, reason: '사용이 중지된 품목코드' }]
+      }
       if (how === '응답 유실') return res.destroy()
       if (how === '등록 권한') return fail('ERP_FORBIDDEN', 'ERP 등록 권한이 없습니다.')
     }
