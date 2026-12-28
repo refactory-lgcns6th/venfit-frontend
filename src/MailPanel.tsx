@@ -46,12 +46,14 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
     return () => stop.abort()
   }, [draftId, tries])
 
-  const save = async (ifMatch: string, { to, subject, body }: Edit) => {
+  const save = async (ifMatch: string, sent: Edit) => {
+    const { to, subject, body } = sent
     setSaving(true)
     setSaid(undefined)
     try {
       await api('PATCH', path, { body: { ...(to && { to: [to] }), subject, body }, ifMatch })
-      change()
+      setEdit(undefined)
+      if (unsentOf(empNo, path) === JSON.stringify(sent)) keepUnsent(empNo, path, '') // 닫았다 다시 열어 새로 쓴 글은 남김
       setSaid({ text: '저장했어요.' })
       setTries((n) => n + 1)
     } catch (e) {
@@ -121,7 +123,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onClose, o
               <h3>본문</h3>
               <p className="mail-text">{mail.body}</p>
             </section>
-            {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { change(editOf(mail)); setSaid(undefined); body.current!.focus() }}>고치기</button>}
+            {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
             {notice.unsent && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (
               <section>
