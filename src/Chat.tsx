@@ -229,7 +229,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
                 {l.missing?.map((m, i) => missingOf(m.fields) && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'}에 더 필요한 것: {missingOf(m.fields)}</p>)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} locked={phase !== 'idle' || saving} versions={versions.current} readDraft={readDraft} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
-                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
+                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={phase !== 'idle' || saving} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}

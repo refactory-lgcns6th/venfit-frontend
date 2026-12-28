@@ -42,14 +42,6 @@ test('서버가 받기 전의 글만, 그사이 쓴 글 앞에 한 번 되돌림
   assert.equal(unsentOf('E1', 'c2'), '')
 })
 
-test('로그아웃하면 보내던 글도 남지 않음', () => {
-  keepUnsent('E1', undefined, '쓰던 글')
-  holdSending('E1', undefined, '보낸 글')
-  clearUnsent()
-  restoreSending()
-  assert.equal(unsentOf('E1'), '')
-})
-
 test('화면을 떠나면 보내던 글을 잠시만 들고 있고, 그 뒤에 보낸 글은 건드리지 않음', () => {
   mock.timers.enable({ apis: ['setTimeout'] })
   holdSending('E1', 'c1', '옮기기 전 글')
@@ -65,4 +57,14 @@ test('화면을 떠나면 보내던 글을 잠시만 들고 있고, 그 뒤에 �
   restoreSending()
   assert.equal(unsentOf('E1', 'c2'), '새로 보낸 글')
   mock.timers.reset()
+})
+
+// 로그아웃 뒤에는 저장하지 않으므로 맨 끝에 둠
+test('로그아웃하면 보내던 글도 남지 않음', () => {
+  keepUnsent('E1', undefined, '쓰던 글')
+  holdSending('E1', undefined, '보낸 글')
+  clearUnsent()
+  restoreSending()
+  keepUnsent('E1', undefined, '늦게 되돌린 글')
+  assert.equal(unsentOf('E1'), '')
 })
