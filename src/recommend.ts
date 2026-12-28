@@ -1,4 +1,5 @@
 export type Vendor = {
+  evalCandidateId: string
   vendorId: number
   vendorName: string | null
   isExistingSupplier: boolean
@@ -11,12 +12,14 @@ export type Vendor = {
   judgments: { verdict: 'MET' | 'UNMET' | 'UNKNOWN' }[]
 }
 export type Run = {
+  evalRunId: string
   status: string
   result: 'RECOMMENDED' | 'NONE' | 'LOOKUP_FAILED' | null
   noneReason: string | null
   exclusions: { reason: string; count: number }[]
   hasMore: boolean
   isFallbackModel: boolean
+  fallbackAckAt: string | null
   vendors: Vendor[]
 }
 
@@ -42,6 +45,18 @@ export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
+
+// 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음
+export const choosable = (run: Run) => run.status === 'DONE' && run.result === 'RECOMMENDED'
+export const needsAck = (run: Run) => run.isFallbackModel && !run.fallbackAckAt
+
+const REFUSED: Record<string, string> = {
+  RFQ_ALREADY_SENT: '견적요청을 보내는 중이거나 이미 보낸 업체라 바꿀 수 없어요.',
+  FALLBACK_ACK_REQUIRED: '대체 모델이 만든 결과예요. 추천 이유를 먼저 확인해 주세요.',
+  VENDOR_NOT_ELIGIBLE: '지금은 고를 수 없는 업체예요. 바뀐 추천 결과를 확인해 주세요.',
+  LINE_CLOSED: '끝난 업무라 업체를 바꿀 수 없어요.',
+}
+export const refusedOf = ({ code, message }: { code: string; message: string }) => REFUSED[code] ?? message
 
 export const excludedOf = (run: Run) => run.vendors.length < 5 && run.exclusions.length
   ? run.exclusions.map((e) => `${EXCLUDED[e.reason] ?? '기타'} ${e.count}곳`).join(' · ')

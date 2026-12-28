@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { excludedOf, judgedOf, specOf, stateOf, type Run, type Vendor } from './recommend.ts'
+import { choosable, excludedOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend.ts'
 
-const vendor: Vendor = { vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
-const run = (change: Partial<Run> = {}): Run => ({ status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, vendors: [vendor], ...change })
+const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
+const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
 
 test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () => {
   const none = stateOf(run({ result: 'NONE', noneReason: 'NO_CANDIDATE', vendors: [] }))!
@@ -30,4 +30,18 @@ test('스펙과 조건 판정을 수로 보여 줌', () => {
   assert.deepEqual(specOf(vendor), { text: '일부 일치', sub: '4개 중 3개' })
   assert.deepEqual(specOf({ ...vendor, specMatch: 'PENDING' }), { text: '스펙 검증 보류', sub: undefined })
   assert.deepEqual(judgedOf({ ...vendor, judgments: [{ verdict: 'MET' }, { verdict: 'UNKNOWN' }] }), { text: '2개 중 1개 충족', sub: '미확인 1개' })
+})
+
+test('끝난 추천에서만 고르고, 대체 모델 결과는 재확인이 필요함', () => {
+  assert.ok(choosable(run()))
+  for (const status of ['EVALUATING', 'STOPPED', 'FAILED']) assert.equal(choosable(run({ status })), false)
+  assert.equal(choosable(run({ result: 'LOOKUP_FAILED' })), false)
+  assert.equal(needsAck(run()), false)
+  assert.ok(needsAck(run({ isFallbackModel: true })))
+  assert.equal(needsAck(run({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })), false)
+})
+
+test('모르는 오류는 서버 문장을 그대로 보여 줌', () => {
+  assert.match(refusedOf({ code: 'RFQ_ALREADY_SENT', message: 'x' }), /이미 보낸/)
+  assert.equal(refusedOf({ code: 'ERP_UNAVAILABLE', message: '잠시 뒤 다시 시도해 주세요.' }), '잠시 뒤 다시 시도해 주세요.')
 })

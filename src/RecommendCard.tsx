@@ -1,26 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
-import { excludedOf, judgedOf, specOf, stateOf, type Run } from './recommend'
+import { api, ApiError } from './api'
+import { choosable, excludedOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
 
 type Props = {
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
+  readOnly: boolean
   onRetry: () => void
   onSignedOut: () => void
 }
 
-export function RecommendCard({ lineId, changes, onRetry, onSignedOut }: Props) {
+export function RecommendCard({ lineId, changes, readOnly, onRetry, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(true)
   const [tries, setTries] = useState(0)
+  const [selected, setSelected] = useState<number[]>([])
+  const [saving, setSaving] = useState<{ vendorId?: number; on?: boolean }>() // 저장 중인 업체. 재확인을 저장하는 중이면 업체가 없음
+  const [refused, setRefused] = useState('')
+  const edits = useRef(0) // 고르기 전에 시작한 조회가 옛 선택으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const stop = new AbortController()
+    const before = edits.current
     setBusy(true)
-    api<{ runs: Run[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal }).then(
-      ({ runs }) => { setRun(runs[0] ?? null); setFailed(false); setBusy(false) },
+    api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal }).then(
+      ({ runs, selectedVendorIds }) => {
+        setRun(runs[0] ?? null)
+        if (edits.current === before) setSelected(selectedVendorIds)
+        setFailed(false)
+        setBusy(false)
+      },
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
@@ -31,6 +42,38 @@ export function RecommendCard({ lineId, changes, onRetry, onSignedOut }: Props) 
     return () => stop.abort()
   }, [lineId, changes, tries])
 
+  const save = async (what: { vendorId?: number; on?: boolean }, work: (signal: AbortSignal) => Promise<void>) => {
+    edits.current++
+    setSaving(what)
+    setRefused('')
+    try {
+      await work(AbortSignal.timeout(10_000))
+    } catch (e) {
+      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      setRefused(e instanceof ApiError ? refusedOf(e) : '저장됐는지 확인하지 못했어요. 다시 불러온 선택을 확인해 주세요.')
+      setTries((n) => n + 1) // 응답만 못 받았을 수 있어 저장된 값을 다시 읽음
+    } finally {
+      edits.current++
+      setSaving(undefined)
+    }
+  }
+
+  // U-046
+  const choose = (v: Vendor, on: boolean) => save({ vendorId: v.vendorId, on }, async (signal) => {
+    const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
+    setSelected(selectedVendorIds)
+    if (on && !selectedVendorIds.includes(v.vendorId)) setRefused('이미 견적요청 초안이 있는 업체예요.') // 선택 목록에는 초안을 만들기 전인 업체만 옴
+  })
+
+  // U-141
+  const acknowledge = ({ evalRunId }: Run) => save({}, async (signal) => {
+    const { fallbackAckAt } = await api<{ fallbackAckAt: string }>('POST', `/eval-runs/${encodeURIComponent(evalRunId)}/fallback-review/acknowledge`, { body: {}, signal })
+    setRun((now) => now?.evalRunId === evalRunId ? { ...now, fallbackAckAt } : now)
+  })
+
+  const pickable = !!run && choosable(run) && !readOnly
+  const blocked = !!run && needsAck(run)
+  const elsewhere = selected.filter((id) => !run?.vendors.some((v) => v.vendorId === id)).length
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
   return (
@@ -44,12 +87,17 @@ export function RecommendCard({ lineId, changes, onRetry, onSignedOut }: Props) 
       {!!run?.vendors.length && (
         <div className="tbl-wrap">
           <table>
-            <thead><tr><th>업체</th><th>스펙</th><th>조건</th><th>추천 이유</th></tr></thead>
+            <thead><tr>{pickable && <th><span className="sr">견적요청 대상</span></th>}<th>업체</th><th>스펙</th><th>조건</th><th>추천 이유</th></tr></thead>
             <tbody>
               {run.vendors.map((v) => {
                 const [spec, judged] = [specOf(v), judgedOf(v)]
+                const checked = saving?.vendorId === v.vendorId ? saving.on! : selected.includes(v.vendorId)
                 return (
                   <tr key={v.vendorId}>
+                    {pickable && (
+                      // 저장하는 동안 disabled로 막으면 초점을 잃음
+                      <td><label className="pick"><input type="checkbox" aria-label={`${v.vendorName ?? '업체명 없음'} 견적요청 대상`} checked={checked} disabled={blocked && !checked} aria-disabled={!!saving} onChange={(e) => { if (!saving) void choose(v, e.target.checked) }} /></label></td>
+                    )}
                     <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{v.vendorName ?? '업체명 없음'}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span></th>
                     <td>{spec.text}{spec.sub && <span>{spec.sub}</span>}</td>
                     <td>{judged.text}{judged.sub && <span>{judged.sub}</span>}</td>
@@ -61,7 +109,15 @@ export function RecommendCard({ lineId, changes, onRetry, onSignedOut }: Props) 
           </table>
         </div>
       )}
-      {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.</p>}
+      {pickable && (
+        <div role="status">
+          <p>{selected.length ? `${selected.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : '견적을 요청할 업체를 골라 주세요.'}</p>
+          {elsewhere > 0 && <p className="note">이 표에 없는 업체 {elsewhere}곳도 들어 있어요.</p>}
+          {refused && <p className="err">{refused}</p>}
+        </div>
+      )}
+      {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
+      {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!saving} onClick={() => { void acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
