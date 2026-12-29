@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, isSaved, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
-const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
+const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
 
 test('받는 사람에 할 일이 있을 때만 알림', () => {
   assert.equal(noticeOf(mail({})).recipient, undefined)
@@ -42,6 +42,19 @@ test('보내도 되는 초안만 승인할 수 있음', () => {
   for (const over of [{ to: [] }, { recipientCheck: 'EMAIL_NOT_MATCHED' }, { recipientCheck: 'CHECK_FAILED' }, { recipientCheck: null }, { holdReason: '예산 확인' }, { isFallbackModel: true }, { status: 'WRITING' }, { status: 'EXECUTING' }, { status: 'DONE' }]) assert.equal(noticeOf(mail(over)).sendable, false, JSON.stringify(over))
   assert.equal(noticeOf(mail({ isFallbackModel: true })).needsAck, true)
   assert.equal(noticeOf(mail({ isFallbackModel: true, status: 'DONE' })).needsAck, false)
+})
+
+test('보류한 채 삭제된 업무도 통지 메일은 보낼 수 있고, 나가지 않으면 견적요청 상태를 확인하게 함', () => {
+  const { sendable, hold } = noticeOf(mail({ kind: 'NOTICE_MAIL', holdReason: '예산 확인' }))
+  assert.deepEqual([sendable, hold], [true, null])
+  assert.match(sentOf('REJECTED', 'NOTICE_MAIL').text, /보내지 못했어요. ERP에서 견적요청/)
+  assert.doesNotMatch(sentOf('REJECTED', 'RFQ_MAIL').text, /ERP/)
+})
+
+test('내용이 없는 초안은 고치거나 승인할 수 없음', () => {
+  const { empty, editable, sendable } = noticeOf(mail({ payloadHash: null, status: 'WRITING' }))
+  assert.deepEqual([empty, editable, sendable], [true, false, false])
+  assert.deepEqual([noticeOf(mail({})).empty, noticeOf(mail({})).editable], [false, true])
 })
 
 test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
