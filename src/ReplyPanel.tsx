@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
-import { whenOf } from './conversations'
-import { newestFirst, notesOf, typeOf, type ReceivedMail, type Reply } from './reply'
+import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
 
 type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; onClose: () => void; onSignedOut: () => void }
 
@@ -54,7 +53,7 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
   const type = typeOf(reply)
-  const when = whenOf(reply.receivedAt)
+  const when = receivedOf(reply.receivedAt)
 
   useEffect(() => {
     if (!open || mail) return

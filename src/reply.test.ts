@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newestFirst, notesOf, typeOf, type Reply } from './reply.ts'
+import { newestFirst, notesOf, receivedOf, typeOf, type Reply } from './reply.ts'
 
-const linked = { processStatus: 'LINKED', isLate: false, afterHandoff: false }
+const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
 test('종류를 정하지 못했거나 모르는 종류여도 회신으로 보임', () => {
   assert.deepEqual(['QUESTION', null, 'NEW_TYPE'].map((replyType) => typeOf({ replyType })), ['질문', '회신', '회신'])
@@ -11,7 +11,13 @@ test('종류를 정하지 못했거나 모르는 종류여도 회신으로 보�
 test('늦은 회신과 업체를 확인하지 못한 회신을 알림', () => {
   assert.deepEqual(notesOf(linked), [])
   assert.match(notesOf({ ...linked, processStatus: 'LINK_WAIT' })[0]!, /확인이 필요/)
+  assert.match(notesOf({ ...linked, replyType: null })[0]!, /내용을 확인하고/)
   assert.equal(notesOf({ ...linked, isLate: true, afterHandoff: true }).length, 2)
+})
+
+test('같은 날 온 회신도 시각으로 구분됨', () => {
+  assert.notEqual(receivedOf('2026-12-28T01:00:00Z'), receivedOf('2026-12-28T05:00:00Z'))
+  assert.match(receivedOf('2026-12-27T15:30:00Z'), /12월 28일/)
 })
 
 test('시간대 표기가 달라도 새것부터 보임', () => {
