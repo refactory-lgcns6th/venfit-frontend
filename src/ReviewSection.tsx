@@ -3,6 +3,7 @@ import { api, apiPage, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { SelectForm } from './SelectForm'
 import { NOT_SELECTED } from './select'
+import { TransferSection } from './TransferSection'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
@@ -115,6 +116,7 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
           {review.rankingBasisReason && <p className="note">순위 기준: {review.rankingBasisReason}</p>}
           {review.earlyDecision?.reason && <p className="note">회신 기한 전에 진행한 이유: {review.earlyDecision.reason}</p>}
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
+          {picked && <TransferSection lineId={lineId} onSignedOut={onSignedOut} />}
           {!locked && !picked && !!ranked!.length && (
             <SelectForm lineId={lineId} review={review} waiting={waiting} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
               if (!onRefused(code, NOT_SELECTED)) return false
