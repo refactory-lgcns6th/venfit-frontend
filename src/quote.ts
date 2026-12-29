@@ -41,7 +41,7 @@ export const titleOf = (q: Pick<Quote, 'versionNo' | 'relation'>) => `${RELATION
 
 // 유효한 견적만 비교와 ERP 전송에 쓰임
 export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired' | 'isLatest' | 'isFirstValid' | 'missingFields'>) {
-  if (q.status === 'VALID') return !q.isLatest ? '유효한 견적이지만 최신 견적은 따로 있어요.' : `최종 금액과 납기를 확인한 유효한 견적이에요.${q.isFirstValid ? ' 이 업체의 첫 유효 견적이에요.' : ''}`
+  if (q.status === 'VALID') return !q.isLatest ? '유효한 견적이지만 최신 견적으로 정해지지 않았어요.' : `최종 금액과 납기를 확인한 유효한 견적이에요.${q.isFirstValid ? ' 이 업체의 첫 유효 견적이에요.' : ''}`
   if (q.status === 'SUPERSEDED') return '이전 견적이에요. 새 견적으로 바뀌었어요.'
   if (q.status === 'VERSION_CONFIRM_WAIT') return '어느 견적이 최신인지 확인이 필요해요. 확인할 때까지 비교에 넣지 않아요.'
   if (q.convertStatus === 'BLOCKED') return '첨부가 막혀 견적을 읽지 않았어요.'
@@ -52,37 +52,60 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
   return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ''}`
 }
 
-const won = (v?: string | null) => v == null ? undefined : `${Number(v).toLocaleString('ko-KR')}원`
+const NAMES: Record<string, string> = { rawItemText: '품목', itemMatch: '품목 일치', quotedQty: '수량', uom: '단위', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문' }
+const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
 const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
 const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
-const side = (from: string, value: string | null, at: string | null) => `${from}: ${BASIS[value ?? ''] ?? value ?? '없음'}${at ? ` (${at})` : ''}`
+
+// 납기일과 납기 일수는 한쪽이 날짜, 다른 쪽이 일수로 올 수 있음. 숫자나 날짜가 아니면 원문 그대로 보임
+function shown(name: string, value: string, uom: string | null) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return day(value)
+  if (name === 'leadTimeBasis') return BASIS[value] ?? value
+  if (!/^\d+(\.\d+)?$/.test(value)) return value
+  if (['finalAmount', 'unitPrice'].includes(name)) return won(value)
+  if (['quotedQty', 'moq'].includes(name)) return amount(value, uom)
+  return ['deliveryDate', 'leadTimeDays'].includes(name) ? `${Number(value)}일` : value
+}
 
 export type Row = { label: string; value: string; notes: string[] }
 
-// 견적서에 없어도 되는 값은 없으면 줄을 만들지 않고, 꼭 봐야 하는 값은 확인 안 됨으로 남김
+// 견적서에 없어도 되는 값은 적혀 있지 않으면 줄을 만들지 않고, 꼭 봐야 하는 값은 확인 안 됨으로 남김
 export function rowsOf(q: Quote, today: string): Row[] {
-  const delivery = [q.deliveryDate && day(q.deliveryDate), q.leadTimeDays != null && `${q.leadTimeDays}일 (${BASIS[q.leadTimeBasis ?? 'UNKNOWN'] ?? q.leadTimeBasis})`].filter(Boolean).join(' · ')
+  const is = (name: string, status: string) => q.fieldStatus[name]?.status === status
+  const differs = (name: string) => q.mismatches.some((m) => m.name === name)
+  // 본문과 PDF가 다른 값은 어느 쪽도 고르지 않음
+  const agreed = <T>(name: string, value: T) => differs(name) ? undefined : value
+  const days = agreed('leadTimeDays', q.leadTimeDays)
+  const date = agreed('deliveryDate', q.deliveryDate)
+  const money = (name: 'finalAmount' | 'unitPrice') => { const v = agreed(name, q[name]); return v && won(v) }
+  const until = agreed('validUntil', q.validUntil)
+  const raw = agreed('deliveryRaw', q.deliveryRaw)
   const rows: [string, string[], string | null | undefined, boolean, (string | false | null | undefined)?][] = [
-    ['품목', ['rawItemText', 'itemMatch'], q.rawItemText, true],
-    ['수량', ['quotedQty', 'uom'], amount(q.quotedQty, q.uom), true],
-    ['최종 금액', ['finalAmount'], won(q.finalAmount), true],
-    ['단가', ['unitPrice'], won(q.unitPrice), false],
-    ['납기', ['deliveryDate', 'leadTimeDays', 'leadTimeBasis'], delivery, true, q.deliveryRaw && `원문: ${q.deliveryRaw}`],
-    ['최소 주문', ['moq'], amount(q.moq, q.uom), false],
-    ['가격 조건', ['priceTerms'], q.priceTerms, true],
-    ['결제 조건', ['paymentTerms'], q.paymentTerms, true],
-    ['유효기한', ['validUntil'], q.validUntil && day(q.validUntil), false, !!q.validUntil && q.validUntil < today && '기한이 지났어요.'],
-    ['견적번호', ['vendorQuoteNo'], q.vendorQuoteNo, false],
+    ['품목', ['rawItemText', 'itemMatch'], agreed('rawItemText', q.rawItemText), true],
+    ['수량', ['quotedQty', 'uom'], amount(agreed('quotedQty', q.quotedQty), agreed('uom', q.uom)), true],
+    ['최종 금액', ['finalAmount'], money('finalAmount'), true],
+    ['단가', ['unitPrice'], money('unitPrice'), false],
+    ['납기', ['deliveryDate', 'leadTimeDays', 'leadTimeBasis', 'deliveryRaw'], [date && day(date), days != null && `${days}일 (${BASIS[agreed('leadTimeBasis', q.leadTimeBasis) ?? 'UNKNOWN'] ?? q.leadTimeBasis})`].filter(Boolean).join(' · '), true, raw && `원문: ${raw}`],
+    ['최소 주문', ['moq'], amount(agreed('moq', q.moq), q.uom), false],
+    ['가격 조건', ['priceTerms'], agreed('priceTerms', q.priceTerms), true],
+    ['결제 조건', ['paymentTerms'], agreed('paymentTerms', q.paymentTerms), true],
+    ['유효기한', ['validUntil'], until && day(until), false, !!until && until < today && '기한이 지났어요.'],
+    ['견적번호', ['vendorQuoteNo'], agreed('vendorQuoteNo', q.vendorQuoteNo), false],
   ]
   return rows.flatMap(([label, names, value, always, extra]) => {
-    const differs = q.mismatches.filter((m) => names.includes(m.name))
-    if (!value && !always && !differs.length) return []
+    const unlike = q.mismatches.filter((m) => names.includes(m.name))
+    if (!value && !always && !unlike.length && !names.some((n) => is(n, 'UNVERIFIED'))) return []
     const at = [...new Set(names.map((n) => place(q.sourceLocations[n])).filter(Boolean))].join(', ')
-    return [{ label, value: differs.length ? '본문과 PDF가 달라요' : value || '확인 안 됨', notes: [
-      ...differs.flatMap((m) => [side('메일 본문', m.mailValue, m.mailLocation), side('PDF', m.pdfValue, m.pdfLocation)]),
+    return [{ label, value: value || (unlike.length ? '본문과 PDF가 달라요' : '확인 안 됨'), notes: [
+      ...unlike.flatMap((m) => [
+        names.length > 1 && `${NAMES[m.name]}: 본문과 PDF가 달라요`,
+        m.mailValue && `메일 본문: ${shown(m.name, m.mailValue, q.uom)}${m.mailLocation ? ` (${m.mailLocation})` : ''}`,
+        m.pdfValue && `PDF: ${shown(m.name, m.pdfValue, q.uom)}${m.pdfLocation ? ` (${m.pdfLocation})` : ''}`,
+      ]),
+      ...names.map((n) => !!value && names.length > 1 && is(n, 'UNVERIFIED') && `${NAMES[n]}: 확인 안 됨`),
       extra,
-      names.some((n) => q.fieldStatus[n]?.status === 'BUYER_CONFIRMED') && '담당자가 확인한 값이에요.',
-      !differs.length && !!value && at && `위치: ${at}`,
+      names.some((n) => is(n, 'BUYER_CONFIRMED')) && '담당자가 확인한 값이에요.',
+      !!value && at && `위치: ${at}`,
     ].filter((n) => !!n) as string[] }]
   })
 }

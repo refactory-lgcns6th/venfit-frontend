@@ -42,8 +42,8 @@ export function QuoteView({ quoteIds, label, onGone, onSignedOut }: { quoteIds: 
           <div className="reply" key={q.quoteId}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
-            {file && <p className="note">읽은 파일: {file}</p>}
-            <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n) => <span key={n}>{n}</span>)}</dd></div>)}</dl>
+            {file && <p className="note">견적서: {file}</p>}
+            <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>
           </div>
         )
       })}
