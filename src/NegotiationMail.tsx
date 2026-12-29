@@ -36,11 +36,11 @@ export function NegotiationMail({ versionId, draft, sync, readOnly, onOpen, onCh
       setFailed(true)
     })
     return () => stop.abort()
-  }, [unsure, draftId, tries])
+  }, [unsure, draft, tries]) // draft는 U-022를 읽을 때마다 새 값이라, 상태가 그대로여도 다시 읽음
 
   const { text, viewable, creatable } = mailOf(draft, written)
   const checking = unsure && !written
-  const broken = !writing.task && (failed || sync === 'failed')
+  const broken = !writing.task && ((unsure && failed) || sync === 'failed')
   return (
     <section ref={box} tabIndex={-1} aria-label="협상 메일">
       <h3>협상 메일</h3>
