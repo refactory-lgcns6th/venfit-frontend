@@ -8,7 +8,7 @@ import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
-type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
+type State = { at: 'loading' } | { at: 'login'; error?: string; ended?: boolean } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
 const openChat = () => {
@@ -68,7 +68,7 @@ export function App() {
   }
 
   if (state.at === 'loading') return <main className="login" aria-busy="true" />
-  if (state.at === 'login') return <Login error={state.error} />
+  if (state.at === 'login') return <Login error={state.error} ended={state.ended} />
   if (state.at === 'failed') {
     return state.error.code === 'NETWORK_NOT_ALLOWED'
       ? <Notice title="사내망에서만 쓸 수 있어요" body="사내망이나 VPN에 연결한 뒤 다시 시도해 주세요." action="다시 시도" onAction={load} />
@@ -80,7 +80,7 @@ export function App() {
   const { me } = state
   const signedOut = () => {
     restoreSending()
-    setState({ at: 'login' })
+    setState((s) => s.at === 'in' ? { at: 'login', ended: true } : s) // 스스로 로그아웃한 뒤 늦게 온 응답은 무시함
   }
   // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
   const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
