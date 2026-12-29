@@ -96,7 +96,7 @@ export function App() {
       onNewChat={channel && (() => open())}
       alerts={channel === 'BUYER' && <NotificationPanel onOpen={open} onSignedOut={signedOut} />}
       list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
-      foot={<MirrorStatus onSignedOut={signedOut} />}
+      foot={<MirrorStatus changes={`${chat.opened} ${turns}`} onSignedOut={signedOut} />}
       onLogout={logout}
       error={logoutError}
     >
