@@ -182,7 +182,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
       setTargetId(undefined)
       if (!document.activeElement?.matches('.evidence .link')) body.current?.focus({ preventScroll: true }) // 협상이 끝나 누른 버튼이 사라짐
     }} onSignedOut={onSignedOut} />}
-    {target && mailId && <MailPanel empNo={empNo} name={target.name} draftId={mailId} readOnly={!!locked} onSent={talked} onClose={() => setMailId(undefined)} onSignedOut={onSignedOut} />}
+    {target && mailId && <MailPanel empNo={empNo} name={target.name} what="협상" draftId={mailId} readOnly={!!locked} onSent={talked} onClose={() => setMailId(undefined)} onSignedOut={onSignedOut} />}
     </>
   )
 }
