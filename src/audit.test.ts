@@ -36,6 +36,7 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'DRAFT_VERSION', detail: { review_rating: 'RISK' } }, '법률 검토 완료: 위험'],
     [{ targetType: 'DRAFT_VERSION', detail: { legal_ack: true } }, '법률 검토 사유 확인'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING' }, '협상 시작'],
+    [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING', detail: { deadline_action: 'EXTEND' } }, '회신 기한 연장'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NO_REPLY' }, '업체 상태 변경: 미회신'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'PR_DELETED' }, 'ERP에서 삭제됨'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'LINE_DELETED' }, 'ERP에서 삭제됨'],

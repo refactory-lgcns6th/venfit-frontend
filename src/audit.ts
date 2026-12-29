@@ -59,6 +59,9 @@ const withResult = (title: string, result?: string) => result ? `${title}: ${res
 function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRecord) {
   if (kind === 'DRAFT_CREATED' && actor === 'negotiation.target.propose') return '협상 목표 초안 작성'
   if (kind !== 'STATUS_CHANGED') return KIND[kind] ?? '업무 기록'
+  // 상태가 그대로인 기록도 있어 담당자가 한 일을 상태보다 먼저 봄
+  const did = LATE[d.late_decision!] ?? DEADLINE[d.deadline_action!] ?? ACTION[d.action!]
+  if (did) return did
   if (d.revoke_requested) return '승인 철회 요청'
   if (d.decision === 'WITHDRAWN' || toStatus === 'WITHDRAWN') return '승인 철회'
   if (d.needs_buyer_reply === false) return '업체에 답변 완료'
@@ -71,7 +74,7 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   if (d.end_reason) return '협상 종료'
   if (toStatus === 'NEGOTIATING') return '협상 시작'
   if (toStatus?.includes('DELETED')) return 'ERP에서 삭제됨'
-  return LATE[d.late_decision!] ?? DEADLINE[d.deadline_action!] ?? ACTION[d.action!] ?? withResult(targetType === 'RFQ_VENDOR' ? '업체 상태 변경' : '상태 변경', targetType === 'RFQ_VENDOR' ? STATUS[toStatus!] : undefined)
+  return withResult(targetType === 'RFQ_VENDOR' ? '업체 상태 변경' : '상태 변경', targetType === 'RFQ_VENDOR' ? STATUS[toStatus!] : undefined)
 }
 
 // 이름을 모르는 업체와 벤핏이 코드로 남긴 사유는 보여 주지 않음
