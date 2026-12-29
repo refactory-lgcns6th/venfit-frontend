@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { keyFor } from './hold'
-import { checkedOf, editOf, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsentOfKind, unsure, type Edit, type Found, type Mail, type Send } from './mail'
+import { checkedOf, editOf, isEnded, isSaved, legalOf, legalRefusedOf, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsentOfKind, unsure, type Edit, type Found, type Mail, type Send } from './mail'
+import { LegalSection } from './LegalSection'
 import { ResolveForm } from './ResolveForm'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
@@ -118,6 +119,13 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
     await api('POST', `/draft-versions/${encodeURIComponent(draftVersionId)}/fallback-review/acknowledge`, { body: { payloadHash } })
     return { text: '내용을 확인했다고 저장했어요.' }
   }, ({ code, message }) => code === 'VERSION_MISMATCH' ? '그사이 메일이 바뀌었어요. 지금 내용을 다시 확인해 주세요.' : message)
+
+  // U-080
+  const ackLegal = ({ versionNo, payloadHash }: Mail, note: string) => run('저장하고 있어요.', async () => {
+    await api('POST', `${path}/legal-review/acknowledge`, { body: { versionNo, payloadHash, ...(note && { note }) } })
+    keepUnsent(empNo, `${path}/legal-review`, '')
+    return { text: '사유를 확인했다고 저장했어요. 메일은 아직 나가지 않았어요.' }
+  }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : legalRefusedOf(e).text)
 
   // U-054
   const approve = (m: Mail) => run('메일을 보내고 있어요.', async () => {
@@ -257,6 +265,7 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
               <h3>본문</h3>
               <p className="mail-text">{mail.body}</p>
             </section>
+            {legalOf(mail).shown && <LegalSection key={mail.draftVersionId} empNo={empNo} path={path} mail={mail} writable={writable && !editing} locked={locked || state === 'failed'} onChanged={() => setTries((n) => n + 1)} onAck={(note) => void ackLegal(mail, note)} onSignedOut={onSignedOut} />}
             {writable && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
             {writable && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void check(last)}>발송 결과 확인</button>}

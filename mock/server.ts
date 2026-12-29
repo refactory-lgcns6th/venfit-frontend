@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -120,11 +120,15 @@ const rfqOf = (n: number) => {
   return rfq
 }
 let askedFor: string[] = [] // 마지막으로 다시 묻기로 한 항목
-// 재문의 메일은 번호에 5000, 통지 메일은 9000을 더한 견적요청의 메일로 둠
+// 협상 메일은 번호에 3000, 재문의 메일은 5000, 통지 메일은 9000을 더한 견적요청의 메일로 둠
+for (const id of [1, 2]) rfqOf(4025).made.set(id, 'DRAFT_APPROVAL_WAIT')
+type LegalReview = { key: string; taskRunId: string; readyAt: number; rating?: string; acked?: boolean } // 등급이 없으면 끝까지 검토하지 못함
+const legals = new Map<string, LegalReview>() // 메일 초안의 판마다 하나
+const legalStatus = (version: string) => { const r = legals.get(version); return !r ? undefined : !r.rating || Date.now() < r.readyAt ? 'LEGAL_REVIEW' : ['RISK', 'UNDETERMINED'].includes(r.rating) && !r.acked ? 'ACK_WAIT' : undefined }
 const extraOf = (n: number, vendorId: number, plus: number) => {
   const state = n < 5000 && rfqs.has(n + plus) ? rfqOf(n + plus).made.get(vendorId) : undefined
   const id = `d-${n + plus}-${vendorId}`
-  return state ? [{ draftId: id, kind: plus === 5000 ? 'REINQUIRY_MAIL' : 'NOTICE_MAIL', status: mailStatus[state] ?? (rejects.get(id) === (mails.get(id)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: mailStatus[state] === 'DONE' ? '2026-12-28T02:00:00Z' : null }] : []
+  return state ? [{ draftId: id, kind: plus === 3000 ? 'NEGOTIATION_MAIL' : plus === 5000 ? 'REINQUIRY_MAIL' : 'NOTICE_MAIL', status: mailStatus[state] ?? (rejects.get(id) === (mails.get(id)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: mailStatus[state] === 'DONE' ? '2026-12-28T02:00:00Z' : null }] : []
 }
 const receive = (mailMessageId: string, replyType: string | null, receivedAt: string, subject: string, bodyText: string, more = {}) =>
   ({ mailMessageId, rfqVendorId: 'rv-5' as string | null, vendorName: '동서볼트' as string | null, replyType, processStatus: 'LINKED', receivedAt, isLate: false, afterHandoff: false, quoteIds: [] as string[], attachments: [] as object[], sender: 'sales@dongseo.example', subject, bodyText, ...more })
@@ -450,6 +454,8 @@ createServer(async (req, res) => {
       return json(200, { data: { operationId: proposing.taskRunId, kind: 'TASK_RUN', status: proposing.ids.length ? 'RUNNING' : 'DONE', updatedAt: new Date().toISOString() } })
     }
     if (drafting) return json(200, { data: { operationId: drafting.taskRunId, kind: 'TASK_RUN', status: Date.now() < drafting.readyAt ? 'RUNNING' : drafting.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
+    const reviewing = operation && [...legals.values()].find((r) => r.taskRunId === operation[1])
+    if (reviewing) return json(200, { data: { operationId: reviewing.taskRunId, kind: 'TASK_RUN', status: Date.now() < reviewing.readyAt ? 'RUNNING' : reviewing.rating ? 'DONE' : 'FAILED', updatedAt: new Date().toISOString() } })
     if (operation) return operation[1] === more.taskRunId ? json(200, { data: { operationId: more.taskRunId, kind: 'TASK_RUN', status: moreShown() ? 'DONE' : 'RUNNING', updatedAt: new Date().toISOString() } }) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
@@ -545,7 +551,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...extraOf(n, vendorId, 3000), ...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => t.draftId === `erp-${n}`), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -611,7 +617,7 @@ createServer(async (req, res) => {
   // U-052. 첫째는 ERP 주소와 같고, 둘째는 buyer2@example.com으로 고쳐야 같고, 셋째는 ERP에 없는 거래처임. PR-2026-1020의 첫째와 셋째는 ERP 확인이 한 번 실패, PR-2026-1022의 첫째는 조회가 한 번 실패함
   // U-053. example.net은 사내 주소로 봄. PR-2026-1020의 둘째는 다른 곳에서 먼저 한 번 고침, PR-2026-1022의 둘째는 저장한 뒤 응답이 한 번 유실됨
   // U-054. PR-2026-1020의 첫째는 발송이 한 번 실패, 둘째는 ERP 승인 전이라 한 번 거절됨. PR-2026-1022의 첫째는 보낸 뒤 응답이 유실되고 둘째는 결과를 모름. PR-2026-1008은 먼저 재확인해야 함(U-126). PR-2026-1019는 ERP에서 종결됨
-  const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)(\/approve|\/reject)?$/) ?? url.pathname.match(/^\/api\/v1\/draft-versions\/dv-(\d+)-(\d+)-\d+(\/fallback-review\/acknowledge)$/)
+  const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)(\/approve|\/reject|\/legal-review(?:\/acknowledge)?)?$/) ?? url.pathname.match(/^\/api\/v1\/draft-versions\/dv-(\d+)-(\d+)-\d+(\/fallback-review\/acknowledge)$/)
   if (mail && ['GET', 'PATCH', 'POST'].includes(req.method!)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
@@ -627,7 +633,7 @@ createServer(async (req, res) => {
     const check = n === 1020 && vendorId !== 2 && first && req.method === 'GET' ? 'CHECK_FAILED' : vendorId === 3 ? 'VENDOR_NOT_REGISTERED' : vendorId === 2 && mails.get(id)?.to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
     const changed = n === 1002 && vendorId === 3 // 승인한 뒤 고친 초안
     const terms = [rfq.conditions.deliveryPlace && `- 납품 장소: ${rfq.conditions.deliveryPlace}`, rfq.conditions.paymentTerms && `- 결제 조건: ${rfq.conditions.paymentTerms}`].filter(Boolean)
-    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: n > 9000 ? '[안내] 육각볼트 M8 견적요청 취소' : n > 5000 ? '[재문의] 육각볼트 M8 견적 내용 확인' : '[견적요청] 육각볼트 M8 100개', body: n > 9000 ? '구매요청이 취소되어 견적을 더 준비하지 않으셔도 됩니다.' : n > 5000 ? `보내 주신 견적에서 다음 항목을 확인 부탁드립니다: ${askedFor.join(', ')}` : [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
+    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: n > 9000 ? '[안내] 육각볼트 M8 견적요청 취소' : n > 5000 ? '[재문의] 육각볼트 M8 견적 내용 확인' : n > 4000 ? '[협상] 육각볼트 M8 단가 협의' : '[견적요청] 육각볼트 M8 100개', body: n > 9000 ? '구매요청이 취소되어 견적을 더 준비하지 않으셔도 됩니다.' : n > 4000 && n < 5000 ? '이번 견적 금액을 170,000원으로 맞춰 주실 수 있을지 검토 부탁드립니다.' : n > 5000 ? `보내 주신 견적에서 다음 항목을 확인 부탁드립니다: ${askedFor.join(', ')}` : [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
     const hash = `hash-${id}-${(mails.get(id) ?? written).versionNo}`
     if (req.method === 'POST') {
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
@@ -641,11 +647,26 @@ createServer(async (req, res) => {
       const version = `${id}-${(mails.get(id) ?? written).versionNo}`
       if ((request.payloadHash ?? request.approvedPayloadHash) !== hash) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다. 다시 확인해 주세요.')
       if (mail[3] === '/approve' && rejects.get(id) === (mails.get(id) ?? written).versionNo) return fail('VERSION_MISMATCH', '거절한 초안입니다. 다시 확인해 주세요.')
+      // U-079. 첫째는 위험, 둘째는 한 번 멈춘 뒤 판단 불가로 끝남. U-080
+      const review = legals.get(version)
+      if (mail[3] === '/legal-review') {
+        const key = String(req.headers['idempotency-key'] ?? '')
+        if (n !== 4025) return fail('NO_PRICE_CUT_REQUEST', '단가 인하 요청이 없는 메일입니다.')
+        if (review?.key !== key) legals.set(version, { key, taskRunId: randomUUID(), readyAt: Date.now() + 3000, rating: vendorId === 1 ? 'RISK' : first ? undefined : 'UNDETERMINED' })
+        return json(202, { data: { taskRunId: legals.get(version)!.taskRunId } })
+      }
+      if (mail[3] === '/legal-review/acknowledge') {
+        if (!review || legalStatus(version) === 'LEGAL_REVIEW') return fail('LEGAL_REVIEW_REQUIRED', '아직 법률 검토 결과가 없습니다.')
+        review.acked = true
+        return json(200, { data: { legalAckBy: me.empNo, legalAckAt: new Date().toISOString() } })
+      }
       if (mail[3] !== '/approve') {
         mailAcks.set(version, mailAcks.get(version) ?? new Date().toISOString())
         return json(200, { data: { draftVersionId: `dv-${version.slice(2)}`, fallbackAckBy: me.empNo, fallbackAckAt: mailAcks.get(version) } })
       }
       if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+      if (n === 4025 && !review) return fail('LEGAL_REVIEW_REQUIRED', '단가 인하 요청이 있어 법률 근거 검토가 필요합니다.')
+      if (legalStatus(version)) return fail('LEGAL_ACK_REQUIRED', '검토 결과의 위험·판단 불가 사유를 먼저 확인해 주세요.')
       const key = String(req.headers['idempotency-key'])
       if (sends.has(key)) return json(202, { data: sends.get(key) })
       if (state !== 'DRAFT_APPROVAL_WAIT') return fail('ALREADY_SENT', '이미 보냈거나 발송 결과를 확인하고 있는 메일입니다.')
@@ -676,9 +697,16 @@ createServer(async (req, res) => {
       return json(200, { data: { draftId: id, versionNo: next.versionNo, payloadHash: `hash-${id}-${next.versionNo}` } })
     }
     const now = mails.get(id) ?? written
+    const [review, legal] = [legals.get(`${id}-${now.versionNo}`), legalStatus(`${id}-${now.versionNo}`)]
+    const risk = review?.rating === 'RISK'
+    const legalReview = !review || legal === 'LEGAL_REVIEW' ? null : {
+      draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, reviewRating: review.rating, requiresRiskAck: true, reasonText: risk ? '정당한 사유를 밝히지 않고 단가를 낮춰 달라고 하면 부당한 단가 인하로 볼 수 있습니다.' : '비교할 거래 조건이 부족합니다.',
+      facts: [{ name: 'finalAmount', value: '182000.00' }, { name: 'targetAmount', value: '170000.00' }], revisionSuggestion: risk ? '수량이나 결제 조건을 바꾸는 대신 금액을 조정할 수 있는지 물어보는 내용으로 고쳐 보세요.' : undefined, missingInfo: risk ? [] : ['이전 거래 단가'],
+      legalRefs: risk ? [{ legalChunkId: 'law-1', articleNo: '제1조', docTitle: '시험용 거래 지침', docVersion: 'v1', effectiveDate: '2026-01-01', sourceUrl: 'https://example.com/law', excerpt: '시험용 조문입니다.' }] : [],
+    }
     return json(200, { data: {
-      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: false, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
+      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : n > 5000 ? 'REINQUIRY_MAIL' : n > 4000 ? 'NEGOTIATION_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
+      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : legal ?? 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: n === 4025, legalReview, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, 
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
   }

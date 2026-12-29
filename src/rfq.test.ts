@@ -91,7 +91,7 @@ test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 만 �
 
 test('닫힌 재문의 초안은 빼고 가장 나중 것을 엶', () => {
   const v = vendor(1, 'QUOTED', '2026-12-20T00:00:00Z')
-  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].reinquiry?.draftId
+  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].followUps[0]?.draftId
   assert.deepEqual([asked(), asked('CLOSED'), asked('DONE', 'APPROVAL_WAIT'), asked('DONE', 'SUPERSEDED')], [undefined, undefined, 'a1', 'a0'])
   assert.match(reinquiryRefusedOf({ code: 'SEND_LIMIT_REACHED', message: '서버 문장' }).text, /횟수를 모두 썼어요/)
   assert.equal(reinquiryRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
