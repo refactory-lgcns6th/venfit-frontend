@@ -114,7 +114,7 @@ export function noticeOf(m: Mail) {
     sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
     editable: ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음
-    recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? '등록된 업체 주소가 없어요. 받는 사람을 넣어야 보낼 수 있어요.' : RECIPIENT[m.recipientCheck ?? ''],
+    recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? `${m.recipientCheck === 'CHECK_FAILED' ? 'ERP에 등록된 업체 주소를 확인하지 못했어요.' : '등록된 업체 주소가 없어요.'} 받는 사람을 넣어야 보낼 수 있어요.` : RECIPIENT[m.recipientCheck ?? ''],
     uncertain: unsent && m.recipientCheck === 'CHECK_FAILED',
     reapproval: m.needsReapproval ? `승인한 뒤 내용이 바뀌어 다시 승인해야 해요.${m.changesFromLastApproved?.length ? ` 바뀐 곳: ${m.changesFromLastApproved.map((f) => FIELD[f] ?? f).join(', ')}` : ''}` : undefined,
     fallback: !m.isFallbackModel ? undefined : m.fallbackAckAt ? '대체 모델이 쓴 초안이에요. 담당자가 내용을 확인했어요.' : `대체 모델이 쓴 초안이에요.${unsent ? ' 승인하기 전에 내용을 확인해야 해요.' : ''}`,

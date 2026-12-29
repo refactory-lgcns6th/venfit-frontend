@@ -487,7 +487,7 @@ createServer(async (req, res) => {
     return json(200, { data: { rfqVendorId: randomUUID(), selectedVendorIds: [...chosen] } })
   }
 
-  // U-052. 첫째는 ERP 주소와 같고, 둘째는 buyer2@example.com으로 고쳐야 같고, 셋째는 ERP에 없는 거래처임. PR-2026-1020의 첫째는 ERP 확인이 한 번 실패, PR-2026-1022의 첫째는 조회가 한 번 실패함
+  // U-052. 첫째는 ERP 주소와 같고, 둘째는 buyer2@example.com으로 고쳐야 같고, 셋째는 ERP에 없는 거래처임. PR-2026-1020의 첫째와 셋째는 ERP 확인이 한 번 실패, PR-2026-1022의 첫째는 조회가 한 번 실패함
   // U-053. example.net은 사내 주소로 봄. PR-2026-1020의 둘째는 다른 곳에서 먼저 한 번 고침, PR-2026-1022의 둘째는 저장한 뒤 응답이 한 번 유실됨
   // U-054. PR-2026-1020의 첫째는 발송이 한 번 실패, 둘째는 ERP 승인 전이라 한 번 거절됨. PR-2026-1022의 첫째는 보낸 뒤 응답이 유실되고 둘째는 결과를 모름. PR-2026-1008은 먼저 재확인해야 함(U-126). PR-2026-1019는 ERP에서 종결됨
   const mail = url.pathname.match(/^\/api\/v1\/mail-drafts\/d-(\d+)-(\d+)(\/approve|\/reject)?$/) ?? url.pathname.match(/^\/api\/v1\/draft-versions\/dv-(\d+)-(\d+)-\d+(\/fallback-review\/acknowledge)$/)
@@ -503,7 +503,7 @@ createServer(async (req, res) => {
     viewed.add(req.method + mail[0])
     if (n === 1022 && vendorId === 1 && first && req.method === 'GET') return fail('ERP_UNAVAILABLE', '메일 초안을 불러오지 못했습니다.')
     const id = `d-${n}-${vendorId}`
-    const check = n === 1020 && vendorId === 1 && first && req.method === 'GET' ? 'CHECK_FAILED' : vendorId === 3 ? 'VENDOR_NOT_REGISTERED' : vendorId === 2 && mails.get(id)?.to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
+    const check = n === 1020 && vendorId !== 2 && first && req.method === 'GET' ? 'CHECK_FAILED' : vendorId === 3 ? 'VENDOR_NOT_REGISTERED' : vendorId === 2 && mails.get(id)?.to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
     const changed = n === 1002 && vendorId === 3 // 승인한 뒤 고친 초안
     const terms = [rfq.conditions.deliveryPlace && `- 납품 장소: ${rfq.conditions.deliveryPlace}`, rfq.conditions.paymentTerms && `- 결제 조건: ${rfq.conditions.paymentTerms}`].filter(Boolean)
     const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: '[견적요청] 육각볼트 M8 100개', body: [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
