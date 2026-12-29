@@ -4,7 +4,7 @@ import type { ApiError } from './api'
 export type Mail = {
   draftVersionId: string
   versionNo: number
-  payloadHash: string
+  payloadHash: string | null // 아직 쓰지 않은 초안에는 없음
   to: string[]
   recipientCheck: string | null
   subject: string
@@ -26,14 +26,14 @@ export type Send = { executionId: string; approvalId: string; status: string; ex
 export type Found = { sent?: boolean; sentAt: string; messageId: string; closed: boolean; note: string }
 
 // 고치는 중인 값. base는 고치기 시작한 판
-export type Edit = { base: string; to: string; subject: string; body: string }
+export type Edit = { base: string | null; to: string; subject: string; body: string }
 
 export const editOf = (m: Mail): Edit => ({ base: m.payloadHash, to: m.to[0] ?? '', subject: m.subject, body: m.body })
 
 // 응답을 못 받았어도 저장됐는지 앎
 export const isSaved = (m: Mail, e: Edit) => m.payloadHash !== e.base && (m.to[0] ?? '') === e.to && m.subject === e.subject && m.body === e.body
 
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   WRITING: '작성 중', CONDITION_WAIT: '조건 확인 대기', LEGAL_REVIEW: '법률 검토 중', ACK_WAIT: '사유 확인 대기', APPROVAL_WAIT: '승인 대기', HOLD: '보류', EXECUTING: '발송 중', DONE: '발송 완료', CLOSED: '종료', SUPERSEDED: '새 초안으로 바뀜',
 }
 const FIELD: Record<string, string> = { to: '받는 사람', subject: '제목', body: '본문', attachments: '첨부' }
@@ -112,7 +112,8 @@ export function noticeOf(m: Mail) {
     rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
     rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
-    editable: ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
+    empty: !m.payloadHash,
+    editable: !!m.payloadHash && ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음
     recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? `${m.recipientCheck === 'CHECK_FAILED' ? 'ERP에 등록된 업체 주소를 확인하지 못했어요.' : '등록된 업체 주소가 없어요.'} 받는 사람을 넣어야 보낼 수 있어요.` : RECIPIENT[m.recipientCheck ?? ''],
     uncertain: unsent && m.recipientCheck === 'CHECK_FAILED',
