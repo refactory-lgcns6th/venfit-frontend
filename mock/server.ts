@@ -93,7 +93,7 @@ const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', QUOTED: 'DONE', QUOTE_REVIEW: 'DONE', NO_REPLY: 'DONE', REPLIED_NO_QUOTE: 'DONE', ENDED: 'CLOSED' }
-const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
+const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', REJECTED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
 type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
 const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
@@ -449,7 +449,7 @@ createServer(async (req, res) => {
     if (!n || !closed.has(n)) return fail(n ? 'VALIDATION_FAILED' : 'NOT_FOUND', '구매요청이나 품목행이 삭제된 견적요청만 통지할 수 있습니다.')
     if (!key || !rfqVendorIds.length || !reason?.trim()) return fail(key ? rfqVendorIds.length ? 'REASON_REQUIRED' : 'NO_TARGET_SELECTED' : 'VALIDATION_FAILED', '업체와 사유를 입력해 주세요.')
     const rfq = rfqOf(n + 9000)
-    if (rfq.key !== key) Object.assign(rfq, { key, taskRunId: randomUUID(), readyAt: Date.now() + 3000, ids: rfqVendorIds.map((id) => Number(id.slice(3))), stopped: reason.includes('중단') })
+    if (rfq.key !== key) [rfq.key, rfq.taskRunId, rfq.readyAt, rfq.ids, rfq.stopped] = [key, randomUUID(), Date.now() + 3000, rfqVendorIds.map((id) => Number(id.slice(3))), reason.includes('중단')]
     if (reason.includes('유실') && !rfq.late) {
       rfq.late = true
       return res.destroy()
@@ -607,7 +607,7 @@ createServer(async (req, res) => {
       sends.set(key, send)
       rfq.made.set(vendorId, 'SEND_RESULT_WAIT')
       await wait(1000)
-      send.status = n === 1020 && vendorId === 1 && first ? 'FAILED' : (n === 1022 && vendorId === 2) || (n === 1023 && first) ? 'UNKNOWN' : 'SUCCEEDED'
+      send.status = n > 9000 && mails.get(id)?.subject.includes('실패') ? 'REJECTED' : n === 1020 && vendorId === 1 && first ? 'FAILED' : (n === 1022 && vendorId === 2) || (n === 1023 && first) ? 'UNKNOWN' : 'SUCCEEDED'
       rfq.made.set(vendorId, sentState[send.status]!)
       if (n === 1022 && vendorId === 1 && first) return res.destroy()
       return json(202, { data: sends.get(key) })
@@ -627,8 +627,8 @@ createServer(async (req, res) => {
     }
     const now = mails.get(id) ?? written
     return json(200, { data: {
-      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : 'APPROVAL_WAIT'), holdReason: null, needsReapproval: changed, priceCutRequested: false, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
+      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
+      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: false, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
   }

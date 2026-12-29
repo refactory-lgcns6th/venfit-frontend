@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { keyFor } from './hold'
-import { checkedOf, editOf, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsure, type Edit, type Found, type Mail, type Send } from './mail'
+import { checkedOf, editOf, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsentOfKind, unsure, type Edit, type Found, type Mail, type Send } from './mail'
 import { ResolveForm } from './ResolveForm'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
@@ -124,7 +124,7 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
     const about = keyOf(m)
     let again = false // 나가지 않은 것이 확실할 때만 다음 승인을 새 요청으로 보냄
     try {
-      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo: m.versionNo, approvedPayloadHash: m.payloadHash }, idempotencyKey: keyFor(keys, about) })).status)
+      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo: m.versionNo, approvedPayloadHash: m.payloadHash }, idempotencyKey: keyFor(keys, about) })).status, m.kind)
       again = !!sent.error
       return sent
     } catch (e) {
@@ -216,9 +216,9 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
           {state === 'failed' && <p className="err">{gone?.text ?? (mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.')}</p>}
           {notice?.waiting && !said && !doing && <p>메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.</p>}
           {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
-          {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
+          {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.{unsentOfKind(mail!.kind)}</p>}
           {notice?.empty && <p>아직 내용이 없는 초안이에요. 이 창을 닫고 초안을 다시 만들어 주세요.</p>}
-          {mail?.holdReason && <p>보류 중이에요. 사유: {mail.holdReason}</p>}
+          {notice?.hold && <p>보류 중이에요. 사유: {notice.hold}</p>}
           {closed && <p>{closed}</p>}
           {over && !closed && !said?.error && notice?.unsent && <p>ERP에서 종결된 구매요청이라 이 메일은 보낼 수 없어요.</p>}
           {!closed && !over && notice?.rejected && <p>거절한 초안이에요. 고쳐서 저장하면 다시 승인할 수 있어요.</p>}

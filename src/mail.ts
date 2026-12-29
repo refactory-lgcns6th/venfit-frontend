@@ -3,6 +3,7 @@ import type { ApiError } from './api'
 // U-052
 export type Mail = {
   draftVersionId: string
+  kind: string
   versionNo: number
   payloadHash: string | null // 아직 쓰지 않은 초안에는 없음
   to: string[]
@@ -45,10 +46,13 @@ const RECIPIENT: Record<string, string> = {
 
 export const notSent = (status: string) => ['FAILED', 'REJECTED', 'NOT_PROCESSED'].includes(status)
 
+// 통지 메일은 ERP에서 견적요청을 취소하기 전에만 나감
+export const unsentOfKind = (kind?: string) => kind === 'NOTICE_MAIL' ? ' ERP에서 견적요청을 이미 취소했다면 이 메일은 보낼 수 없어요. ERP에서 견적요청 상태를 확인해 주세요.' : ''
+
 // U-054의 status. 보내지 못한 것이 확실할 때만 다시 승인하게 함
-export const sentOf = (status: string) =>
+export const sentOf = (status: string, kind?: string) =>
   status === 'SUCCEEDED' ? { text: '승인했어요. 메일을 보냈어요.' }
-    : notSent(status) ? { text: '메일을 보내지 못했어요.', error: true }
+    : notSent(status) ? { text: `메일을 보내지 못했어요.${unsentOfKind(kind)}`, error: true }
       : { text: '승인했지만 메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.' }
 
 // U-058의 status
@@ -103,15 +107,17 @@ export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => 
 
 export function noticeOf(m: Mail) {
   const unsent = !['EXECUTING', 'DONE', 'CLOSED', 'SUPERSEDED'].includes(m.status)
+  const hold = m.kind === 'NOTICE_MAIL' ? null : m.holdReason // 보류한 채 삭제돼도 통지 메일은 보낼 수 있음
   const needsAck = unsent && m.isFallbackModel && !m.fallbackAckAt
   return {
     status: STATUS[m.status] ?? '확인 안 됨',
     unsent,
     waiting: m.status === 'EXECUTING',
     needsAck,
+    hold,
     rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
     rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
-    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
+    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !hold && !needsAck,
     empty: !m.payloadHash,
     editable: !!m.payloadHash && ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음
