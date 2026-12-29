@@ -44,7 +44,7 @@ export const titleOf = (q: Pick<Quote, 'versionNo' | 'relation'>) => `${RELATION
 // 유효한 견적만 비교와 ERP 전송에 쓰임
 export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired' | 'isLatest' | 'isFirstValid' | 'missingFields'>) {
   if (q.status === 'VALID') return !q.isLatest ? '유효한 견적이지만 최신 견적으로 정해지지 않았어요.' : `최종 금액과 납기를 확인한 유효한 견적이에요.${q.isFirstValid ? ' 이 업체의 첫 유효 견적이에요.' : ''}`
-  if (q.status === 'SUPERSEDED') return '이전 견적이에요. 새 견적으로 바뀌었어요.'
+  if (q.status === 'SUPERSEDED') return '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.' // 늦게 온 견적도 담당자가 앞 견적을 최신으로 정하면 이전 견적이 됨
   if (q.status === 'VERSION_CONFIRM_WAIT') return '어느 견적이 최신인지 확인이 필요해요. 확인할 때까지 비교에 넣지 않아요.'
   if (q.convertStatus === 'BLOCKED') return '첨부가 막혀 견적을 읽지 않았어요.'
   if (q.status === 'EXTRACT_FAILED' || q.convertStatus === 'FAILED') return '견적서를 읽지 못했어요. 첨부를 직접 확인해 주세요.'

@@ -16,6 +16,7 @@ test('유효한 견적과 쓸 수 없는 견적을 이유와 함께 구분함', 
   assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: null }), '아직 유효한 견적이 아니에요. 수량과 단위가 요청한 것과 같은지 확인해 주세요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'PENDING', sourceSelectionRequired: true }), 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'BLOCKED' }), '첨부가 막혀 견적을 읽지 않았어요.')
+  assert.equal(standingOf({ ...quote, status: 'SUPERSEDED' }), '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.')
   assert.equal(new Set(['VALID', 'SUPERSEDED', 'VERSION_CONFIRM_WAIT', 'EXTRACT_FAILED', 'REVIEWING', 'INCOMPLETE'].map((status) => standingOf({ ...quote, status }))).size, 6)
   assert.equal(titleOf({ versionNo: 2, relation: 'REVISED' }), '수정 견적 · 2번째')
 })
