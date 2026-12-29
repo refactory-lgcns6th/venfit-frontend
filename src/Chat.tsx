@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
 import { DraftCard } from './DraftCard'
@@ -91,10 +91,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     const got = await latest(purchaseRequestId)
     if (left.current) return
     if (got === 'AUTH_REQUIRED') { onSignedOut(); return }
-    if (typeof got === 'string') {
-      setUnread((all) => ({ ...all, [purchaseRequestId]: got }))
-      if (goneOf({ code: got }, '')) setDrafts(({ [purchaseRequestId]: _, ...rest }) => rest)
-    }
+    if (typeof got === 'string') setUnread((all) => ({ ...all, [purchaseRequestId]: got }))
     // 카드가 뜨면서 자리가 밀린 버튼을 잘못 누르지 않게, 눈에 들어올 때까지 잠가 둠
     setTimeout(() => setSettling((n) => n - 1), 500)
     return typeof got === 'string' ? undefined : got

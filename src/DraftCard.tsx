@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { goneOf } from './api'
 import { nameOf, type Draft, type DraftEdit, type DraftLine } from './draft'
 import { DraftItem } from './DraftItem'
@@ -22,23 +22,31 @@ type Props = {
 export function DraftCard({ draft, failed: code, locked, edit, onEdit, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   const failed = !!code
+  const gone = code ? goneOf({ code }, '구매요청 초안을') : undefined
   const [result, setResult] = useState<Result>() // 등록하거나 취소한 결과
   const [removed, setRemoved] = useState('')
   const open = !!draft && standingOf(draft, failed, result).open
   const editing = (open || failed) && draft?.lines.some((l) => l.purchaseRequestLineId === edit?.lineId) ? edit : undefined
+  // 열어 둔 확인 창이 숨은 채 화면을 막거나, 숨긴 버튼에 있던 초점이 화면 처음으로 가지 않게 함
+  useEffect(() => {
+    if (!gone || !draft) return
+    box.current!.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+    if (document.activeElement === document.body || box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true })
+  }, [code])
   return (
-    <section className="draft" ref={box} tabIndex={-1} aria-label={`구매요청 초안${draft?.lines[0] ? `: ${nameOf(draft.lines[0])}` : ''}`}>
-      <div role="status">{!draft && !failed && <p className="note">구매요청 초안을 불러오고 있어요.</p>}{!draft && failed && <p className="err">{(code && goneOf({ code }, '구매요청 초안을')?.text) ?? '구매요청 초안을 불러오지 못했어요.'}</p>}{draft && <span className="sr">구매요청 초안을 불러왔어요.</span>}</div>
+    <section className="draft" ref={box} tabIndex={-1} aria-label={`구매요청 초안${!gone && draft?.lines[0] ? `: ${nameOf(draft.lines[0])}` : ''}`}>
+      <div role="status">{!draft && !failed && <p className="note">구매요청 초안을 불러오고 있어요.</p>}{gone ? <p className="err">{gone.text}</p> : !draft && failed && <p className="err">구매요청 초안을 불러오지 못했어요.</p>}{draft && !gone && <span className="sr">구매요청 초안을 불러왔어요.</span>}</div>
       {/* 방금 만든 초안은 잠시 NOT_FOUND로 올 수 있어 다시 읽을 수 있게 함 */}
-      {!draft && failed && code !== 'FORBIDDEN' && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
-      {draft && <>
+      {(gone || (!draft && failed)) && code !== 'FORBIDDEN' && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}
+      {/* 다시 볼 수 있을 때 등록 요청 키와 하던 일이 남아 있게, 지우지 않고 숨김 */}
+      {draft && <div hidden={!!gone}>
         <p><b>구매요청 초안</b> <span>품목 {draft.lines.length}개</span></p>
         <ul>
           {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
         </ul>
         <div role="status">{removed && <p className="note">{removed}</p>}</div>
         <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onStatus={onStatus} onSignedOut={onSignedOut} />
-      </>}
+      </div>}
     </section>
   )
 }
