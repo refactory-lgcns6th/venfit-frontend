@@ -95,6 +95,7 @@ const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
 const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
+const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
 // 품목마다 하나인 견적요청. 업체를 처음 고를 때 생기고 회신 기한은 7일 뒤임. PR-2026-1002의 셋째는 초안이 있고 다섯째는 이미 보냄
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
@@ -330,7 +331,7 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
 
-  // U-022. 화면이 쓰는 rfq만 채움
+  // U-022. 화면이 쓰는 rfq와 종료 사유만 채움. 납품 장소에 '삭제'를 쓰면 그때 품목이 삭제됨
   const line = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)(\/rfqs)?$/)
   if (line && req.method === (line[2] ? 'POST' : 'GET')) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -347,11 +348,13 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
     const accepted = { data: { rfqId: rfq.rfqId, rfqVendorIds: vendorIds.map((id) => `rv-${id}`) } }
+    if (conditions?.deliveryPlace?.includes('삭제')) closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
     if (rfq.key === key) return json(202, { data: { ...accepted.data, taskRunId: rfq.taskRunId } })
     if (!key || !(new Date(replyDeadline) > new Date())) return fail('VALIDATION_FAILED', '회신 기한은 지금보다 뒤여야 합니다.')
     if (!vendorIds.length) return fail('NO_TARGET_SELECTED', '견적요청 대상 업체가 없습니다.')
@@ -382,6 +385,7 @@ createServer(async (req, res) => {
       return json(200, { data: { evalRunId: `run-${n}`, fallbackAckBy: me.empNo, fallbackAckAt: acked.get(n) } })
     }
     const { vendorId, action, evalCandidateId } = await readJson(req) as { vendorId: number; action: string; evalCandidateId?: string }
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
     const run = runOf(n)
     if (action === 'SELECTED' && (run?.status !== 'DONE' || !run.vendors.some((v) => v.vendorId === vendorId && v.evalCandidateId === evalCandidateId))) return fail('VENDOR_NOT_ELIGIBLE', '추천 결과에 표시된 업체만 선택할 수 있습니다.')
     if (action === 'SELECTED' && run?.isFallbackModel && !run.fallbackAckAt) return fail('FALLBACK_ACK_REQUIRED', '먼저 재확인해 주세요.')
@@ -436,6 +440,7 @@ createServer(async (req, res) => {
         mailAcks.set(version, mailAcks.get(version) ?? new Date().toISOString())
         return json(200, { data: { draftVersionId: `dv-${version.slice(2)}`, fallbackAckBy: me.empNo, fallbackAckAt: mailAcks.get(version) } })
       }
+      if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
       const key = String(req.headers['idempotency-key'])
       if (sends.has(key)) return json(202, { data: sends.get(key) })
       if (state !== 'DRAFT_APPROVAL_WAIT') return fail('ALREADY_SENT', '이미 보냈거나 발송 결과를 확인하고 있는 메일입니다.')
@@ -700,7 +705,7 @@ createServer(async (req, res) => {
     const n = Number(prNo?.slice(-4)) - 1000 // 대화 목록의 순번
     if (n === 4) return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.')
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
-    return json(200, { data: [{ purchaseRequestId: randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    return json(200, { data: [{ purchaseRequestId: randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)

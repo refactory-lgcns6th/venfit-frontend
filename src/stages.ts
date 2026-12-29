@@ -1,6 +1,6 @@
 import type { Channel } from './api'
 
-export type RequestRow = { erpPrNo: string; status: string; stage: string | null; onHold: boolean }
+export type RequestRow = { erpPrNo: string; status: string; stage: string | null; onHold: boolean; deletedAt?: string }
 
 const BUYING = { RECOMMEND: '업체 추천', RFQ: '견적 요청', REPLY: '업체 회신', COMPARE: '견적 비교', ERP_TRANSFER: 'ERP 전송' }
 // 구매요청 상태마다 끝낸 단계 수

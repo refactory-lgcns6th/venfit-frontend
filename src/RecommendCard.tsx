@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { EvidencePanel } from './EvidencePanel'
 import { MailPanel } from './MailPanel'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -41,6 +41,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
   const [rfqBusy, setRfqBusy] = useState(true)
+  const [closed, setClosed] = useState<string>() // ERP에서 삭제돼 끝난 품목의 사유와 시각
   const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
@@ -75,9 +76,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     // U-022. 추천과 따로 늦거나 실패해도 표는 쓸 수 있게 함
     void ready.then(() => {
       known = answered.current.length
-      return api<{ rfq: Rfq | null }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })
+      return api<{ rfq: Rfq | null; closedReason?: string; closedAt?: string }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })
     }).then(
-      ({ rfq }) => {
+      ({ rfq, ...line }) => {
+        setClosed(closedOf(line))
         setRfq(answered.current.slice(known).reduce(repliedTo, rfq))
         setRfqFailed(false)
       },
@@ -102,6 +104,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       } catch (e) {
         if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
         setRefused((r) => [...r, name + refusedOf(e as ApiError)])
+        if ((e as ApiError).code === 'LINE_CLOSED') box.current?.focus({ preventScroll: true }) // 곧 고르는 칸이 사라짐
         setTries((n) => n + 1) // 응답만 못 받았을 수 있어 저장된 값을 다시 읽음
       } finally {
         edits.current++
@@ -180,14 +183,15 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const waiting = made?.filter((v) => v.removable).length // 그사이 보낸 업체는 뺌
   const unseen = made?.length === 0 // 초안을 만들었는데 조회 결과가 늦음
   const chosen = selected.filter((id) => !drafting.includes(id) && !sent.some((v) => v.vendorId === id)) // 아직 초안을 요청하지 않은 업체
-  const pickable = !!run && choosable(run) && !readOnly
+  const pickable = !!run && choosable(run) && !readOnly && !closed
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
   const replyLink = (v: (typeof sent)[number]) => v.mailed && <> <button type="button" className="link" aria-label={`${v.name} 회신 보기`} aria-haspopup="dialog" onClick={() => setReplies({ rfqId: rfq!.rfqId, rfqVendorId: v.rfqVendorId, name: v.name })}>회신 보기</button></>
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
-  const state = run === undefined ? undefined : stateOf(run ?? undefined)
+  const outcome = run === undefined ? undefined : stateOf(run ?? undefined)
+  const state = closed && outcome?.wait ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없음
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
@@ -195,6 +199,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       <div role="status">
         {run === undefined && !failed && <p className="note">추천 결과를 불러오고 있어요.</p>}
         {failed && <p className="err">{run === undefined ? '추천 결과를 불러오지 못했어요.' : '최신 추천 결과를 불러오지 못했어요.'}</p>}
+        {closed && <p>{closed}</p>}
         {state && <p>{state.text}</p>}
       </div>
       {!!run?.vendors.length && (
@@ -260,10 +265,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         {more.stuck && <p className="err">{more.stuck.text}</p>}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
-      {run && choosable(run) && run.hasMore && !readOnly && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
+      {run && choosable(run) && run.hasMore && !readOnly && !closed && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
-      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
+      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} closed={closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
           const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { apiPage, type ApiError, type Channel } from './api'
+import { receivedOf } from './reply'
 import { stagesOf, type RequestRow } from './stages'
 
 type Props = {
@@ -34,7 +35,7 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
   const got = asked && read?.prNo === asked ? read : undefined
   if (got?.failed) return <p className="top-note" role="status">진행 단계를 불러오지 못했어요.</p>
   const at = status ?? got?.row?.status
-  if (at === 'DELETED') return <p className="top-note">ERP에서 삭제됨</p>
+  if (at === 'DELETED') return <p className="top-note">ERP에서 삭제됨{got?.row?.deletedAt && ` · ${receivedOf(got.row.deletedAt)}`}</p>
   const stages = at && stagesOf(channel, at, got?.row?.stage)
   if (!stages) return null
   const { steps, done } = stages

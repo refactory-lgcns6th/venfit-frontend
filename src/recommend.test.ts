@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
 const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
+
+test('삭제된 것이 품목인지 구매요청인지와 시각을 알려 줌', () => {
+  const closedAt = '2026-12-29T01:20:00Z'
+  assert.match(closedOf({ closedReason: 'LINE_DELETED', closedAt })!, /이 품목이 삭제돼.* 2026년 12월 29일 오전 10:20/)
+  assert.match(closedOf({ closedReason: 'PR_DELETED', closedAt })!, /구매요청이 삭제돼/)
+  assert.equal(closedOf({}), undefined)
+})
 
 test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () => {
   const none = stateOf(run({ result: 'NONE', noneReason: 'NO_CANDIDATE', vendors: [] }))!
