@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { api, type ApiError } from './api'
-import { rejectedOf, vendorsOf, type Vendor } from './nego'
+import { rejectedOf, vendorsOf, type Sync, type Vendor } from './nego'
 import type { Rfq } from './rfq'
 import { useTask } from './useTask'
 
@@ -14,6 +14,8 @@ type Props = {
   waiting: boolean // 비교표를 다시 계산하는 중
   changes: number // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   vendors?: Vendor[]
+  sync: Sync
+  onSync: (sync: Sync) => void
   onVendors: Dispatch<SetStateAction<Vendor[] | undefined>>
   onOpen: (rfqVendorId: string) => void
   onChanged: () => void
@@ -21,8 +23,7 @@ type Props = {
 }
 
 // 협상할 업체를 골라 목표를 제안받음(U-075). 업체의 협상 상태는 U-022로 읽음
-export function NegotiationSection({ lineId, comparisonId, ready, locked, waiting, changes, vendors, onVendors, onOpen, onChanged, onSignedOut }: Props) {
-  const [failed, setFailed] = useState(false)
+export function NegotiationSection({ lineId, comparisonId, ready, locked, waiting, changes, vendors, sync, onSync, onVendors, onOpen, onChanged, onSignedOut }: Props) {
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
   const box = useRef<HTMLElement>(null)
@@ -31,11 +32,11 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
 
   useEffect(() => {
     const stop = new AbortController()
-    setFailed(false)
-    api<{ rfq: Rfq | null }>('GET', path, { signal: stop.signal }).then(({ rfq }) => onVendors(vendorsOf(rfq)), (e: ApiError) => {
+    onSync('reading')
+    api<{ rfq: Rfq | null }>('GET', path, { signal: stop.signal }).then(({ rfq }) => { onVendors(vendorsOf(rfq)); onSync('done') }, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      setFailed(true)
+      onSync('failed')
     })
     return () => stop.abort()
   }, [path, changes, tries])
@@ -52,6 +53,7 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
     onEnd: onChanged,
     onSignedOut,
   })
+  const failed = sync === 'failed'
   const talking = vendors?.filter((v) => v.negotiating) ?? []
   const open = ready.flatMap((id) => vendors?.find((v) => v.rfqVendorId === id && !v.negotiating) ?? []) // 비교표와 같은 순서
   const chosen = open.filter((v) => picked.includes(v.rfqVendorId))
