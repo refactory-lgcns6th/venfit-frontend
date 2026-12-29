@@ -98,6 +98,7 @@ const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+let stageRead: number | undefined // PR-2026-1022의 진행 단계를 마지막으로 준 때
 const handedOver = new Set<string>() // 담당자가 바뀐 품목. 납품 장소에 '담당'을 쓰면 그때 바뀜
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
 // 품목마다 하나인 견적요청. 업체를 처음 고를 때 생기고 회신 기한은 7일 뒤임. PR-2026-1002의 셋째는 초안이 있고 다섯째는 이미 보냄
@@ -744,6 +745,10 @@ createServer(async (req, res) => {
     if (n === 4) return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.')
     const known = registered.find((r) => r.erpPrNo === prNo)
     if (!known && !(n >= 0 && n < 25)) return json(200, { data: [], meta: { nextCursor: null, partial: false } })
+    if (n === 22) { // 처음은 읽히고, 2초 뒤의 다음 조회는 실패하고, 그다음은 다시 읽힘
+      if (Date.now() - (stageRead ?? Infinity) > 2000) { stageRead = undefined; return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.') }
+      stageRead = Date.now()
+    }
     if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
     return json(200, { data: [{ purchaseRequestId: known?.purchaseRequestId ?? randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
