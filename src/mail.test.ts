@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
+import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
 
@@ -66,4 +66,29 @@ test('거절한 판만 거절했다고 하고, 고치면 다시 승인할 수 �
   assert.equal(noticeOf(mail({ status: 'WRITING', approvals, payloadHash: 'h2' })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'APPROVAL_WAIT', approvals })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'EXECUTING' })).rejectable, false)
+})
+
+test('직접 정한 결과는 고른 쪽의 값만 보내고 빠진 값을 알림', () => {
+  const now = new Date('2026-12-29T01:00:00Z') // 한국 시간 10시
+  const typed = { sentAt: '2026-12-29T09:30', messageId: ' 123 ', closed: true, note: ' ERP 화면에서 확인함 ' }
+  const none = { externalRef: null }
+  assert.equal(missingOf({ ...typed, sent: true }, none, now), undefined)
+  assert.equal(missingOf({ ...typed, sent: false }, none, now), undefined)
+  assert.match(missingOf(typed, none, now)!, /골라/)
+  assert.match(missingOf({ ...typed, sent: true, sentAt: '' }, none, now)!, /시각을 넣어/)
+  assert.match(missingOf({ ...typed, sent: true, sentAt: '2026-12-29T10:01' }, none, now)!, /늦을 수 없/)
+  assert.match(missingOf({ ...typed, sent: true, messageId: ' ' }, none, now)!, /메일 번호/)
+  assert.equal(missingOf({ ...typed, sent: true, messageId: '' }, { externalRef: '7' }, now), undefined)
+  assert.match(missingOf({ ...typed, sent: false, closed: false }, none, now)!, /남은 메일/)
+  assert.match(missingOf({ ...typed, sent: false, note: ' 아홉 글자입니다 ' }, none, now)!, /10자/)
+  assert.deepEqual(resolutionOf({ ...typed, sent: true }, none), { resolution: 'CONFIRMED_SENT', sentAt: '2026-12-29T09:30:00+09:00', messageId: '123', evidenceNote: 'ERP 화면에서 확인함' })
+  assert.deepEqual(resolutionOf({ ...typed, sent: false }, none), { resolution: 'CONFIRMED_NOT_SENT', documentClosed: true, evidenceNote: 'ERP 화면에서 확인함' })
+})
+
+test('직접 정한 값과 달라도 저장된 결과를 알림', () => {
+  assert.match(resolvedOf('SUCCEEDED', true).text, /나간 것으로 정했어요/)
+  assert.match(resolvedOf('SUCCEEDED', false).text, /ERP에서 메일이 나간 것이 확인/)
+  assert.match(resolvedOf('NOT_PROCESSED', false).text, /나가지 않은 것으로 정했어요/)
+  assert.match(resolvedOf('FAILED', true).text, /ERP에서 메일이 나가지 않은 것이 확인/)
+  assert.match(resolvedOf('UNKNOWN', true).text, /아직.*확인하지 못했어요/)
 })
