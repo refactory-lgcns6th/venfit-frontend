@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, rejectedOf, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -24,6 +24,11 @@ test('다시 고른 업체는 닫힌 초안이 아니라 새 초안을 엶', () 
 test('메일을 보낸 업체에서만 회신을 보고, 답변이 필요하면 알림', () => {
   const asked = { ...vendor(1, 'REPLIED_NO_QUOTE', '2026-12-27T00:00:00Z'), needsBuyerReply: true }
   assert.deepEqual(underway(rfq(asked, vendor(2, 'SEND_RESULT_WAIT'))).map((v) => [v.text, v.mailed]), [['회신 있음 · 견적 대기 · 답변 필요', true], ['발송 결과 대기', false]])
+})
+
+test('답변을 마친 업체만 답변 필요가 꺼짐', () => {
+  const asked = (n: number) => ({ ...vendor(n, 'REPLY_WAIT'), needsBuyerReply: true })
+  assert.deepEqual(underway(repliedTo(rfq(asked(1), asked(2)), 'rv1')).map((v) => v.needsReply), [false, true])
 })
 
 test('고치지 않은 칸은 저장된 값을 보내고, 비운 칸은 비움', () => {
