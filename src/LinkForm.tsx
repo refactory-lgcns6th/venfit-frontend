@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { FindRfq } from './FindRfq'
-import { labelOf, mergeFound, TYPES, unpicked, type Candidate, type Found, type Item } from './reply'
+import { labelOf, linkedAt, mergeFound, TYPES, unpicked, type Candidate, type Found, type Item, type ReceivedMail } from './reply'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }
@@ -39,6 +39,17 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     return () => stop.abort()
   }, [tries])
 
+  // ALREADY_ATTRIBUTED. 어디에 연결됐는지 읽지 못해도 회신은 다시 읽음
+  const already = async () => {
+    try {
+      const { rfqVendorId } = await api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(mailMessageId)}`)
+      onLinked(linkedAt(rfqVendorId, [...candidates.map((c) => ({ ...c, item: items?.get(c.rfqId) })), ...found]))
+    } catch (e) {
+      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      onLinked()
+    }
+  }
+
   const missing = unpicked(picked, type)
   const link = async () => {
     if (saving || missing) return
@@ -51,7 +62,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'ALREADY_ATTRIBUTED') return onLinked()
+      if (code === 'ALREADY_ATTRIBUTED') return already()
       setError(message)
       setSaving(undefined)
     }
@@ -74,7 +85,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'ALREADY_ATTRIBUTED') return onLinked()
+      if (code === 'ALREADY_ATTRIBUTED') return already()
       if (code === 'NOT_FOUND') return onLinked('후보에서 빼지 못했어요. 그사이 연결됐거나 담당자가 바뀌었을 수 있어요.')
       setError(message)
       setSaving(undefined)

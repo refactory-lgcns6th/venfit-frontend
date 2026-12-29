@@ -134,7 +134,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       setPhase('closed')
       if (code === 'NOT_FOUND') setFailure({ text: '대화를 찾을 수 없어요. 새 대화를 시작해 주세요.' })
-      else if (code === 'RETENTION_EXPIRED') setFailure({ text: '보존 기간이 지나 대화 내용을 볼 수 없어요.' })
+      else if (code === 'RETENTION_EXPIRED') setFailure({ text: '보존 기간이 지나 대화 내용을 볼 수 없어요. 새 대화를 시작해 주세요.' })
       else {
         setPhase('failed')
         setFailure({ text: message, actions: [{ label: '다시 불러오기', run: load }] })

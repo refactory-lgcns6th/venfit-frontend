@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { labelOf, mergeFound, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
+import { labelOf, linkedAt, mergeFound, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
 
 const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
@@ -54,4 +54,11 @@ test('다른 번호를 찾아도 고른 업체는 목록에 남고 겹치지 않
   assert.deepEqual(ids([at('a'), at('b')], [at('c')], ['a']), ['a', 'c'])
   assert.deepEqual(ids([at('a'), at('b')], [at('a'), at('b')], ['a']), ['a', 'b'])
   assert.deepEqual(ids([at('a')], [], ['a']), ['a'])
+})
+
+test('이미 연결된 회신은 아는 업체일 때만 연결된 곳을 알림', () => {
+  const known = [{ rfqVendorId: 'rv1', vendorName: '동서볼트', item: { erpPrNo: 'PR-1', snapshot: { itemName: '볼트', qty: 3, uom: 'EA' } } }, { rfqVendorId: 'rv2', vendorName: null }]
+  assert.match(linkedAt('rv1', known)!, /연결된 곳: 동서볼트 · PR-1 · 볼트 · 3 EA$/)
+  assert.match(linkedAt('rv2', known)!, /연결된 곳: 업체명 없음$/)
+  assert.deepEqual([linkedAt('rv9', known), linkedAt(null, known), linkedAt(undefined, [])], [undefined, undefined, undefined])
 })

@@ -1,3 +1,5 @@
+import { closedOf, type Closed } from './recommend.ts'
+
 export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE' | 'PR' }
 
 // 명세에 type과 target의 값이 없어 에이전트와 맞추기 전까지 이 모양만 받음. 다른 안내는 답변 문장으로 충분함
@@ -18,3 +20,7 @@ export function keyFor(keys: Map<string, string>, reason: string) {
   if (!keys.has(reason)) keys.set(reason, crypto.randomUUID())
   return keys.get(reason)!
 }
+
+// 업무가 끝난 이유. 품목은 U-022, 구매요청 전체는 U-021로 읽음. 품목이 따로 삭제된 것은 구매요청 전체의 이유가 아님
+export const endedOf = (scope: HoldAction['scope'], detail: Closed & { lines?: Closed[] }) =>
+  scope === 'LINE' ? closedOf(detail) : closedOf(detail.lines?.find((l) => l.closedReason === 'PR_DELETED') ?? {})

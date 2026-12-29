@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, download, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
-import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
+import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
-type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
@@ -77,7 +77,8 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
           {needsReply && answer.error && <p className="err">{answer.error}</p>}
           {!replies && !failed && <p className="note">회신을 불러오고 있어요.</p>}
           {failed && <p className="err">{failed.gone?.text ?? '회신을 불러오지 못했어요.'}</p>}
-          {replies?.length === 0 && <p className="note">아직 받은 회신이 없어요.</p>}
+          {!!replies && unsure && <p>아직 확인하지 못한 회신이 있을 수 있어요. 확인할 때까지 미회신으로 처리하지 않고 독촉 메일도 보내지 않아요.</p>}
+          {replies?.length === 0 && !unsure && <p className="note">아직 받은 회신이 없어요.</p>}
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
@@ -107,7 +108,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
     const stop = new AbortController()
     setFailed(false)
     // 목록을 읽은 뒤 연결됐거나 후보에서 빠졌으면 후보가 없음. 목록을 다시 읽음
-    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length && (!unlinked || m.rfqVendorId) ? onLinked() : setMail(m), (e: ApiError) => {
+    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length && (!unlinked || m.rfqVendorId) ? onLinked(linkedAt(m.rfqVendorId, unlinked ? reply.candidateBindings : [])) : setMail(m), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '그 회신을')
