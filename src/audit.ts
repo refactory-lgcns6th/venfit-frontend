@@ -18,7 +18,7 @@ type Detail = {
   action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; review_rating?: string; code?: string
   reason?: string; end_reason?: string; evidence_note?: string; new_deadline?: string; version_no?: number; receipt_no?: string
   vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string
-  fields?: { name: string }[]
+  fields?: { name: string; status: string }[]
   receipts?: { rfq_vendor_id: string; receipt_no?: string }[]
 }
 
@@ -46,8 +46,8 @@ const KIND: Record<string, string> = {
   MAIL_SENT: '메일 발송', REPLY_RECEIVED: '업체 회신 연결', QUOTE_EXTRACTED: '견적 내용 추출', COMPARISON_CREATED: '견적 비교표 작성', VENDOR_SELECTED: '업체 선정',
   ERP_TRANSFERRED: 'ERP 전송 완료', HOLD: '보류', RESUME: '재개',
 }
-const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 확정', SOURCE_SELECTED: '견적 PDF 선택', FIELDS_UPDATED: '견적 값 보완', LATE_DECIDED: '늦은 견적 반영 결정' }
-const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '회신 마감 뒤 업체 추가', REVIEW_RECEIVED: '받은 견적으로 진행' }
+const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 확정', SOURCE_SELECTED: '견적 PDF 선택', FIELDS_UPDATED: '견적 값 확인', LATE_DECIDED: '늦은 견적 반영 결정' }
+const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '추가 후보 찾기로 결정', REVIEW_RECEIVED: '받은 견적으로 진행' }
 const LATE: Record<string, string> = { ACCEPTED: '늦은 견적 반영', DECLINED: '늦은 견적 제외' }
 
 const VERSION: Record<string, string> = { QUOTE_COMPARISON: '비교표', QUOTE: '견적' }
@@ -81,14 +81,14 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
 export function recordOf(r: AuditRecord, names: Map<string | number, string>, me: { empNo: string; displayName: string }) {
   const d = r.detail ?? {}
   const vendors = (d.vendor_ids ?? [[d.rfq_vendor_id, d.vendor_id, d.draft_id, r.targetId].find((id) => names.has(id!))]).map((id) => names.get(id!))
-  const receipts = (d.receipts ?? []).filter((x) => x.receipt_no).map((x) => [names.get(x.rfq_vendor_id), `접수번호 ${x.receipt_no}`].filter(Boolean).join(' '))
+  const receipts = (d.receipts ?? []).map((x) => [names.get(x.rfq_vendor_id), x.receipt_no && `접수번호 ${x.receipt_no}`].filter(Boolean).join(' '))
   return {
     title: titleOf(r),
     who: r.actorKind !== 'USER' ? '벤핏' : r.actor === me.empNo ? me.displayName : r.actor ? `사번 ${r.actor}` : '담당자',
     lines: [
       vendors.filter(Boolean).join(', '),
       d.version_no && `${VERSION[r.targetType] ?? '초안'} ${d.version_no}번째 버전`,
-      d.fields && [...new Set(d.fields.map((f) => NAMES[f.name]).filter(Boolean))].join(', '),
+      ...(d.fields ?? []).map((f) => NAMES[f.name] && `${NAMES[f.name]}: ${f.status === 'MISMATCH' ? '맞지 않는 값으로 표시' : '맞는 값 확인'}`),
       ...receipts,
       d.new_deadline && `새 기한 ${receivedOf(d.new_deadline)}`,
       d.receipt_no && `접수번호 ${d.receipt_no}`,

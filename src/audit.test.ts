@@ -10,7 +10,7 @@ const read = (more: Partial<AuditRecord>) => recordOf({ createdAt: '2026-12-29T0
 test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌', () => {
   assert.deepEqual(read({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { vendor_id: 1, rfq_vendor_id: 'rv1', version_no: 2 } }), { title: '업체 선정', who: '한지산', lines: ['한빛정밀', '비교표 2번째 버전'] })
   assert.deepEqual(read({ kind: 'RFQ_TARGET_CONFIRMED', detail: { vendor_ids: [1, 2, 3] } }).lines, ['한빛정밀'])
-  assert.deepEqual(read({ kind: 'ERP_TRANSFERRED', actorKind: 'TOOL', actor: 'erp.transfer', detail: { receipts: [{ rfq_vendor_id: 'rv1', receipt_no: '80' }, { rfq_vendor_id: 'rv2', receipt_no: '81' }, { rfq_vendor_id: 'rv1' }] } }), { title: 'ERP 전송 완료', who: '벤핏', lines: ['한빛정밀 접수번호 80', '접수번호 81'] })
+  assert.deepEqual(read({ kind: 'ERP_TRANSFERRED', actorKind: 'TOOL', actor: 'erp.transfer', detail: { receipts: [{ rfq_vendor_id: 'rv1', receipt_no: '80' }, { rfq_vendor_id: 'rv2', receipt_no: '81' }, { rfq_vendor_id: 'rv1' }, { rfq_vendor_id: 'rv2' }] } }), { title: 'ERP 전송 완료', who: '벤핏', lines: ['한빛정밀 접수번호 80', '접수번호 81', '한빛정밀'] })
 })
 
 test('업체 번호가 없는 기록은 초안, 견적, 접수로 업체를 찾음', () => {
@@ -40,7 +40,7 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NO_REPLY' }, '업체 상태 변경: 미회신'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'PR_DELETED' }, 'ERP에서 삭제됨'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'LINE_DELETED' }, 'ERP에서 삭제됨'],
-    [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'SEARCH_MORE' } }, '회신 마감 뒤 업체 추가'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'SEARCH_MORE' } }, '추가 후보 찾기로 결정'],
     [{ detail: { action: 'LATE_DECIDED', late_decision: 'DECLINED' } }, '늦은 견적 제외'],
     [{ detail: { action: 'SOURCE_SELECTED' } }, '견적 PDF 선택'],
     [{ toStatus: 'QUOTED', detail: { action: 'SOMETHING_NEW' } }, '상태 변경'],
@@ -50,7 +50,7 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
 })
 
 test('바꾼 항목과 새 기한을 보여 줌', () => {
-  assert.deepEqual(read({ detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount' }, { name: 'finalAmount' }, { name: 'newField' }] } }), { title: '견적 값 보완', who: '한지산', lines: ['최종 금액'] })
+  assert.deepEqual(read({ detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }, { name: 'unitPrice', status: 'MISMATCH' }, { name: 'newField', status: 'MISMATCH' }] } }), { title: '견적 값 확인', who: '한지산', lines: ['최종 금액: 맞는 값 확인', '단가: 맞지 않는 값으로 표시'] })
   assert.deepEqual(read({ targetType: 'RFQ_VENDOR', targetId: 'rv1', toStatus: 'REPLY_WAIT', detail: { deadline_action: 'EXTEND', new_deadline: '2026-12-31T03:00:00Z' } }), { title: '회신 기한 연장', who: '한지산', lines: ['한빛정밀', '새 기한 2026년 12월 31일 오후 12:00'] })
 })
 
