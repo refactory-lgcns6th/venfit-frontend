@@ -47,7 +47,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
-  const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number }>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
+  const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
@@ -315,7 +315,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                   return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>
                 })}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(status, versionNo) => setSeen((all) => ({ ...all, [d]: { status, versionNo } }))} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => setSeen((all) => ({ ...all, [d]: now }))} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) setHolds((n) => n + 1) }} onSignedOut={onSignedOut} />)}
