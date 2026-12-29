@@ -60,14 +60,15 @@ export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Num
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
   const asked = amount(line.requestedQty, line.requestedUom)
   const erp = amount(line.erpQty, line.erpUom)
+  const needSpecs = unsettled(line).includes('specs') // 규격은 필요한 품목만 누락으로 봄
   const rows: [string, string, (keyof typeof line)[]][] = [
     ['품목명', line.itemName ?? '', ['itemName']],
     ['품목코드', line.erpItemCode ?? '', ['erpItemCode']],
-    ['규격', specsOf(line.specs), ['specs']],
+    ['규격', specsOf(line.specs) || (needSpecs ? '' : '없음'), ['specs']],
     ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}` : asked, ['requestedQty', 'requestedUom']],
     ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
   ]
-  return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => !line[f] || unsettled(line).includes(f)) }))
+  return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => (f !== 'specs' && !line[f]) || unsettled(line).includes(f)) }))
 }
 
 // 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음

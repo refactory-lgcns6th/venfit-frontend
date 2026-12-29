@@ -38,6 +38,8 @@ test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르�
   const checks = rowsOf({ ...line, erpItemCode: null, requestedDeliveryDate: null, missingFields: ['requestedUom'] }).filter((r) => r.check).map((r) => r.label)
   assert.deepEqual(checks, ['품목코드', '수량', '희망 입고일'])
   assert.deepEqual(rowsOf({ ...line, needsReconfirm: ['specs', 'requestedUom'] }).filter((r) => r.check).map((r) => r.label), ['규격', '수량'])
+  const noSpecs = (missingFields: string[]) => rowsOf({ ...line, specs: null, missingFields }).find((r) => r.label === '규격')
+  assert.deepEqual([noSpecs([]), noSpecs(['specs'])], [{ label: '규격', value: '없음', check: false }, { label: '규격', value: '', check: true }])
 })
 
 test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래된 초안은 보여 주지 않음', () => {
