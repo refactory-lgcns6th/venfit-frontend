@@ -56,3 +56,9 @@ test('접수됐는지 모를 때만 같은 요청으로 다시 확인함', () =>
 test('회신을 확인하지 못한 업체를 회신을 기다리는 업체와 구분함', () => {
   assert.deepEqual(underway(rfq(vendor(1, 'REPLY_CHECK_WAIT'), vendor(2, 'REPLY_WAIT'))).map((v) => v.unsure), [true, false])
 })
+
+test('회신을 받았을 수 있는 업체가 있을 때만 견적을 비교함', () => {
+  const replied = (status: string) => underway(rfq(vendor(1, status))).some((v) => v.replied)
+  for (const status of ['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_WAIT', 'NO_REPLY', 'DECLINED']) assert.equal(replied(status), false, status)
+  for (const status of ['REPLY_CHECK_WAIT', 'REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'QUOTED', 'NEGOTIATING', 'DEADLINE_DECISION_WAIT', 'ENDED']) assert.equal(replied(status), true, status)
+})

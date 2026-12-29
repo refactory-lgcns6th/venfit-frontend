@@ -1,0 +1,138 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { api, apiPage, goneOf, type ApiError, type Gone } from './api'
+import { cellsOf, summaryOf, type Comparison } from './compare'
+import { whenOf } from './conversations'
+import { amount, specsOf } from './draft'
+import { day } from './quote'
+import { dateOf } from './rfq'
+
+type Props = { lineId: string; frozen: boolean; /* 새로 계산할 수 없는 업무 */ onGone: () => void; onClose: () => void; onSignedOut: () => void }
+
+const FROZEN: Record<string, string> = { ALREADY_SELECTED: '업체를 이미 선정해', LINE_CLOSED: '끝난 업무라' }
+
+// U-072. 견적과 가정 발주일이 그대로면 서버가 새로 만들지 않고 앞서 만든 비교표를 돌려줌
+export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: Props) {
+  const [found, setFound] = useState<Comparison | null>() // null이면 만든 비교표가 없음
+  const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
+  const [error, setError] = useState<string>()
+  const [gone, setGone] = useState<Gone>()
+  const [locked, setLocked] = useState(frozen ? '새로 계산할 수 없는 업무라' : undefined)
+  const [typed, setTyped] = useState<string>() // 없으면 비교표의 가정 발주일을 보여 줌
+  const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
+  const box = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
+  const id = useId()
+  const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/comparisons`
+
+  useEffect(() => { box.current!.showModal() }, [])
+  useEffect(() => {
+    const stop = new AbortController()
+    const { signal } = stop
+    const last = async () => {
+      const { items } = await apiPage<{ quoteComparisonId: string }>(`${path}?latest=true`, { signal })
+      return items[0] ? api<Comparison>('GET', `/comparisons/${encodeURIComponent(items[0].quoteComparisonId)}`, { signal }) : null
+    }
+    setState('loading')
+    setError(undefined)
+    void (locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
+      if (signal.aborted || !FROZEN[e.code]) throw e
+      setLocked(FROZEN[e.code])
+      if (e.code === 'LINE_CLOSED') onGone() // 뒤의 표도 끝난 업무로 바꿈
+      return last()
+    })).then(
+      (data) => {
+        if (signal.aborted) return
+        setFound(data)
+        setTyped(undefined)
+        setGone(undefined)
+        setState('done')
+        if (veiled.current) onGone()
+        veiled.current = false
+      },
+      (e: ApiError) => {
+        if (signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        setState('failed')
+        if (e.code === 'NO_VALID_QUOTE') {
+          setFound(undefined)
+          setGone(undefined)
+          if (veiled.current) onGone()
+          veiled.current = false
+          return setError('아직 받은 견적이 없어 비교할 수 없어요.')
+        }
+        const gone = goneOf(e, '이 비교표를')
+        setGone(gone)
+        setError(gone?.text ?? (e.code === 'VALIDATION_FAILED' ? e.message : '비교표를 불러오지 못했어요.'))
+        if (!gone) return
+        setFound(undefined)
+        veiled.current = true
+        onGone()
+      },
+    )
+    return () => stop.abort()
+  }, [path, asked]) // locked가 바뀐 것만으로 다시 읽지 않음
+
+  const again = (date?: string) => {
+    body.current!.focus({ preventScroll: true }) // 계산하는 동안 누른 버튼을 쓸 수 없음
+    setAsked({ date })
+  }
+  const specs = specsOf(found?.item.specs)
+  const today = dateOf(new Date())
+  return (
+    <dialog className="evidence wide" ref={box} aria-labelledby={id} onClose={onClose}>
+      <header>
+        <h2 id={id}>견적 비교</h2>
+        <button type="button" className="btn btn-sec" onClick={() => box.current!.close()}>닫기</button>
+      </header>
+      <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
+        <div role="status">
+          {state === 'loading' && <p className="note">견적을 비교하고 있어요.</p>}
+          {error && <p className="err">{error}</p>}
+          {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}
+          {state === 'done' && locked && <p>{locked} {found ? '마지막으로 만든 비교표를 보여 드려요.' : '비교표를 새로 만들 수 없어요. 만들어 둔 비교표도 없어요.'}</p>}
+        </div>
+        {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" onClick={() => again(asked.date)}>다시 확인</button>}
+        {found && (
+          <>
+            <dl>
+              <div><dt>품목</dt><dd>{found.item.itemName ?? '품목명 없음'}{found.item.erpItemCode && ` (${found.item.erpItemCode})`}{specs && <span>{specs}</span>}</dd></div>
+              <div><dt>요청 수량</dt><dd>{amount(found.basisQty, found.basisUom)}</dd></div>
+              <div><dt>희망 입고일</dt><dd>{found.requestedDeliveryDate ? day(found.requestedDeliveryDate) : '정하지 않음'}</dd></div>
+              <div><dt>가정 발주일</dt><dd>{day(found.assumedOrderDate)}</dd></div>
+            </dl>
+            {!locked && (
+              <form onSubmit={(e) => { e.preventDefault(); again(typed ?? found.assumedOrderDate) }}>
+                <div>
+                  <label htmlFor={id + 'date'}>가정 발주일 바꾸기</label>
+                  <input id={id + 'date'} type="date" required max="9999-12-31" value={typed ?? found.assumedOrderDate} onChange={(e) => setTyped(e.target.value)} />
+                </div>
+                <button type="submit" className="btn btn-sec" disabled={state === 'loading'}>다시 계산</button>
+              </form>
+            )}
+            <div className="tbl-wrap">
+              <table>
+                <thead><tr><th>업체</th><th>최종 금액</th><th>예상 입고일</th><th>조건</th></tr></thead>
+                <tbody>
+                  {found.rows.map((r) => {
+                    const c = cellsOf(r, found.basisUom, today)
+                    return (
+                      <tr key={r.quoteComparisonRowId}>
+                        <th scope="row">{r.vendorName ?? '업체명 없음'}<span className="going">{c.standing}</span>{r.rawItemText && <span className="going">업체 표기: {r.rawItemText}</span>}</th>
+                        <td>{c.amount}{c.unitPrice && <span>{c.unitPrice}</span>}</td>
+                        <td>{c.arrival}{c.meets && <span className="going">{c.meets}</span>}{c.basis && <span className="going">{c.basis}</span>}</td>
+                        <td className="why">{c.terms.length ? c.terms.map((t) => <span key={t}>{t}</span>) : '-'}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
+            <p className="note">{found.versionNo}번째 비교표 · {whenOf(found.createdAt)}</p>
+          </>
+        )}
+      </div>
+    </dialog>
+  )
+}

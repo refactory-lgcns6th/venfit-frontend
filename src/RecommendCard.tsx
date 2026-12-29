@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
+import { ComparePanel } from './ComparePanel'
 import { EvidencePanel } from './EvidencePanel'
 import { MailPanel } from './MailPanel'
 import { forget, RfqForm } from './RfqForm'
@@ -38,6 +39,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const [shown, setShown] = useState<{ evalRunId: string; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
   const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string }>() // 메일을 보는 업체
   const [replies, setReplies] = useState<{ rfqId: string; rfqVendorId: string; name: string }>() // 회신을 보는 업체
+  const [comparing, setComparing] = useState(false)
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
@@ -255,6 +257,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         }}>대상에서 빼기</button></p>
       ))}
       {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}</span>)}</p>}
+      {sent.some((v) => v.replied) && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setComparing(true)}>견적 비교하기</button>}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
         <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
@@ -293,6 +296,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       {replies && <ReplyPanel {...replies} empNo={empNo} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
+      {comparing && <ComparePanel lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
+        setComparing(false)
+        if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {shown && <EvidencePanel lineId={lineId} {...shown} onGone={reload} onClose={() => {
         setShown(undefined)

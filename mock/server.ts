@@ -22,7 +22,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, NO_VALID_QUOTE: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -47,7 +47,7 @@ const tasks: [string, string, number, number?, string?][] = [
   ['UPCOMING', 'REPLY_ARRIVED', 3, 50, vendors[0]], ['UPCOMING', 'RECOMMENDATION_DONE', 4, 80], ['NO_DUE', 'NEW_PR', 0], ['NO_DUE', 'RECOMMENDATION_IN_PROGRESS', 5], ['NO_DUE', 'HANDOFF_RESULT', 6],
 ]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
-for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
+for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 24 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
   const registered = i % 3 !== 0
@@ -90,7 +90,7 @@ const runOf = (n: number) => {
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 5초 걸림
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
-const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', ENDED: 'CLOSED' }
+const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', QUOTED: 'DONE', QUOTE_REVIEW: 'DONE', NO_REPLY: 'DONE', REPLIED_NO_QUOTE: 'DONE', ENDED: 'CLOSED' }
 const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
 type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
@@ -106,7 +106,7 @@ const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품�
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : []), readyAt: 0, ids: [], reads: 0 }
+  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED']] : []), readyAt: 0, ids: [], reads: 0 }
   rfqs.set(n, rfq)
   if (rfq.ids.length && Date.now() >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -139,6 +139,39 @@ const quotes = new Map([
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
 ])
+// U-072. 입고일은 주말만 빼고 셈. 비교표는 품목마다 만든 순서대로 쌓임
+const comparisons = new Map<number, Record<string, any>[]>([[1013, []]])
+const compare = (n: number, assumedOrderDate: string) => {
+  const latest = [...quotes.values()].filter((q) => q.status !== 'SUPERSEDED' && q.status !== 'REVIEWING').sort((a, b) => Number(b.versionNo) - Number(a.versionNo))[0] as Record<string, any>
+  const base = quotes.get('q-3') as Record<string, any>
+  const given: Record<number, Record<string, any> | null> = n === 1002 ? { 5: latest } : {
+    1: { ...base, finalAmount: '182000.00' }, 2: { ...base, rawItemText: 'HEX BOLT M8X30 STS304', finalAmount: '176000.00', unitPrice: '1760.00', leadTimeDays: 20, leadTimeBasis: 'CALENDAR_DAYS', validUntil: '2026-12-20' },
+    3: { ...base, status: 'INCOMPLETE', finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, deliveryDate: '2027-01-08', moq: '1000.000' },
+  }
+  const requestedDeliveryDate = '2027-01-15'
+  const rows = [...rfqOf(n).made].map(([vendorId, state]) => {
+    const q = given[vendorId]
+    const row = { quoteComparisonRowId: randomUUID(), rfqVendorId: `rv-${vendorId}`, vendorName: vendorNames[vendorId] }
+    if (!q) return { ...row, inclusion: state === 'REPLIED_NO_QUOTE' ? 'HOLD' : 'NO_REPLY', inclusionReason: state === 'REPLIED_NO_QUOTE' ? '견적 없는 회신' : null, leadTimeKind: 'UNKNOWN' }
+    const kind = q.deliveryDate ? 'FIXED_DATE' : q.leadTimeDays != null ? q.leadTimeBasis : 'UNKNOWN'
+    const at = new Date(`${assumedOrderDate}T00:00:00Z`)
+    for (let left = q.leadTimeDays ?? 0; left > 0;) {
+      at.setUTCDate(at.getUTCDate() + 1)
+      if (kind !== 'BUSINESS_DAYS' || at.getUTCDay() % 6) left--
+    }
+    const expectedArrivalDate: string | null = q.deliveryDate ?? (kind === 'UNKNOWN' ? null : at.toISOString().slice(0, 10))
+    const [inclusion, inclusionReason] = q.status === 'VERSION_CONFIRM_WAIT' ? ['HOLD', '최신 견적판 확인 대기'] : kind === 'UNKNOWN' && q.deliveryRaw ? ['HOLD', '납기 기준(달력일·영업일) 불명'] : q.status === 'VALID' ? ['INCLUDED', null] : ['REFERENCE_ONLY', q.finalAmount ? '납기 미확인' : '최종 금액 미확인']
+    const { quoteId, rawItemText, itemMatch, finalAmount, unitPrice, moq, priceTerms, paymentTerms, validUntil } = q
+    return { ...row, quoteId, rawItemText, itemMatch, finalAmount, unitPrice, moq, priceTerms, paymentTerms, validUntil, inclusion, inclusionReason, leadTimeKind: q.deliveryDate ? 'FIXED_DATE' : q.leadTimeDays != null ? 'LEAD_DAYS' : 'UNKNOWN', expectedArrivalDate, arrivalBasis: { kind, assumedOrderDate, leadTimeDays: q.leadTimeDays ?? undefined, deliveryRaw: kind === 'UNKNOWN' ? q.deliveryRaw : undefined }, meetsRequestedDate: expectedArrivalDate && expectedArrivalDate <= requestedDeliveryDate }
+  })
+  const made = comparisons.get(n) ?? []
+  comparisons.set(n, made)
+  const same = made.at(-1)
+  const plain = (r: object[]) => JSON.stringify(r.map((x) => ({ ...x, quoteComparisonRowId: '' })))
+  if (same?.assumedOrderDate === assumedOrderDate && plain(same.rows) === plain(rows)) return same
+  made.push({ quoteComparisonId: `cmp-${n}-${made.length + 1}`, versionNo: made.length + 1, item: { erpItemCode: 'VDF-801', itemName: '육각볼트 M8', specs: { category: ['체결 부품'], specList: [{ specName: '길이', unit: 'mm', value: 30 }] } }, basisQty: '100.000', basisUom: 'EA', requestedDeliveryDate, assumedOrderDate, calendarKey: 'KR_DEFAULT:v1', status: 'READY', rows, createdAt: new Date().toISOString() })
+  return made.at(-1)!
+}
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
@@ -381,7 +414,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: ['REPLY_WAIT', 'REPLY_CHECK_WAIT'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -648,6 +681,27 @@ createServer(async (req, res) => {
     quotes.set(quoteId, next)
     setTimeout(() => Object.assign(next, file.name === '카탈로그.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED' } : { status: 'VALID', convertStatus: 'CONVERTED', isLatest: true, rawItemText: '육각볼트 M8 × 30 SUS304', quotedQty: '100.000', uom: 'EA', finalAmount: '179000.00', leadTimeDays: 7, leadTimeBasis: 'CALENDAR_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금' }), 4000)
     return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
+  }
+
+  // U-072, U-073, U-082. PR-2026-1025에는 여러 업체의 견적이 있음. PR-2026-1013은 끝나기 전에 만든 비교표가 있음
+  const comparing = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/comparisons|comparisons\/cmp-(\d+)-(\d+))$/)
+  if (comparing) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    const n = Number(comparing[1] ?? comparing[2])
+    if (n === 1013 && !comparisons.get(n)!.length) compare(n, '2026-12-24')
+    await wait(400)
+    if (req.method === 'POST') {
+      if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+      const { assumedOrderDate } = await readJson(req) as { assumedOrderDate?: string }
+      if (![1002, 1025].includes(n)) return fail('NO_VALID_QUOTE', '받은 견적이 없습니다.')
+      return json(200, { data: compare(n, assumedOrderDate ?? new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)) })
+    }
+    const made = comparisons.get(n) ?? []
+    if (comparing[1]) return json(200, { data: made.slice(-1).map(({ quoteComparisonId, versionNo, assumedOrderDate, calendarKey, createdAt }) => ({ quoteComparisonId, versionNo, assumedOrderDate, calendarKey, createdAt })), meta: { nextCursor: null } })
+    const found = made[Number(comparing[3]) - 1]
+    return found ? json(200, { data: found }) : fail('NOT_FOUND', '비교표를 찾을 수 없습니다.')
   }
 
   // U-128

@@ -36,7 +36,7 @@ export type Quote = {
 }
 
 const RELATIONS: Record<string, string> = { ORIGINAL: '최초 견적', SUPPLEMENT: '보완 견적', REVISED: '수정 견적' }
-const BASIS: Record<string, string> = { BUSINESS_DAYS: '영업일', CALENDAR_DAYS: '달력일', UNKNOWN: '영업일인지 달력일인지 확인 안 됨' }
+export const BASIS: Record<string, string> = { BUSINESS_DAYS: '영업일', CALENDAR_DAYS: '달력일', UNKNOWN: '영업일인지 달력일인지 확인 안 됨' }
 const MISSING: Record<string, string> = { itemMatch: '요청한 품목과 같은지', quotedQty: '수량', uom: '단위', finalAmount: '최종 금액', delivery: '납기', leadTimeBasis: '납기가 영업일인지 달력일인지' }
 
 export const titleOf = (q: Pick<Quote, 'versionNo' | 'relation'>) => `${RELATIONS[q.relation] ?? '견적'} · ${q.versionNo}번째`
@@ -83,8 +83,8 @@ export function lackOf(f: Fix) {
 }
 export const patchOf = ({ name, status, value, evidence }: Fix) => ({ fields: [{ name, status, ...(status === 'BUYER_CONFIRMED' && { value: name === 'itemMatch' || value.trim() }), evidence: evidence.trim() }] })
 
-const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
-const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
+export const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
+export const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
 const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
 
 // 납기일과 납기 일수는 한쪽이 날짜, 다른 쪽이 일수로 올 수 있음. 숫자나 날짜가 아니면 원문 그대로 보임
