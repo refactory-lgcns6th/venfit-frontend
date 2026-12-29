@@ -2,13 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
 
-type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; onClose: () => void; onSignedOut: () => void }
+type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
+  const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -25,6 +26,21 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, onClose, onSi
     return () => stop.abort()
   }, [rfqId, rfqVendorId, tries])
 
+  // U-134. 다시 눌러도 결과가 같음
+  const complete = async () => {
+    body.current!.focus({ preventScroll: true })
+    setAnswer({ saving: true })
+    try {
+      await api('POST', `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/buyer-reply/complete`, { body: {} })
+      setAnswer({ done: true })
+      onAnswered()
+    } catch (e) {
+      const { code, message } = e as ApiError
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      setAnswer({ error: message })
+    }
+  }
+
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
@@ -33,11 +49,15 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, onClose, onSi
       </header>
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
         <div role="status">
-          {needsReply && <p>답변이 필요한 질문이 있어요. 답변은 메일에서 직접 보내 주세요.</p>}
+          {needsReply && !answer.done && <p>답변이 필요한 질문이 있어요. 답변은 메일에서 직접 보내 주세요.</p>}
+          {answer.saving && <p className="note">저장하고 있어요.</p>}
+          {answer.done && <p>답변한 것으로 표시했어요.</p>}
+          {answer.error && <p className="err">{answer.error}</p>}
           {!replies && !failed && <p className="note">회신을 불러오고 있어요.</p>}
           {failed && <p className="err">회신을 불러오지 못했어요.</p>}
           {replies?.length === 0 && <p className="note">아직 받은 회신이 없어요.</p>}
         </div>
+        {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} onSignedOut={onSignedOut} />)}</ul>}
       </div>

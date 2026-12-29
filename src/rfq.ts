@@ -30,6 +30,8 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
   }
 })
 
+export const repliedTo = (rfq: Rfq | null, rfqVendorId: string) => rfq && { ...rfq, vendors: rfq.vendors.map((v) => v.rfqVendorId === rfqVendorId ? { ...v, needsBuyerReply: false } : v) }
+
 // 한 곳이라도 보냈으면 구매 조건을 바꿀 수 없음
 export const sentAny = (rfq: Rfq | null) => !!rfq?.vendors.some((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt))
 
