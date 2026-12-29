@@ -16,13 +16,13 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal }
+type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal; redirect?: RequestRedirect }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
-async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
+async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal, redirect }: Options) {
   const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
@@ -30,11 +30,11 @@ async function request(method: Method, path: string, accept: string, { body, ide
   if (ifMatch !== undefined) headers['If-Match'] = String(ifMatch)
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
-  const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
+  const res = await fetch(`/api/v1${path}`, { method, headers, signal, redirect, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
     signal?.throwIfAborted()
     throw new ApiError('NETWORK', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.')
   })
-  if (res.ok) return res
+  if (res.ok || res.type === 'opaqueredirect') return res
   // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
   const error = (await res.json().catch(() => null))?.error
   throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
@@ -61,6 +61,18 @@ export async function apiPage<T>(path: string, options: Options = {}): Promise<{
 export async function apiPart<T>(path: string, options: Options = {}): Promise<{ data: T; partial: boolean }> {
   const { data, meta } = await json('GET', path, options)
   return { data, partial: meta?.partial ?? false }
+}
+
+// 파일 주소를 바로 열면 오류 내용이 새 탭에 그대로 나오므로, 받을 수 있는지 먼저 확인한 뒤 브라우저가 받게 함.
+// 저장소 주소로 넘어가는 응답은 CSP에 막혀 fetch로 따라갈 수 없음
+export async function download(path: string) {
+  const res = await request('GET', path, '*/*', { redirect: 'manual' })
+  void res.body?.cancel()
+  const link = document.createElement('a')
+  link.href = `/api/v1${path}`
+  link.target = '_blank' // 저장소에서 실패해도 보던 화면이 바뀌지 않게 함. download 속성을 함께 쓰면 무시됨
+  link.rel = 'noreferrer'
+  link.click()
 }
 
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
