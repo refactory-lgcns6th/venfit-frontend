@@ -1,4 +1,5 @@
 import { whenOf } from './conversations.ts'
+import { receivedOf } from './reply.ts'
 
 type Verdict = 'MET' | 'UNMET' | 'UNKNOWN'
 export type Vendor = {
@@ -59,6 +60,11 @@ export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
+
+const DELETED: Record<string, string> = { LINE_DELETED: 'ERP에서 이 품목이 삭제돼 끝난 업무예요.', PR_DELETED: 'ERP에서 구매요청이 삭제돼 끝난 업무예요.' }
+// U-022. 끝나지 않은 품목에는 두 값이 없음
+export const closedOf = ({ closedReason, closedAt }: { closedReason?: string; closedAt?: string }) =>
+  closedReason && `${DELETED[closedReason] ?? '끝난 업무예요.'}${closedAt ? ` 삭제 시각: ${receivedOf(closedAt)}` : ''}`
 
 // 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음
 export const choosable = (run: Run) => run.status === 'DONE' && run.result === 'RECOMMENDED'

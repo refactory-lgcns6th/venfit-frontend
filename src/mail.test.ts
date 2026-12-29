@@ -90,7 +90,8 @@ test('직접 정한 값과 달라도 저장된 결과를 알림', () => {
   assert.match(resolvedOf('SUCCEEDED', true).text, /나간 것으로 정했어요/)
   assert.match(resolvedOf('SUCCEEDED', false).text, /ERP에서 메일이 나간 것이 확인/)
   assert.match(resolvedOf('NOT_PROCESSED', false).text, /나가지 않은 것으로 정했어요/)
-  assert.match(resolvedOf('NOT_PROCESSED', false, 'QUEUED').text, /남아 있어요/)
+  assert.match(resolvedOf('NOT_PROCESSED', false, 'QUEUED').text, /남아 있어요.*다시 승인/)
+  assert.doesNotMatch(resolvedOf('NOT_PROCESSED', false, 'QUEUED', true).text, /다시 승인/) // 끝난 업무는 다시 승인할 수 없음
   assert.match(resolvedOf('FAILED', true).text, /ERP에서 메일이 나가지 않은 것이 확인/)
   assert.match(resolvedOf('UNKNOWN', true).text, /아직.*확인하지 못했어요/)
 })
