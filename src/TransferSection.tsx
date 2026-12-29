@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { keyFor } from './hold'
+import { unsure } from './mail'
 import { excludedOf, type Targets } from './select'
 import { ReceiptForm } from './ReceiptForm'
 import { ResendForm } from './ResendForm'
@@ -46,11 +47,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     const path = `/erp-transfers/${encodeURIComponent(draftId)}`
     let text: string | void = undefined
     let failed: string | undefined
+    let lost = false // 응답을 못 받아 처리됐는지 모름
     try {
       text = await work(path)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
       failed = refused(e as ApiError)
+      lost = unsure(e as ApiError)
     }
     try {
       const now = await api<Transfer>('GET', path)
@@ -58,7 +61,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
       if (!failed) text ??= recheckedOf(now)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      failed ??= '바뀐 결과를 불러오지 못했어요. 창을 닫았다 다시 열어 주세요.'
+      if (!failed || lost) failed = '지금 결과를 불러오지 못했어요. 아래는 앞서 확인한 결과예요. 창을 닫았다 다시 열어 주세요.'
     }
     setSaid(text ?? undefined)
     setError(failed)

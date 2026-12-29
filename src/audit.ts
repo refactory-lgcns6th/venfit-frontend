@@ -1,0 +1,100 @@
+import { receivedOf, type Reply } from './reply.ts'
+import { NAMES } from './quote.ts'
+import { STATUS, type Rfq } from './rfq.ts'
+
+// U-023. detail은 백엔드가 허용한 항목만 저장된 이름 그대로 옴
+export type AuditRecord = {
+  createdAt: string
+  purchaseRequestLineId?: string
+  kind: string
+  actorKind: string
+  actor: string | null
+  targetType: string
+  targetId: string
+  toStatus?: string
+  detail?: Detail
+}
+type Detail = {
+  action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; matched?: boolean; review_rating?: string; code?: string
+  reason?: string; end_reason?: string; evidence_note?: string; new_deadline?: string; version_no?: number; receipt_no?: string
+  vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string
+  fields?: { name: string; status: string }[]
+  receipts?: { rfq_vendor_id: string; receipt_no?: string }[]
+}
+
+// U-022 중 업체를 찾는 데 쓰는 것
+export type LineVendors = {
+  rfq: Pick<Rfq, 'rfqId' | 'vendors'> | null
+  erpTransfers?: { receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
+}
+
+// 기록마다 가리키는 대상이 달라 업체, 초안, 견적, 접수의 ID를 모두 업체 이름과 이음. U-022는 업체마다 견적을 하나만 줘 견적은 회신(U-059)에서 찾음
+export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<Reply, 'rfqVendorId' | 'quoteIds'>[] = []) {
+  const names = new Map<string | number, string>()
+  for (const { vendorName, vendorId, rfqVendorId, drafts } of rfq?.vendors ?? []) {
+    if (vendorName) for (const id of [vendorId, rfqVendorId, ...drafts.map((d) => d.draftId)]) names.set(id, vendorName)
+  }
+  for (const [id, rfqVendorId] of [...replies.flatMap((r) => r.quoteIds.map((id) => [id, r.rfqVendorId])), ...erpTransfers.flatMap((t) => t.receipts.map((r) => [r.handoffReceiptId, r.rfqVendorId]))]) {
+    const name = names.get(rfqVendorId!)
+    if (name) names.set(id!, name)
+  }
+  return names
+}
+
+const KIND: Record<string, string> = {
+  PR_REGISTERED: 'ERP에 구매요청 등록', RECOMMEND_DONE: '업체 추천 완료', RFQ_TARGET_CONFIRMED: '견적요청 업체 확정', DRAFT_CREATED: '메일 초안 작성', APPROVED: '승인',
+  MAIL_SENT: '메일 발송', REPLY_RECEIVED: '업체 회신 연결', QUOTE_EXTRACTED: '견적 내용 추출', COMPARISON_CREATED: '견적 비교표 작성', VENDOR_SELECTED: '업체 선정',
+  ERP_TRANSFERRED: 'ERP 전송 완료', HOLD: '보류', RESUME: '재개',
+}
+const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 확정', SOURCE_SELECTED: '견적 PDF 선택', FIELDS_UPDATED: '견적 값 확인', LATE_DECIDED: '늦은 견적 반영 결정' }
+const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '추가 후보 찾기로 결정', REVIEW_RECEIVED: '받은 견적으로 진행' }
+const LATE: Record<string, string> = { ACCEPTED: '늦은 견적 반영', DECLINED: '늦은 견적 제외' }
+
+const RATING: Record<string, string> = { OK: '문제 없음', CAUTION: '주의', RISK: '위험', UNDETERMINED: '판단 불가' }
+const SENT: Record<string, string> = { SUCCEEDED: '보냄', NOT_PROCESSED: '보내지 않음', FAILED: '보내지 않음', REJECTED: '거절됨' }
+const RECEIPT: Record<string, string> = { RECEIVED: '접수됨', REJECTED: '거절됨', FAILED: '접수되지 않음' }
+const withResult = (title: string, result?: string) => result ? `${title}: ${result}` : title
+
+function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRecord) {
+  if (kind === 'DRAFT_CREATED' && actor === 'negotiation.target.propose') return '협상 목표 초안 작성'
+  if (kind !== 'STATUS_CHANGED') return KIND[kind] ?? '업무 기록'
+  // 상태가 그대로인 기록도 있어 담당자가 한 일을 상태보다 먼저 봄
+  if (d.deadline_action === 'EXTEND' && targetType !== 'RFQ_VENDOR') return '회신 기한 연장 결정' // 업체마다 연장 기록이 따로 있음
+  const did = LATE[d.late_decision!] ?? DEADLINE[d.deadline_action!] ?? ACTION[d.action!]
+  if (did) return did
+  if (d.revoke_requested) return '승인 철회 요청'
+  if (d.decision === 'WITHDRAWN' || toStatus === 'WITHDRAWN') return '승인 철회'
+  if (d.needs_buyer_reply === false) return '업체에 답변 완료'
+  if (d.code === 'RECIPIENT_NOT_ALLOWED') return '받는 사람 문제로 메일 발송 막힘'
+  if (targetType === 'MAIL_MESSAGE') return '회신 후보에서 업체 제외'
+  if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', toStatus === 'RECEIVED' && d.matched === false ? '승인한 내용과 다르게 접수됨' : RECEIPT[toStatus!])
+  if (targetType === 'EXECUTION') return withResult('메일 발송 결과 확인', SENT[toStatus!])
+  if (d.review_rating) return withResult('법률 검토 완료', RATING[d.review_rating])
+  if (d.legal_ack) return '법률 검토 사유 확인'
+  if (d.end_reason) return '협상 종료'
+  if (toStatus === 'NEGOTIATING') return '협상 시작'
+  if (toStatus?.includes('DELETED')) return 'ERP에서 삭제됨'
+  return withResult(targetType === 'RFQ_VENDOR' ? '업체 상태 변경' : '상태 변경', targetType === 'RFQ_VENDOR' ? STATUS[toStatus!] : undefined)
+}
+
+// 이름을 모르는 업체와 벤핏이 코드로 남긴 사유는 보여 주지 않음
+export function recordOf(r: AuditRecord, names: Map<string | number, string>, me: { empNo: string; displayName: string }) {
+  const d = r.detail ?? {}
+  const vendors = (d.vendor_ids ?? [[d.rfq_vendor_id, d.vendor_id, d.draft_id, r.targetId].find((id) => names.has(id!))]).map((id) => names.get(id!))
+  const receipts = (d.receipts ?? []).map((x) => [names.get(x.rfq_vendor_id), x.receipt_no && `접수번호 ${x.receipt_no}`].filter(Boolean).join(' '))
+  return {
+    title: titleOf(r),
+    who: r.actorKind !== 'USER' ? '벤핏' : r.actor === me.empNo ? me.displayName : r.actor ? `사번 ${r.actor}` : '담당자',
+    lines: [
+      vendors.filter(Boolean).join(', '),
+      // 비교표 번호는 최종 검토와 이어서 매겨져 몇 번째 비교표인지 알 수 없음
+      d.version_no && r.targetType !== 'QUOTE_COMPARISON' && `${r.targetType === 'QUOTE' ? '견적' : '초안'} ${d.version_no}번째 버전`,
+      ...(d.fields ?? []).map((f) => NAMES[f.name] && `${NAMES[f.name]}: ${f.status === 'MISMATCH' ? '맞지 않는 값으로 표시' : '맞는 값 확인'}`),
+      ...receipts,
+      d.new_deadline && `새 기한 ${receivedOf(d.new_deadline)}`,
+      d.receipt_no && `접수번호 ${d.receipt_no}`,
+      r.actorKind === 'USER' && !d.code && (d.reason ?? d.end_reason) && `사유: ${d.reason ?? d.end_reason}`,
+      d.evidence_note && `확인한 근거: ${d.evidence_note}`,
+    ].filter((x): x is string => !!x),
+  }
+}
