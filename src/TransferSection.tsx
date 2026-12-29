@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
+import { keyFor } from './hold'
+import { unsure } from './mail'
 import { excludedOf } from './select'
-import { openOf, receiptOf, recheckedOf, stateOf, uncheckedOf, type Transfer } from './transfer'
+import { ReceiptForm } from './ReceiptForm'
+import { openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
+
+const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
 export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSignedOut: () => void }) {
@@ -31,24 +36,45 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return () => stop.abort()
   }, [lineId, tries])
 
-  // U-098. 결과만 다시 물어보고 견적을 다시 보내지 않음
-  const recheck = async (draftId: string) => {
-    box.current!.focus({ preventScroll: true }) // 확인하는 동안 누른 버튼을 쓸 수 없음
-    setBusy('ERP에 다시 확인하고 있어요.')
+  // 성공과 실패 모두 지금 결과를 다시 읽음. work가 돌려준 말이 없으면 읽은 결과로 말함
+  const run = async (what: string, { draftId }: Transfer, work: (path: string) => Promise<string | void>, refused: (e: ApiError) => string) => {
+    box.current!.focus({ preventScroll: true }) // 처리하는 동안 누른 버튼을 쓸 수 없음
+    setBusy(what)
     setError(undefined)
     setSaid(undefined)
     const path = `/erp-transfers/${encodeURIComponent(draftId)}`
+    let text: string | void = undefined
+    let failed: string | undefined
+    let lost = false // 응답을 못 받아 처리됐는지 모름
     try {
-      await api('POST', `${path}/reconcile`, { body: {}, idempotencyKey: crypto.randomUUID() })
-      const now = await api<Transfer>('GET', path)
-      setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
-      setSaid(recheckedOf(now))
+      text = await work(path)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      setError(uncheckedOf(e as ApiError))
+      failed = refused(e as ApiError)
+      lost = unsure(e as ApiError)
     }
+    try {
+      const now = await api<Transfer>('GET', path)
+      setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
+      if (!failed) text ??= recheckedOf(now)
+    } catch (e) {
+      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      if (!failed || lost) failed = '지금 결과를 불러오지 못했어요. 아래는 앞서 확인한 결과예요. 창을 닫았다 다시 열어 주세요.'
+    }
+    setSaid(text ?? undefined)
+    setError(failed)
     setBusy(undefined)
   }
+
+  // U-098. 결과만 다시 물어보고 견적을 다시 보내지 않음
+  const recheck = (t: Transfer) => run('ERP에 다시 확인하고 있어요.', t, async (path) => { await api('POST', `${path}/reconcile`, { body: {}, idempotencyKey: crypto.randomUUID() }) }, uncheckedOf)
+
+  // U-147
+  const settle = (t: Transfer, r: Receipt, checked: Checked) => run('저장하고 있어요.', t, async (path) => {
+    const target = `${path}/receipts/${encodeURIComponent(r.handoffReceiptId)}/resolve`
+    const body = resolutionOf(checked)
+    return settledOf(await api<Parameters<typeof settledOf>[0]>('POST', target, { body, idempotencyKey: keyFor(keys, target + JSON.stringify(body)) }))
+  }, unsettledOf)
 
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
@@ -70,12 +96,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
                   <p><b>{r.vendorName ?? '업체명 없음'}</b></p>
                   <p>{receiptOf(r)}</p>
                   {r.lastCheckedAt && <p className="note">마지막 확인 {whenOf(r.lastCheckedAt)}</p>}
+                  {r.status === 'UNKNOWN' && <ReceiptForm receipt={r} locked={!!busy} onSave={(checked) => void settle(t, r, checked)} />}
                 </li>
               ))}
             </ul>
           )}
           {!!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
-          {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t.draftId)}>ERP에 다시 확인</button>}
+          {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>}
         </div>
       ))}
     </section>

@@ -1,5 +1,6 @@
 import { whenOf } from './conversations.ts'
 import type { ApiError } from './api'
+import { unsure } from './mail.ts'
 import { EXCLUDED } from './select.ts'
 
 // U-097
@@ -70,3 +71,27 @@ export const stateOf = ({ status, completedAt }: Pick<Transfer, 'status' | 'comp
 
 export const recheckedOf = (t: Transfer) => openOf(t) ? 'ERP에 다시 확인했지만 아직 결과를 알 수 없는 견적이 있어요. 견적을 다시 보내지는 않았어요.' : 'ERP에 다시 확인했어요.'
 export const uncheckedOf = (e: Pick<ApiError, 'code' | 'message'>) => e.code === 'NETWORK' ? e.message : `접수 결과를 다시 확인하지 못했어요. ${e.message}`
+
+export type Checked = { received?: boolean; receiptNo: string; same: boolean; note: string }
+export const missingOf = (c: Checked) =>
+  c.received === undefined ? 'ERP에 접수됐는지 골라 주세요.'
+    : c.received && !c.receiptNo.trim() ? '접수번호를 넣어 주세요.'
+      : c.received && !c.same ? '접수된 내용이 승인한 견적과 같은지 확인해 주세요. 다르면 여기서 정할 수 없어요.'
+        : c.note.trim().length < 10 ? '확인한 근거를 10자 이상 써 주세요.' : undefined
+
+// 고른 쪽의 값만 보냄. 접수되지 않은 것으로 정할 때 접수번호가 있으면 서버가 거절함
+export const resolutionOf = (c: Checked) => ({
+  resolution: c.received ? 'CONFIRMED_RECEIVED' : 'CONFIRMED_NOT_RECEIVED',
+  ...(c.received && { receiptNo: c.receiptNo.trim(), contentConfirmed: c.same }),
+  evidenceNote: c.note.trim(),
+})
+
+// 접수된 것으로 정했어도 ERP가 답하면 ERP의 접수번호와 대조 결과가 저장됨
+export const settledOf = ({ receiptStatus, matched, erpLookupStatus }: { receiptStatus: string; matched?: boolean | null; erpLookupStatus: string }) =>
+  receiptStatus !== 'RECEIVED' ? '접수되지 않은 것으로 정했어요.'
+    : erpLookupStatus !== 'RECEIVED' ? '접수된 것으로 정했어요.'
+      : matched === false ? 'ERP가 보낸 내용과 다르게 접수한 것이 확인돼서 그 결과로 저장했어요.' : 'ERP에서도 접수가 확인돼서 ERP의 접수번호로 저장했어요.'
+
+export const unsettledOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요.'
+  : e.code === 'ALREADY_COMPLETED' ? 'ERP에 이미 결과가 있거나 결과가 정해진 견적이라 저장하지 않았어요. 아직 결과가 보이지 않으면 "ERP에 다시 확인"을 눌러 주세요.'
+    : e.code === 'ERP_UNAVAILABLE' ? 'ERP에서 접수 여부를 확인하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.' : e.message

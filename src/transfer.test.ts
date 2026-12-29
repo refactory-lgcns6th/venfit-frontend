@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openOf, receiptOf, recheckedOf, stateOf, type Receipt } from './transfer.ts'
+import { missingOf, openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, unsettledOf, type Receipt } from './transfer.ts'
 
 const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
 
@@ -27,4 +27,20 @@ test('결과를 모르는 견적이 남은 전송만 다시 확인하게 함', (
   assert.doesNotMatch(stateOf(t), /모두/)
   // 모두 접수됐고 내용만 대조하지 못했어도 PARTIAL임
   assert.doesNotMatch(stateOf({ status: 'PARTIAL' }), /일부만|모두/)
+})
+
+test('접수번호와 내용 확인, 근거가 있어야 정하고 고른 쪽의 값만 보냄', () => {
+  const c = { received: true, receiptNo: ' 8017 ', same: true, note: ' ERP 화면에서 직접 확인함 ' }
+  assert.equal(missingOf(c), undefined)
+  for (const bad of [{ received: undefined }, { receiptNo: ' ' }, { same: false }, { note: '짧은 근거         ' }]) assert.ok(missingOf({ ...c, ...bad }))
+  assert.equal(missingOf({ ...c, received: false, receiptNo: '', same: false }), undefined)
+  assert.deepEqual(resolutionOf(c), { resolution: 'CONFIRMED_RECEIVED', receiptNo: '8017', contentConfirmed: true, evidenceNote: 'ERP 화면에서 직접 확인함' })
+  assert.deepEqual(resolutionOf({ ...c, received: false }), { resolution: 'CONFIRMED_NOT_RECEIVED', evidenceNote: 'ERP 화면에서 직접 확인함' })
+})
+
+test('ERP가 답한 결과와 담당자가 정한 결과를 구분함', () => {
+  const said = [['RECEIVED', true, 'NOT_FOUND'], ['RECEIVED', true, 'RECEIVED'], ['RECEIVED', false, 'RECEIVED'], ['FAILED', null, 'NOT_FOUND']] as const
+  assert.equal(new Set(said.map(([receiptStatus, matched, erpLookupStatus]) => settledOf({ receiptStatus, matched, erpLookupStatus }))).size, 4)
+  assert.match(unsettledOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
+  for (const code of ['ERP_UNAVAILABLE', 'ALREADY_COMPLETED']) assert.match(unsettledOf({ code, message: 'x' }), /저장하지 않았어요/)
 })
