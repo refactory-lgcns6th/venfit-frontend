@@ -5,6 +5,7 @@ import { FixForm } from './FixForm'
 import { LatestForm } from './LatestForm'
 import { SourceForm } from './SourceForm'
 import { fixable, isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { useDownload } from './useDownload'
 
 // 같은 업체의 회신끼리 나누는 상태
 export type Shared = {
@@ -64,7 +65,7 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, unsettled, 
           <div className="reply" key={q.quoteId}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
-            {file && <p className="note">견적서: {file}</p>}
+            {file && <SourceFile quote={q} name={file} onSignedOut={onSignedOut} />}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
             {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && unsettled && fixable(q) && <LatestForm quote={q} onDone={(text) => reread(text, true)} onGone={onChanged} onSignedOut={onSignedOut} />}
@@ -72,6 +73,18 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, unsettled, 
           </div>
         )
       })}
+    </>
+  )
+}
+
+// 견적을 읽은 원본과 변환본(U-071)
+function SourceFile({ quote, name, onSignedOut }: { quote: Quote; name: string; onSignedOut: () => void }) {
+  const file = useDownload(onSignedOut)
+  const formats = [['pdf', '원본 내려받기'], ...(quote.convertStatus === 'CONVERTED' ? [['md', '변환본 내려받기']] : [])]
+  return (
+    <>
+      <p className="note">견적서: {name}{formats.map(([format, text]) => <span key={format}> <button type="button" className="link" aria-label={`${titleOf(quote)} ${text}`} aria-disabled={file.busy} onClick={() => void file.take(`/quotes/${encodeURIComponent(quote.quoteId)}/source?format=${format}`, name)}>{text}</button></span>)}</p>
+      {file.status}
     </>
   )
 }
