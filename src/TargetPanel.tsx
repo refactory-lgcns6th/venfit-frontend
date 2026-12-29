@@ -1,16 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
-import { basisOf, changesOf, editOf, goalOf, needsAck, refusedOf, rowsOf, standingOf, type Edit, type Target, type Targets, type Vendor } from './nego'
+import { basisOf, changesOf, editOf, goalOf, needsAck, refusedOf, rowsOf, standingOf, type Edit, type Sync, type Target, type Targets, type Vendor } from './nego'
 import { NegotiationMail } from './NegotiationMail'
 import { dateOf } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
-type Props = { empNo: string; vendor: Vendor; readOnly: boolean; changes: number; /* 협상 상태가 바뀌었을 수 있을 때마다 늘어남 */ onMail: (draftId: string) => void; onChanged: () => void; /* 협상 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; vendor: Vendor; sync: Sync; readOnly: boolean; changes: number; /* 협상 상태가 바뀌었을 수 있을 때마다 늘어남 */ onMail: (draftId: string) => void; onChanged: () => void; /* 협상 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 // 한 업체의 협상 목표(U-136). 승인은 메일 발송 승인이 아님
-export function TargetPanel({ empNo, vendor, readOnly, changes, onMail, onChanged, onClose, onSignedOut }: Props) {
+export function TargetPanel({ empNo, vendor, sync, readOnly, changes, onMail, onChanged, onClose, onSignedOut }: Props) {
   const { rfqVendorId, name } = vendor
   const path = `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/negotiation-targets`
   const closing = `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/negotiation-closure`
@@ -81,7 +81,7 @@ export function TargetPanel({ empNo, vendor, readOnly, changes, onMail, onChange
   // U-077. 이미 승인한 판이면 같은 승인을 돌려줌
   const approve = ({ draftVersionId }: Target) => run(async () => {
     await api('POST', `/negotiation-targets/${encodeURIComponent(draftVersionId)}/approve`, { body: {}, idempotencyKey: crypto.randomUUID() })
-    return '목표를 승인했어요. 메일은 아직 보내지 않았어요.'
+    return '목표를 승인했어요.'
   })
   // U-081. 이미 끝난 협상이면 앞서 끝낸 결과를 돌려줌
   const close = () => run(async () => {
@@ -172,7 +172,7 @@ export function TargetPanel({ empNo, vendor, readOnly, changes, onMail, onChange
                 <p className="note">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 하고, 보내지 않은 협상 메일 초안은 닫혀요.'}</p>
               </>
             )}
-            {!editing && now.status === 'DONE' && negotiating && <NegotiationMail key={now.draftVersionId} versionId={now.draftVersionId} draft={vendor.mail} readOnly={readOnly || locked} onOpen={onMail} onChanged={onChanged} onSignedOut={onSignedOut} />}
+            {!editing && now.status === 'DONE' && negotiating && <NegotiationMail key={now.draftVersionId} versionId={now.draftVersionId} draft={vendor.mail} sync={sync} readOnly={readOnly || locked} onOpen={onMail} onChanged={onChanged} onSignedOut={onSignedOut} />}
             {!!old.length && (
               <details>
                 <summary>이전 목표 {old.length}개</summary>

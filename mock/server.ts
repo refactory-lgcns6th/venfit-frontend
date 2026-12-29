@@ -213,11 +213,11 @@ const propose = () => {
   proposing.ids = []
 }
 // 협상 메일 초안(U-078). 3초 뒤에 써짐. 1번 업체의 첫 초안은 끝까지 쓰지 못함
-type NegoMail = { draftId: string; taskRunId: string; key: string; readyAt: number; versionNo: number; status: string; tried: number }
+type NegoMail = { draftId: string; taskRunId: string; key: string; readyAt: number; versionNo: number; status: string; tried: number; rejected?: string; text?: { to?: string[]; subject?: string; body?: string } }
 const negoMails = new Map<string, NegoMail>()
 const negoWritten = (rv: string) => {
   const m = negoMails.get(rv)
-  if (m?.status === 'WRITING' && Date.now() >= m.readyAt && !(rv === 'rv-1' && m.tried === 1)) Object.assign(m, { status: 'APPROVAL_WAIT', versionNo: 1 })
+  if (m?.status === 'WRITING' && !m.versionNo && Date.now() >= m.readyAt && !(rv === 'rv-1' && m.tried === 1)) Object.assign(m, { status: 'APPROVAL_WAIT', versionNo: 1 })
   return m
 }
 const negoDrafts = (rv: string) => {
@@ -965,12 +965,12 @@ createServer(async (req, res) => {
     return json(200, { data: { draftVersionId: now.draftVersionId, fallbackAckBy: me.empNo, fallbackAckAt: now.fallbackAckAt } })
   }
 
-  // U-078, 협상 메일의 U-052와 U-054
-  const negoMail = url.pathname.match(/^\/api\/v1\/(?:negotiation-targets\/nt-(rv-\d+)-(\d+)\/drafts|mail-drafts\/nm-(rv-\d+)-\d+(\/approve)?)$/)
+  // U-078, 협상 메일의 U-052, U-053, U-054, U-055
+  const negoMail = url.pathname.match(/^\/api\/v1\/(?:negotiation-targets\/nt-(rv-\d+)-(\d+)\/drafts|mail-drafts\/nm-(rv-\d+)-\d+(\/approve|\/reject)?)$/)
   if (negoMail) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
-    if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     await wait(400)
     const rv = (negoMail[1] ?? negoMail[3])!
     const m = negoWritten(rv)
@@ -985,13 +985,26 @@ createServer(async (req, res) => {
       return json(202, { data: { draftId: next.draftId, taskRunId: next.taskRunId } })
     }
     if (!m) return fail('NOT_FOUND', '메일 초안을 찾을 수 없습니다.')
+    const hash = m.versionNo ? `hash-${m.draftId}-${m.versionNo}` : null
+    if (negoMail[4] === '/reject') {
+      if (!((await readJson(req)) as { reason?: string }).reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+      if (m.status !== 'APPROVAL_WAIT') return fail('ALREADY_SENT', '이미 발송을 시작한 메일입니다. 발송 결과를 확인해 주세요.')
+      Object.assign(m, { status: 'WRITING', rejected: hash })
+      return json(200, { data: { approvalId: randomUUID(), decision: 'REJECTED' } })
+    }
+    if (req.method === 'PATCH') {
+      const text = await readJson(req) as NegoMail['text']
+      if (req.headers['if-match'] !== hash) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다. 다시 확인해 주세요.')
+      Object.assign(m, { status: 'APPROVAL_WAIT', versionNo: m.versionNo + 1, text: { ...m.text, ...text } })
+      return json(200, { data: { draftId: m.draftId, versionNo: m.versionNo, payloadHash: `hash-${m.draftId}-${m.versionNo}` } })
+    }
     if (negoMail[4]) {
       if (m.status !== 'APPROVAL_WAIT') return fail('ALREADY_SENT', '이미 보냈거나 발송 결과를 확인하고 있는 메일입니다.')
       m.status = 'DONE'
       return json(202, { data: { approvalId: randomUUID(), executionId: randomUUID(), status: 'SUCCEEDED' } })
     }
     const vendorId = Number(rv.slice(3))
-    return json(200, { data: { draftId: m.draftId, draftVersionId: `nmv-${rv}`, kind: 'NEGOTIATION_MAIL', rfqVendorId: rv, versionNo: m.versionNo, payloadHash: `hash-${m.draftId}`, to: m.versionNo ? [`sales${vendorId}@example.com`] : [], subject: m.versionNo ? '[협상 요청] 육각볼트 M8 100개' : '', body: m.versionNo ? `${vendorNames[vendorId]} 담당자님, 안녕하세요.\n\n보내 주신 견적을 확인했습니다. 납기와 금액을 조정할 수 있는지 회신 부탁드립니다.` : '', recipientCheck: 'MATCHED', attachments: [], status: m.status, holdReason: null, needsReapproval: false, priceCutRequested: false, approvals: [], changesFromLastApproved: null, legalReview: null, isFallbackModel: false, fallbackAckAt: null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 } } })
+    return json(200, { data: { draftId: m.draftId, draftVersionId: `nmv-${rv}`, kind: 'NEGOTIATION_MAIL', rfqVendorId: rv, versionNo: m.versionNo, payloadHash: hash, to: m.versionNo ? [`sales${vendorId}@example.com`] : [], subject: m.versionNo ? '[협상 요청] 육각볼트 M8 100개' : '', body: m.versionNo ? `${vendorNames[vendorId]} 담당자님, 안녕하세요.\n\n보내 주신 견적을 확인했습니다. 납기와 금액을 조정할 수 있는지 회신 부탁드립니다.` : '', ...m.text, recipientCheck: 'MATCHED', attachments: [], status: m.status, holdReason: null, needsReapproval: false, priceCutRequested: false, approvals: m.rejected ? [{ approvalId: `na-${m.draftId}`, decision: 'REJECTED', approvedPayloadHash: m.rejected }] : [], changesFromLastApproved: null, legalReview: null, isFallbackModel: false, fallbackAckAt: null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 } } })
   }
 
   // U-128

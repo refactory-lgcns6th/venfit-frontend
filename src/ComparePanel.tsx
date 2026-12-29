@@ -4,7 +4,7 @@ import { cellsOf, summaryOf, type Comparison } from './compare'
 import { whenOf } from './conversations'
 import { amount, specsOf } from './draft'
 import { MailPanel } from './MailPanel'
-import type { Vendor } from './nego'
+import type { Sync, Vendor } from './nego'
 import { NegotiationSection } from './NegotiationSection'
 import { day } from './quote'
 import { ReviewSection } from './ReviewSection'
@@ -29,6 +29,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
   const [said, setSaid] = useState<string>() // 선정한 결과나 거절된 이유. 비교표를 다시 계산하지 못해도 남김
   const [talks, setTalks] = useState(0) // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   const [vendors, setVendors] = useState<Vendor[]>()
+  const [sync, setSync] = useState<Sync>('reading')
   const [targetId, setTargetId] = useState<string>() // 협상 목표를 보는 업체
   const [mailId, setMailId] = useState<string>() // 보고 있는 협상 메일
   const target = vendors?.find((v) => v.rfqVendorId === targetId)
@@ -97,6 +98,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
   }
   const talked = () => {
     setTalks((n) => n + 1)
+    setSync('reading')
     onGone() // 뒤의 표에도 협상 상태가 나옴
   }
   const specs = specsOf(found?.item.specs)
@@ -154,7 +156,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
             </div>
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
-            <NegotiationSection lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} locked={!!locked} waiting={state === 'loading' || sending} changes={talks} vendors={vendors} onVendors={setVendors} onOpen={setTargetId} onChanged={talked} onSignedOut={onSignedOut} />
+            <NegotiationSection lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} locked={!!locked} waiting={state === 'loading' || sending} changes={talks} vendors={vendors} sync={sync} onSync={setSync} onVendors={setVendors} onOpen={setTargetId} onChanged={talked} onSignedOut={onSignedOut} />
             {/* 협상을 시작하면 서버가 앞서 만든 검토판을 쓰지 않아, 협상 중인 업체가 바뀔 때만 새로 엶 */}
             <ReviewSection key={[found.quoteComparisonId, !!locked, ...(vendors ?? []).filter((v) => v.negotiating).map((v) => v.rfqVendorId)].join()} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code, why) => {
               if (FROZEN[code]) {
@@ -178,11 +180,14 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
       </div>
     </dialog>
     {/* 창 안에 두면 바깥 창의 모양과 onClose를 물려받음 */}
-    {target && <TargetPanel empNo={empNo} vendor={target} readOnly={!!locked} changes={talks} onMail={setMailId} onChanged={talked} onClose={() => {
+    {target && <TargetPanel empNo={empNo} vendor={target} sync={sync} readOnly={!!locked} changes={talks} onMail={setMailId} onChanged={talked} onClose={() => {
       setTargetId(undefined)
       if (!document.activeElement?.matches('.evidence .link')) body.current?.focus({ preventScroll: true }) // 협상이 끝나 누른 버튼이 사라짐
     }} onSignedOut={onSignedOut} />}
-    {target && mailId && <MailPanel empNo={empNo} name={target.name} what="협상" draftId={mailId} readOnly={!!locked} onSent={talked} onClose={() => setMailId(undefined)} onSignedOut={onSignedOut} />}
+    {target && mailId && <MailPanel empNo={empNo} name={target.name} what="협상" draftId={mailId} readOnly={!!locked} onSent={talked} onClose={() => {
+      setMailId(undefined)
+      talked() // 고쳐 저장하면 초안의 상태가 바뀜
+    }} onSignedOut={onSignedOut} />}
     </>
   )
 }

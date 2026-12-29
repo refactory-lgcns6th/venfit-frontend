@@ -64,14 +64,20 @@ export function changesOf(t: Target, e: Edit) {
 export type Vendor = { rfqVendorId: string; name: string; negotiating: boolean; mail?: { draftId: string; status: string } }
 export const vendorsOf = (rfq: Rfq | null) => (rfq?.vendors ?? []).map((v): Vendor => ({ rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', negotiating: v.status === 'NEGOTIATING', mail: v.drafts.findLast((d) => d.kind === 'NEGOTIATION_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED') }))
 
+// 업체 상태(U-022)를 다시 읽는 중이거나 읽지 못하면 초안이 바뀌었는지 모름
+export type Sync = 'reading' | 'failed' | 'done'
+// 작성 중인 초안을 U-052로 다시 읽은 값. 거절한 초안도 작성 중으로 오고, 그사이 다 써졌을 수도 있음
+export type Written = { status: string; empty: boolean; rejected: boolean }
+
 // 협상 메일의 상태. 목표를 고치면 보내지 않은 초안은 서버가 닫음
-export function mailOf(draft: Vendor['mail'], written?: boolean) {
-  if (!draft) return { text: '', viewable: false, creatable: true }
-  if (draft.status === 'WRITING') return written === undefined ? { text: '', viewable: false, creatable: false }
-    : written ? { text: '거절한 초안이에요. 고쳐서 다시 승인하거나 초안을 새로 만들 수 있어요.', viewable: true, creatable: true }
-      : { text: '협상 메일 초안을 아직 다 쓰지 못했어요.', viewable: false, creatable: true }
-  if (draft.status === 'DONE') return { text: '협상 메일을 보냈어요.', viewable: true, creatable: true }
-  return { text: draft.status === 'EXECUTING' ? '협상 메일의 발송 결과를 확인하고 있어요.' : '협상 메일 초안이 있어요. 내용을 확인하고 따로 승인해야 나가요.', viewable: true, creatable: false }
+export function mailOf(draft: Vendor['mail'], written?: Written) {
+  const status = draft?.status === 'WRITING' ? written?.status : draft?.status
+  if (draft && !status) return { text: '', viewable: false, creatable: false }
+  if (!status || status === 'CLOSED' || status === 'SUPERSEDED') return { text: '', viewable: false, creatable: true }
+  if (status === 'WRITING') return written!.rejected ? { text: '거절한 초안이에요. 고쳐서 다시 승인하거나 초안을 새로 만들 수 있어요.', viewable: true, creatable: true }
+    : { text: '협상 메일 초안을 아직 다 쓰지 못했어요.', viewable: !written!.empty, creatable: true }
+  if (status === 'DONE') return { text: '협상 메일을 보냈어요.', viewable: true, creatable: true }
+  return { text: status === 'EXECUTING' ? '협상 메일의 발송 결과를 확인하고 있어요.' : '협상 메일 초안이 있어요. 내용을 확인하고 따로 승인해야 나가요.', viewable: true, creatable: false }
 }
 
 const REFUSED: Record<string, string> = {
