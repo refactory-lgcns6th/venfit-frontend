@@ -17,6 +17,7 @@ export function LegalSection({ empNo, path, mail, writable, locked, onChanged, o
     refusedOf: legalRefusedOf,
     onEnd: onChanged,
     onSignedOut,
+    scope: mail.draftVersionId, // 검토하는 동안 고치면 새 판은 따로 검토함
   })
   const { review, rating, asking, elsewhere, needsAck, acked } = legalOf(mail)
   const act = (go: () => void) => {
