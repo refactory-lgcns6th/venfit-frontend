@@ -2,13 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
 import { QuoteView, type Shared } from './QuoteView'
+import type { Reinquiry } from './ReinquiryForm'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
 
-type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; reinquiry: Reinquiry; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, closed, onAnswered, onLinked, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsReply, unsure, readOnly, closed, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
@@ -88,7 +89,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} shared={{
-          fixes, unsettled, onUnsettled: () => setUnsettled(true),
+          reinquiry, fixes, unsettled, onUnsettled: () => setUnsettled(true),
           onFixed: (settled) => {
             if (settled) setUnsettled(false)
             setFixes((n) => n + 1)

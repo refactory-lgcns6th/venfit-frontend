@@ -25,6 +25,7 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     name: v.vendorName ?? '업체명 없음',
     text: (removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중') + (v.needsBuyerReply ? ' · 답변 필요' : ''), // 메일을 거절해도 업체 상태는 그대로임
     draftId: draft?.draftId,
+    reinquiry: v.drafts.findLast((d) => d.kind === 'REINQUIRY_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED'),
     rfqVendorId: v.rfqVendorId,
     needsReply: v.needsBuyerReply,
     unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
@@ -96,3 +97,12 @@ const NOTICE_REFUSED: Record<string, string> = {
   ALREADY_SENT: '고른 업체 중에 통지 메일의 발송 결과를 확인하고 있는 곳이 있어 초안을 만들지 않았어요.',
 }
 export const noticeRefusedOf = (e: Refused) => refusal(NOTICE_REFUSED, e)
+
+// U-074
+const REINQUIRY_REFUSED: Record<string, string> = {
+  SEND_LIMIT_REACHED: '이 업체에 재문의 메일을 보낼 수 있는 횟수를 모두 썼어요.',
+  ALREADY_SENT: '이 업체에 보낸 재문의 메일의 발송 결과를 확인하고 있어요. 확인된 뒤에 다시 만들어 주세요.',
+  VENDOR_NOT_ELIGIBLE: '회신을 받은 업체에만 다시 물어볼 수 있어요.',
+  ALREADY_SELECTED: '이미 업체를 선정한 품목이라 다시 물어볼 수 없어요.',
+}
+export const reinquiryRefusedOf = (e: Refused) => refusal(REINQUIRY_REFUSED, e)

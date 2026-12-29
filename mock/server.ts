@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { ALREADY_SELECTED: 409, INVALID_DUE_DATE: 422, LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { SEND_LIMIT_REACHED: 429, ALREADY_SELECTED: 409, INVALID_DUE_DATE: 422, LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -119,11 +119,12 @@ const rfqOf = (n: number) => {
   }
   return rfq
 }
-// 통지 메일은 번호에 9000을 더한 견적요청의 메일로 둠
-const noticeOf = (n: number, vendorId: number) => {
-  const state = n < 9000 && rfqs.has(n + 9000) ? rfqOf(n + 9000).made.get(vendorId) : undefined
-  const id = `d-${n + 9000}-${vendorId}`
-  return state ? [{ draftId: id, kind: 'NOTICE_MAIL', status: mailStatus[state] ?? (rejects.get(id) === (mails.get(id)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: mailStatus[state] === 'DONE' ? '2026-12-28T02:00:00Z' : null }] : []
+let askedFor: string[] = [] // 마지막으로 다시 묻기로 한 항목
+// 재문의 메일은 번호에 5000, 통지 메일은 9000을 더한 견적요청의 메일로 둠
+const extraOf = (n: number, vendorId: number, plus: number) => {
+  const state = n < 5000 && rfqs.has(n + plus) ? rfqOf(n + plus).made.get(vendorId) : undefined
+  const id = `d-${n + plus}-${vendorId}`
+  return state ? [{ draftId: id, kind: plus === 5000 ? 'REINQUIRY_MAIL' : 'NOTICE_MAIL', status: mailStatus[state] ?? (rejects.get(id) === (mails.get(id)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: mailStatus[state] === 'DONE' ? '2026-12-28T02:00:00Z' : null }] : []
 }
 const receive = (mailMessageId: string, replyType: string | null, receivedAt: string, subject: string, bodyText: string, more = {}) =>
   ({ mailMessageId, rfqVendorId: 'rv-5' as string | null, vendorName: '동서볼트' as string | null, replyType, processStatus: 'LINKED', receivedAt, isLate: false, afterHandoff: false, quoteIds: [] as string[], attachments: [] as object[], sender: 'sales@dongseo.example', subject, bodyText, ...more })
@@ -436,6 +437,26 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
 
+  // U-074. 최소 주문을 물으면 초안을 만들지 못하고, 결제 조건을 물으면 횟수를 다 쓴 것으로 봄
+  const reinquiry = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/reinquiries$/)
+  if (reinquiry && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { rfqVendorId, missingFields } = await readJson(req) as { rfqVendorId: string; missingFields: string[] }
+    await wait(300)
+    const [n, vendorId] = [Number(reinquiry[1]), Number(rfqVendorId.slice(3))]
+    if (!rfqOf(n).made.has(vendorId)) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+    if (!key || !missingFields?.length) return fail('VALIDATION_FAILED', '다시 물어볼 견적 항목을 선택해 주세요.')
+    if (missingFields.includes('paymentTerms')) return fail('SEND_LIMIT_REACHED', '이 업체에 보낼 수 있는 횟수를 모두 썼습니다.')
+    const rfq = rfqOf(n + 5000)
+    if (rfq.key !== key) [rfq.key, rfq.taskRunId, rfq.readyAt, rfq.ids, rfq.stopped] = [key, randomUUID(), Date.now() + 3000, [vendorId], missingFields.includes('moq')]
+    askedFor = missingFields
+    return json(202, { data: { draftId: `d-${n + 5000}-${vendorId}`, taskRunId: rfq.taskRunId } })
+  }
+
   // U-125. PR-2026-1013에서 씀. 사유에 '중단'을 쓰면 초안을 만들지 못하고 '유실'을 쓰면 접수한 뒤 응답이 없음
   const notices = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)\/notice-drafts$/)
   if (notices && req.method === 'POST') {
@@ -495,7 +516,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...noticeOf(n, vendorId), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -577,7 +598,7 @@ createServer(async (req, res) => {
     const check = n === 1020 && vendorId !== 2 && first && req.method === 'GET' ? 'CHECK_FAILED' : vendorId === 3 ? 'VENDOR_NOT_REGISTERED' : vendorId === 2 && mails.get(id)?.to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
     const changed = n === 1002 && vendorId === 3 // 승인한 뒤 고친 초안
     const terms = [rfq.conditions.deliveryPlace && `- 납품 장소: ${rfq.conditions.deliveryPlace}`, rfq.conditions.paymentTerms && `- 결제 조건: ${rfq.conditions.paymentTerms}`].filter(Boolean)
-    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: n > 9000 ? '[안내] 육각볼트 M8 견적요청 취소' : '[견적요청] 육각볼트 M8 100개', body: n > 9000 ? '구매요청이 취소되어 견적을 더 준비하지 않으셔도 됩니다.' : [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
+    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: n > 9000 ? '[안내] 육각볼트 M8 견적요청 취소' : n > 5000 ? '[재문의] 육각볼트 M8 견적 내용 확인' : '[견적요청] 육각볼트 M8 100개', body: n > 9000 ? '구매요청이 취소되어 견적을 더 준비하지 않으셔도 됩니다.' : n > 5000 ? `보내 주신 견적에서 다음 항목을 확인 부탁드립니다: ${askedFor.join(', ')}` : [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
     const hash = `hash-${id}-${(mails.get(id) ?? written).versionNo}`
     if (req.method === 'POST') {
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
