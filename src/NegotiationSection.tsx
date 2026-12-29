@@ -4,6 +4,8 @@ import { rejectedOf, vendorsOf, type Vendor } from './nego'
 import type { Rfq } from './rfq'
 import { useTask } from './useTask'
 
+const HALTED = 'AI가 목표를 제안하지 못했어요. 협상 목표에서 직접 넣을 수 있어요.'
+
 type Props = {
   lineId: string
   comparisonId: string
@@ -41,7 +43,7 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
   // 접수되면 서버가 바로 협상 중으로 바꾸고 빈 목표를 만들어, 제안을 기다리지 않고 직접 넣을 수 있음
   const ask = useTask<number>(`${path}/negotiation-targets`, {
     unsure: 'AI가 목표를 다 제안했는지 확인하지 못했어요. 협상 목표에서 직접 확인해 주세요.',
-    halted: 'AI가 목표를 제안하지 못했어요. 협상 목표를 직접 넣어 주세요.',
+    halted: HALTED,
     refusedOf: rejectedOf,
     onAccepted: onChanged,
     onEnd: onChanged,
@@ -50,7 +52,9 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
   const talking = vendors?.filter((v) => v.negotiating) ?? []
   const open = ready.flatMap((id) => vendors?.find((v) => v.rfqVendorId === id && !v.negotiating) ?? []) // 비교표와 같은 순서
   const chosen = open.filter((v) => picked.includes(v.rfqVendorId))
-  const asking = !!ask.task && (!ask.task.taskRunId || !!talking.length) // 제안을 기다리다 협상을 모두 끝냈으면 더 알리지 않음
+  // 제안을 기다리다 협상을 모두 끝냈으면 더 알리지 않음. 접수되지 않은 이유는 알림
+  const asking = !!ask.task && (!ask.task.taskRunId || !!talking.length)
+  const stuck = talking.length || !(ask.task?.taskRunId || ask.stuck?.text === HALTED) ? ask.stuck : undefined
   if (locked && !talking.length) return null
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
@@ -58,13 +62,13 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
       <div role="status">
         {!vendors && !failed && <p className="note">협상 상태를 불러오고 있어요.</p>}
         {failed && <p className="err">협상 상태를 불러오지 못했어요.</p>}
-        {asking && !ask.stuck && <p>AI가 {ask.task!.about}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
-        {ask.stuck && <p className="err">{ask.stuck.text}</p>}
+        {asking && !stuck && <p>AI가 {ask.task!.about}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
+        {stuck && <p className="err">{stuck.text}</p>}
         {!!talking.length && !locked && <p>협상이 끝나야 최종 검토를 진행할 수 있어요.</p>}
       </div>
-      {(failed || ask.stuck?.recheck) && <button type="button" className="btn btn-sec" onClick={() => {
+      {(failed || stuck?.recheck) && <button type="button" className="btn btn-sec" onClick={() => {
         box.current!.focus({ preventScroll: true })
-        if (ask.stuck?.recheck) ask.recheck()
+        if (stuck?.recheck) ask.recheck()
         setTries((n) => n + 1)
       }}>다시 확인</button>}
       {!!talking.length && <ul>{talking.map((v) => <li key={v.rfqVendorId}><p><b>{v.name}</b><button type="button" className="link" aria-label={`${v.name} 협상 목표 보기`} aria-haspopup="dialog" onClick={() => onOpen(v.rfqVendorId)}>협상 목표 보기</button></p></li>)}</ul>}
