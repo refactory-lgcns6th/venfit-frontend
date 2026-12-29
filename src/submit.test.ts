@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { cancelDraft, caughtUp, standingOf, submissionOf, submitDraft } from './submit.ts'
+import { cancelDraft, caughtUp, closedFrom, standingOf, submissionOf, submitDraft } from './submit.ts'
 
 const { fetch } = globalThis
 afterEach(() => { globalThis.fetch = fetch })
@@ -62,6 +62,19 @@ test('다른 창에서 바꾼 내용이 조회될 때까지 옛 초안을 최신
   assert.equal(caughtUp(draft(2, 'CONFIRM_WAIT'), shown, { status: 'REGISTERED' }), false)
   assert.equal(caughtUp(draft(2, 'REGISTERED'), shown, { status: 'REGISTERED' }), true)
   assert.equal(caughtUp(draft(1, 'CORRECTION_WAIT'), draft(1, 'CORRECTION_WAIT'), { status: 'CORRECTION_WAIT' }), true)
+})
+
+test('고칠 수 없다는 답을 받으면 바뀐 초안을 기다리되, 정정 대기는 그대로여도 받아들임', () => {
+  const at = (status: string) => ({ purchaseRequestId: 'p', versionNo: 1, status, lines: [] })
+  assert.equal(closedFrom(at('CONFIRM_WAIT'))!(at('CONFIRM_WAIT')), false)
+  assert.equal(closedFrom(at('CONFIRM_WAIT'))!(at('CANCELLED')), true)
+  assert.equal(closedFrom(at('CORRECTION_WAIT')), undefined)
+})
+
+test('거절된 뒤 다른 창에서 등록하거나 취소하면 앞선 거절을 버림', () => {
+  const now = (status: string) => { const { state, known, open } = standingOf({ purchaseRequestId: 'p', versionNo: 1, status, lines: [] }, false, { status: 'CORRECTION_WAIT', versionNo: 1 }); return [state, !!known, open] }
+  assert.deepEqual(now('CONFIRM_WAIT'), ['CORRECTION_WAIT', true, true]) // 방금 거절돼 초안을 아직 다시 읽지 않음
+  for (const status of ['REGISTERED', 'CANCELLED', 'DELETED', 'RESULT_WAIT']) assert.deepEqual(now(status), [status, false, false])
 })
 
 test('누른 뒤 초안이 바뀌었으면 등록 버튼과 함께 항상 알림', () => {

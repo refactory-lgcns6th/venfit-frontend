@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type ApiError } from './api'
 import { nameOf, resultOf, type Draft, type DraftLine, type Item, type ItemChoice } from './draft'
+import { standingOf } from './submit'
 import { useResult } from './useResult'
 
 const LOST = '구매요청 초안을 확인하지 못했어요. 품목을 다시 말씀해 주세요.'
@@ -11,6 +12,7 @@ type Props = {
   line?: DraftLine
   stale: boolean // 같은 품목의 새 후보가 아래에 나옴
   ended: boolean // 등록했거나 취소한 구매요청
+  waiting: boolean // 등록 결과를 기다리는 중
   draft?: Draft // 최신 내용을 불러왔을 때만 있음
   locked: boolean // 답변을 받는 중이거나 다른 품목을 저장하는 중
   versions: Map<string, number>
@@ -21,7 +23,7 @@ type Props = {
 }
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
-export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, draft, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
+export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, waiting, draft, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
   const [done, setDone] = useState<{ title: string; saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'> } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
@@ -43,6 +45,13 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
+      if (code === 'DRAFT_NOT_EDITABLE') {
+        // 초안을 다시 읽어 고를 수 없는 상태면 버튼이 사라짐
+        const now = await readDraft(id).catch((e: ApiError) => e.code)
+        if (now === 'AUTH_REQUIRED') return onSignedOut()
+        const closed = typeof now === 'object' && !standingOf(now, false).open
+        return setStatus({ text: closed ? '저장하지 못했어요.' : '지금은 고칠 수 없어 저장하지 못했어요. 잠시 뒤 다시 골라 주세요.', error: true })
+      }
       if (code !== 'VERSION_MISMATCH') return setStatus({ text: message, error: true })
       // 앞선 저장이 됐는데 응답만 못 받았을 수도 있어 먼저 확인하고, 아니면 자동으로 다시 저장하지 않음
       const now = await readDraft(id).then((d) => d.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId), (e: ApiError) => e.code)
@@ -55,12 +64,13 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
   }
 
   const current = draft?.lines.find((l) => l.purchaseRequestLineId === choice.purchaseRequestLineId)
-  const removed = !!draft && !current
+  const removed = !!draft && !current && !ended
   const detail = done && resultOf(current ?? done.saved) // 고른 뒤 초안에서 수량을 고칠 수 있음
-  const open = !done && !stale && !ended && !removed && !!purchaseRequestId
+  const open = !done && !stale && !ended && !waiting && !removed && !!purchaseRequestId
   const prompt = stale ? '아래에 새로 찾은 결과가 있어요.'
     : removed ? '초안에서 삭제한 품목이에요.'
     : ended ? '등록했거나 취소한 구매요청이라 고를 수 없어요.'
+    : waiting ? 'ERP의 등록 결과를 확인하는 중이라 지금은 고를 수 없어요.'
     : choice.result === 'LOOKUP_FAILED' ? 'ERP 품목을 조회하지 못했어요. 잠시 뒤 다시 찾아 달라고 말씀해 주세요.'
     : choice.result === 'FORBIDDEN' ? 'ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.'
     : !purchaseRequestId ? LOST
@@ -72,7 +82,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
       <div ref={live} role="status">
         {removed ? null : done ? <><p><b>{done.title}</b></p>{detail && <p className="note">{detail}</p>}</> : !stale && status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
       </div>
-      {done && !stale && !ended && !removed && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
+      {done && !stale && !ended && !waiting && !removed && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
       {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
       {open && choice.result === 'MULTIPLE' && (

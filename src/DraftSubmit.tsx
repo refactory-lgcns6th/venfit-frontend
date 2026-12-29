@@ -2,7 +2,8 @@ import { useId, useRef, useState } from 'react'
 import { whenOf } from './conversations'
 import { nameOf, type Draft } from './draft'
 import { keyFor } from './hold'
-import { cancelDraft, caughtUp, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
+import { WAITING } from './stages'
+import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
 import { useResult } from './useResult'
 
 type Props = {
@@ -14,7 +15,7 @@ type Props = {
   onResult: (result?: Result) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaving: (saving: boolean) => void
-  onStatus: (status: string, versionNo: number) => void // 등록하거나 취소하면서 확인한 구매요청 상태
+  onStatus: (seen?: { status: string; versionNo: number }) => void // 등록하거나 취소하면서 확인한 구매요청 상태. 등록 기록이 없으면 비움
   onSignedOut: () => void
 }
 
@@ -36,23 +37,30 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
     try {
       const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys.current, String(versionNo)))
         : what === 'cancel' ? await cancelDraft(purchaseRequestId) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
-      if (what === 'cancel' && failed && !now) return setStatus({ text: `취소를 확인하지 못했어요. ${failed.message}`, error: true })
-      if (now) onStatus(now.status, versionNo)
+      if (what === 'cancel' && failed && !now) {
+        if (failed.code === 'DRAFT_NOT_EDITABLE') await onReload(closedFrom(draft))
+        return setStatus({ text: `취소를 확인하지 못했어요. ${failed.message}`, error: true })
+      }
+      if (now) onStatus({ status: now.status, versionNo })
       if (failed) setStatus({ text: '최신 내용을 확인하고 있어요.' })
       // 이번 요청으로 등록되거나 취소된 것이 확실하지 않으면 다른 창에서 바꿨을 수 있어, 초안도 다시 읽고 그 버전에 결과를 묶음
       const moved = failed?.code === 'VERSION_MISMATCH' || failed?.code === 'ALREADY_REGISTERED'
       const pending = now?.status === 'SUBMITTING' || now?.status === 'RESULT_WAIT'
       const clean = what === 'submit' ? !failed : what === 'cancel' && now?.status === 'CANCELLED'
-      const next = moved || (!clean && !pending) ? await onReload(moved || now?.status === 'REGISTERED' ? (d) => caughtUp(d, draft, now) : undefined) : undefined
+      const until = moved || now?.status === 'REGISTERED' ? (d: Draft) => caughtUp(d, draft, now) : now?.status === 'CORRECTION_WAIT' ? (d: Draft) => !WAITING.includes(d.status) : undefined
+      const next = moved || (!clean && !pending) ? await onReload(until) : undefined
       const seen = next?.versionNo ?? versionNo
       // 다시 등록하다 실패하면 조회된 거절이 앞선 요청의 것일 수 있음. 같은 요청 키를 그대로 둠
       const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code] && failed.code !== 'IDEMPOTENCY_CONFLICT'
       if (now && !earlier) {
-        onResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined, cancelling: what === 'cancel' || (what === 'check' && known?.cancelling) })
-        setStatus(null)
+        onResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined, cancelling: what === 'cancel' || (what === 'check' && result?.cancelling) })
+        setStatus((next ?? draft).status === 'REGISTERED' && now.status !== 'REGISTERED' ? { text: '구매요청 번호를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.', error: true } : null)
         if (now.status === 'CORRECTION_WAIT') keys.current.clear() // 등록되지 않은 것이 확인돼 새 요청으로 보냄
       } else {
-        if (!now) onResult(undefined)
+        if (!now) {
+          onResult(undefined)
+          onStatus()
+        }
         setStatus({ text: failed?.message ?? '아직 등록되지 않았어요. 내용을 확인해 주세요.', error: true })
       }
     } catch {
@@ -66,7 +74,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
     <div className="submit" ref={box} tabIndex={-1} role="group" aria-label="ERP 등록과 취소">
       <div ref={live} role="status">
         {state === 'REGISTERED' && <p><b>ERP에 등록함{known?.erpPrNo && ` · ${known.erpPrNo}`}</b></p>}
-        {state === 'REGISTERED' && known?.cancelling && <p className="note">이미 등록돼 여기서 취소할 수 없어요. 취소하려면 ERP에서 이 구매요청을 삭제해 주세요.</p>}
+        {state === 'REGISTERED' && result?.cancelling && <p className="note">이미 등록돼 여기서 취소할 수 없어요. 취소하려면 ERP에서 이 구매요청을 삭제해 주세요.</p>}
         {ENDED[state] && <p><b>{ENDED[state]}</b></p>}
         {!status && refused && <>
           <p><b>ERP에 등록되지 않았어요.</b></p>
@@ -88,6 +96,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
       {editing && open && <p className="note">고치던 내용을 저장하거나 돌아가면 {canSubmit ? '등록하거나 취소할' : '초안을 취소할'} 수 있어요.</p>}
       {!editing && canSubmit && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void run('submit')}>{refused ? 'ERP에 다시 등록' : 'ERP에 등록'}</button>}
       {(waiting || unknown) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run('check')}>등록 결과 확인</button>}
+      {state === 'REGISTERED' && !known?.erpPrNo && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void run('check')}>구매요청 번호 확인</button>}
       {!editing && open && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => ask.current!.showModal()}>초안 취소</button>}
       <dialog ref={ask} aria-labelledby={id}>
         <h2 id={id}>구매요청 초안을 취소할까요?</h2>

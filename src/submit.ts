@@ -1,5 +1,6 @@
 import { api, type ApiError } from './api.ts'
 import type { Draft } from './draft.ts'
+import { EDITABLE, FINAL, statusNow, WAITING } from './stages.ts'
 
 export type Submission = { status: string; erpPrNo?: string | null; rejectReason?: string | null; rejectedLines?: { purchaseRequestLineId: string; reason: string }[]; lastCheckedAt?: string | null }
 
@@ -36,6 +37,9 @@ export const caughtUp = (next: Draft, shown: Draft, now?: Submission) =>
   now?.status === 'REGISTERED' ? next.status === 'REGISTERED' || next.status === 'DELETED'
     : next.versionNo > shown.versionNo || next.status !== shown.status || (!!now && next.status !== 'CONFIRM_WAIT')
 
+// 고칠 수 없다는 답을 받은 뒤 기다릴 것. 정정 대기는 ERP 처리 결과가 불명확하면 상태가 그대로여도 거절됨
+export const closedFrom = (shown: Draft) => shown.status === 'CORRECTION_WAIT' ? undefined : (next: Draft) => caughtUp(next, shown)
+
 export type Result = Submission & { versionNo: number; failed?: ApiError; cancelling?: boolean }
 
 export const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
@@ -45,15 +49,15 @@ export const FIX: Record<string, string> = { VERSION_MISMATCH: '고칠 내용을
 
 // 지금 초안에 무엇을 보여 줄지. pressed는 요청자가 버튼을 누를 때 보고 있던 버전
 export function standingOf(draft: Draft, outdated: boolean, result?: Result, pressed?: number) {
-  // 초안을 고치면 앞 버전의 결과는 버림. 등록이나 취소는 어느 버전이든 끝난 것이라 남김
-  const known = result && (result.versionNo === draft.versionNo || result.status === 'REGISTERED' || ENDED[result.status]) ? result : undefined
-  const state = known?.status ?? draft.status
+  const state = statusNow(draft, result)!
+  // 초안을 고치거나 다른 창에서 상태가 바뀌면 앞선 결과는 버림
+  const known = result?.status === state && (result.versionNo === draft.versionNo || FINAL.includes(state)) ? result : undefined
   const refused = state === 'CORRECTION_WAIT'
-  const waiting = state === 'SUBMITTING' || state === 'RESULT_WAIT'
-  const unknown = !refused && !waiting && !ENDED[state] && !['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'REGISTERED'].includes(state)
+  const waiting = WAITING.includes(state)
+  const unknown = ![...EDITABLE, ...WAITING, ...FINAL].includes(state)
   const fix = known?.failed && FIX[known.failed.code]
   const canSubmit = !outdated && (state === 'CONFIRM_WAIT' || (refused && !fix))
-  const open = !outdated && (refused || ['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT'].includes(state)) // 등록 전이라 고치거나 취소할 수 있음
+  const open = !outdated && EDITABLE.includes(state)
   // 누른 뒤 내용이 바뀌었으면, 확인하지 않은 내용이 등록되지 않게 알림
   return { known, state, refused, waiting, unknown, fix, open, canSubmit, changed: canSubmit && pressed !== undefined && pressed !== draft.versionNo }
 }
