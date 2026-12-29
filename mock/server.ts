@@ -618,6 +618,17 @@ createServer(async (req, res) => {
     return res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` }).end('%PDF-1.4\n%%EOF\n')
   }
 
+  // U-071
+  const source = req.method === 'GET' && url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/source$/)?.[1]
+  if (source) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    const q = quotes.get(source)
+    const md = url.searchParams.get('format') === 'md'
+    if (!q?.sourceDocId || md && q.convertStatus !== 'CONVERTED') return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    return res.writeHead(200, { 'Content-Type': md ? 'text/markdown;charset=UTF-8' : 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`견적서.${md ? 'md' : 'pdf'}`)}` }).end(md ? '# 견적서\n' : '%PDF-1.4\n%%EOF\n')
+  }
+
   // U-051. 회신 후보의 품목만 씀
   const asked = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)$/)
   if (asked && req.method === 'GET') {
