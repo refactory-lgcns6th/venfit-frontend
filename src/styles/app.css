@@ -290,6 +290,12 @@ a { color: inherit; text-decoration: none; }
 .evidence form fieldset input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
 .evidence form select { display: block; width: 100%; height: 36px; margin-top: 4px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px; }
 .evidence form select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.evidence .find-rfq { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; margin-top: 8px; }
+.evidence .find-rfq > div { flex: 1; margin: 0; }
+.evidence .find-rfq label { font-size: 13px; color: var(--muted); }
+.evidence .find-rfq input { display: block; width: 100%; height: 36px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px; }
+.evidence .find-rfq input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.evidence .find-rfq > .btn { margin: 0; }
 .evidence form fieldset .link { margin: 4px 0 0 24px; font-size: 13px; }
 .evidence form fieldset label .note { display: block; margin: 2px 0 0; }
 .evidence h3:focus { outline: none; }

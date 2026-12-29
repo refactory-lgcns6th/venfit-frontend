@@ -31,6 +31,17 @@ export const receivedOf = (at: string) => new Date(at).toLocaleString('ko-KR', {
 
 export const labelOf = ({ erpPrNo, snapshot }: Item) => [erpPrNo ?? '구매요청 번호 없음', snapshot?.itemName ?? '품목명 없음', snapshot?.qty != null && `${snapshot.qty} ${snapshot.uom ?? ''}`.trim()].filter(Boolean).join(' · ')
 
+export type Found = { rfqVendorId: string; vendorName: string | null; item: Item }
+export type Detail = { erpPrNo: string | null; lines: { itemName: string | null; requestedQty: number | string | null; requestedUom: string | null; closedAt?: string | null; rfqVendorStatuses?: { rfqVendorId: string; vendorName: string | null; status: string }[] }[] } // U-021에서 쓰는 값
+
+// 회신을 연결할 수 있는 업체. 견적요청을 보냈고 끝나지 않은 품목의 업체만 남김
+const NOT_SENT = ['SELECTED', 'DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REMOVED', 'ENDED']
+export const sentTo = ({ erpPrNo, lines }: Detail): Found[] => lines.filter((l) => !l.closedAt).flatMap((l) => (l.rfqVendorStatuses ?? []).filter((v) => !NOT_SENT.includes(v.status)).map(({ rfqVendorId, vendorName }) =>
+  ({ rfqVendorId, vendorName, item: { erpPrNo, snapshot: { itemName: l.itemName, qty: l.requestedQty, uom: l.requestedUom } } })))
+
+// 고른 업체는 다른 번호를 찾아도 남겨 여러 구매요청에 연결할 수 있게 함
+export const mergeFound = (old: Found[], next: Found[], picked: string[]) => [...old.filter((f) => picked.includes(f.rfqVendorId) && !next.some((n) => n.rfqVendorId === f.rfqVendorId)), ...next]
+
 export const unpicked = (rfqVendorIds: string[], replyType: string) => !rfqVendorIds.length ? '연결할 견적요청을 골라 주세요.' : !replyType ? '회신 종류를 골라 주세요.' : undefined
 
 export const newestFirst = (list: Reply[]) => [...list].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
