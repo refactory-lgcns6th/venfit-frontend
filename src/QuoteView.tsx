@@ -49,7 +49,7 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, onFixed, on
             {file && <p className="note">견적서: {file}</p>}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
             {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={(text) => {
-              toggle.current!.focus() // 다시 읽는 동안 칸이 사라짐
+              toggle.current?.focus() // 다시 읽는 동안 칸이 사라짐. 저장하는 동안 창을 닫았으면 없음
               setSaved(text)
               onFixed()
             }} onGone={onChanged} onSignedOut={onSignedOut} />}

@@ -126,7 +126,7 @@ export function rowsOf(q: Quote, today: string): Row[] {
     const unlike = all.filter((m) => m.mailValue || m.pdfValue) // 양쪽 값이 없으면 담당자가 표시한 불일치
     const prefix = (n: string) => names.length > 1 ? `${NAMES[n]}: ` : ''
     const why = (n: string) => q.fieldStatus[n]?.evidence ? ` 근거: ${q.fieldStatus[n].evidence}` : ''
-    const settled = is('deliveryDate', 'BUYER_CONFIRMED') || is('leadTimeDays', 'BUYER_CONFIRMED') // 납기는 한쪽만 확인하면 됨
+    const settled = is('deliveryDate', 'BUYER_CONFIRMED') || is('leadTimeDays', 'BUYER_CONFIRMED') || (q.leadTimeDays != null && is('leadTimeBasis', 'BUYER_CONFIRMED')) // 납기는 한쪽만 확인하면 됨
     if (!value && !always && !all.length && !names.some((n) => is(n, 'UNVERIFIED'))) return []
     const at = [...new Set(names.map((n) => place(q.sourceLocations[n])).filter(Boolean))].join(', ')
     return [{ label, value: value || (unlike.length ? '본문과 PDF가 달라요' : '확인 안 됨'), notes: [

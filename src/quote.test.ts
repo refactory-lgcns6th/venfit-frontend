@@ -72,6 +72,9 @@ test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 �
   assert.equal(row(marked('unitPrice'), '단가')?.value, '확인 안 됨')
   // 납기일을 확인하면 비운 납기 일수는 더 확인할 것이 아님
   assert.deepEqual(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { deliveryDate: { status: 'BUYER_CONFIRMED', evidence: '메일' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes, ['납기일: 담당자가 확인한 값이에요. 근거: 메일'])
+  for (const name of ['leadTimeDays', 'leadTimeBasis']) assert.deepEqual(row({ fieldStatus: { [name]: { status: 'BUYER_CONFIRMED' }, deliveryDate: { status: 'UNVERIFIED' } } }, '납기')?.notes.filter((n) => /확인 안 됨/.test(n)), [])
+  // 일수 없이 기준만 확인하면 납기는 아직 정해지지 않음
+  assert.ok(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { leadTimeBasis: { status: 'BUYER_CONFIRMED' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes.includes('납기 일수: 확인 안 됨'))
 })
 
 test('고칠 값과 근거가 모두 있어야 저장하고, 맞지 않다고 표시할 때는 값을 보내지 않음', () => {

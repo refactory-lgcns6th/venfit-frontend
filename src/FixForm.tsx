@@ -76,6 +76,7 @@ export function FixForm({ empNo, quote, onSaved, onGone, onSignedOut }: Props) {
                 <input id={id + 'value'} type={['deliveryDate', 'validUntil'].includes(fix.name) ? 'date' : 'text'} inputMode={['finalAmount', 'unitPrice', 'quotedQty', 'moq', 'leadTimeDays'].includes(fix.name) ? 'decimal' : undefined} autoComplete="off" value={fix.value} readOnly={saving} onChange={(e) => change({ ...fix, value: e.target.value })} />
               )}
               {['deliveryDate', 'leadTimeDays'].includes(fix.name) && <p className="note">납기일과 납기 일수는 확인한 쪽만 남아요.</p>}
+              {fix.name === 'leadTimeBasis' && quote.deliveryDate && quote.leadTimeDays != null && <p className="note">확인하면 납기 일수를 쓰고 납기일은 비워요.</p>}
             </div>
           )}
           <div>

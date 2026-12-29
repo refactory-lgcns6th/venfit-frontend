@@ -672,7 +672,7 @@ createServer(async (req, res) => {
       if (name === 'itemMatch') q.itemMatch = { matched: status !== 'MISMATCH' }
       else q[name] = values.get(name)
       if (status === 'BUYER_CONFIRMED' && name === 'deliveryDate') Object.assign(q, { leadTimeDays: null, leadTimeBasis: null, fieldStatus: { ...q.fieldStatus, leadTimeDays: { status: 'UNVERIFIED' }, leadTimeBasis: { status: 'UNVERIFIED' } } })
-      if (status === 'BUYER_CONFIRMED' && name === 'leadTimeDays' && q.deliveryDate) Object.assign(q, { deliveryDate: null, fieldStatus: { ...q.fieldStatus, deliveryDate: { status: 'UNVERIFIED' } } })
+      if (status === 'BUYER_CONFIRMED' && ['leadTimeDays', 'leadTimeBasis'].includes(name) && q.leadTimeDays && q.deliveryDate) Object.assign(q, { deliveryDate: null, fieldStatus: { ...q.fieldStatus, deliveryDate: { status: 'UNVERIFIED' } } })
     }
     q.missingFields = [!q.itemMatch.matched && 'itemMatch', !q.quotedQty && 'quotedQty', !q.uom && 'uom', !q.finalAmount && 'finalAmount', !q.deliveryDate && !q.leadTimeDays && 'delivery', !q.deliveryDate && q.leadTimeDays && !q.leadTimeBasis && 'leadTimeBasis'].filter(Boolean)
     q.status = q.missingFields.length || Number(q.quotedQty) !== 100 || q.uom !== 'EA' ? 'INCOMPLETE' : 'VALID'
