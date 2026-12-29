@@ -3,10 +3,10 @@ import { api, download, goneOf, type ApiError } from './api'
 import { LinkForm } from './LinkForm'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
 
-type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState<{ gone?: string }>()
   const [tries, setTries] = useState(0)
@@ -75,14 +75,14 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && !failed.gone && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
-        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
+        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060)
-function ReplyItem({ reply, here, readOnly, onLinked, onSignedOut }: { reply: Reply; here: string; readOnly: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
+function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { empNo: string; reply: Reply; here: string; readOnly: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -147,7 +147,7 @@ function ReplyItem({ reply, here, readOnly, onLinked, onSignedOut }: { reply: Re
           {mail.bodyText?.trim() ? <p className="mail-text">{mail.bodyText.trim()}</p> : <p className="note">본문에 쓴 글이 없어요.</p>}
         </div>
       )}
-      {open && mail && linkable && <LinkForm mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
+      {open && mail && linkable && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
     </li>
   )
 }

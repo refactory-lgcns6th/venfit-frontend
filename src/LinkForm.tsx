@@ -1,18 +1,22 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { labelOf, TYPES, unpicked, type Candidate, type Item } from './reply'
+import { keepUnsent, unsentOf } from './unsent'
 
-type Props = { mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (rfqVendorIds?: string[]) => void; onSignedOut: () => void }
+type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }
 
-// 어느 견적요청의 회신인지 담당자가 정함(U-062)
-export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOut }: Props) {
+// 어느 견적요청의 회신인지 담당자가 정함(U-062). 아닌 후보는 뺄 수 있음(U-149)
+export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onSignedOut }: Props) {
   const [items, setItems] = useState<Map<string, Item>>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
   const [type, setType] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<string>()
   const [error, setError] = useState<string>()
+  const [ask, setAsk] = useState<{ candidate: Candidate; at: number }>() // 뺄지 묻는 후보
+  const [reason, setReason] = useState('')
+  const sure = useRef<HTMLDialogElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const id = useId()
 
@@ -31,7 +35,7 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
   const missing = unpicked(picked, type)
   const link = async () => {
     if (saving || missing) return
-    setSaving(true)
+    setSaving('연결하고 있어요.')
     setError(undefined)
     try {
       await api('POST', `/received-messages/${encodeURIComponent(mailMessageId)}/links`, { body: { rfqVendorIds: picked, replyType: type } })
@@ -41,7 +45,29 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'ALREADY_ATTRIBUTED') return onLinked()
       setError(message)
-      setSaving(false)
+      setSaving(undefined)
+    }
+  }
+
+  const path = `/received-messages/${encodeURIComponent(mailMessageId)}/candidate-exclusions`
+  const keep = (c: Candidate, text: string) => keepUnsent(empNo, `${path}/${c.rfqVendorId}`, text)
+  // 다시 눌러도 결과가 같음
+  const exclude = async ({ candidate, at }: { candidate: Candidate; at: number }) => {
+    if (Date.now() - at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
+    sure.current!.close()
+    title.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
+    setSaving('후보에서 빼고 있어요.')
+    setError(undefined)
+    try {
+      await api('POST', path, { body: { rfqVendorId: candidate.rfqVendorId, reason: reason.trim() } })
+      keep(candidate, '')
+      onLinked(candidate.rfqVendorId === here ? '이 업체의 회신에서 뺐어요.' : '후보에서 뺐어요. 남은 후보를 확인해 주세요.')
+    } catch (e) {
+      const { code, message } = e as ApiError
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      if (code === 'ALREADY_ATTRIBUTED' || code === 'NOT_FOUND') return onLinked()
+      setError(message)
+      setSaving(undefined)
     }
   }
 
@@ -56,30 +82,50 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
       {items && (
         // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음
         <form className="resolve" aria-label="견적요청에 연결" onSubmit={(e) => e.preventDefault()}>
-          <fieldset disabled={saving}>
+          <fieldset disabled={!!saving}>
             <legend>어느 견적요청의 회신인가요? 여러 개를 고를 수 있어요.</legend>
             {candidates.map((c) => (
-              <label key={c.rfqVendorId}>
-                <input type="checkbox" checked={picked.includes(c.rfqVendorId)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.rfqVendorId] : picked.filter((x) => x !== c.rfqVendorId))} />
-                <span>{labelOf(items.get(c.rfqId)!)}<span className="note">{[c.vendorName ?? '업체명 없음', c.rfqVendorId === here && '지금 보는 견적요청', c.clue, c.conflict].filter(Boolean).join(' · ')}</span></span>
-              </label>
+              <div key={c.rfqVendorId}>
+                <label>
+                  <input type="checkbox" checked={picked.includes(c.rfqVendorId)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.rfqVendorId] : picked.filter((x) => x !== c.rfqVendorId))} />
+                  <span>{labelOf(items.get(c.rfqId)!)}<span className="note">{[c.vendorName ?? '업체명 없음', c.rfqVendorId === here && '지금 보는 견적요청', c.clue, c.conflict].filter(Boolean).join(' · ')}</span></span>
+                </label>
+                <button type="button" className="link" aria-label={`${c.vendorName ?? '업체명 없음'} ${labelOf(items.get(c.rfqId)!)} 후보에서 빼기`} onClick={() => {
+                  setAsk({ candidate: c, at: Date.now() })
+                  setReason(unsentOf(empNo, `${path}/${c.rfqVendorId}`))
+                  sure.current!.showModal()
+                }}>후보에서 빼기</button>
+              </div>
             ))}
           </fieldset>
           <div>
             <label htmlFor={id + 'type'}>회신 종류</label>
-            <select id={id + 'type'} value={type} disabled={saving} onChange={(e) => setType(e.target.value)}>
+            <select id={id + 'type'} value={type} disabled={!!saving} onChange={(e) => setType(e.target.value)}>
               <option value="" disabled>골라 주세요</option>
               {Object.entries(TYPES).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
             </select>
           </div>
           <p id={id + 'why'} className="note">{missing ?? '연결하면 되돌릴 수 없어요.'}</p>
           <div role="status">
-            {saving && <p className="note">연결하고 있어요.</p>}
+            {saving && <p className="note">{saving}</p>}
             {error && <p className="err">{error}</p>}
           </div>
-          <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={saving} onClick={() => void link()} aria-describedby={id + 'why'}>연결하기</button>
+          <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={!!saving} onClick={() => void link()} aria-describedby={id + 'why'}>연결하기</button>
         </form>
       )}
+      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
+        <h2 id={id + 'ask'}>이 후보를 뺄까요?</h2>
+        {ask && items && <p>{ask.candidate.vendorName ?? '업체명 없음'} · {labelOf(items.get(ask.candidate.rfqId)!)}</p>}
+        <p>이 견적요청의 회신이 아닐 때만 빼 주세요. 빼면 되돌릴 수 없어요.{candidates.length === 1 && ' 마지막 후보라 빼면 어느 견적요청에도 연결되지 않은 회신으로 남아요.'}</p>
+        <form onSubmit={(e) => e.preventDefault()}>
+          <div>
+            <label htmlFor={id + 'reason'}>사유</label>
+            <input id={id + 'reason'} value={reason} required autoFocus maxLength={500} autoComplete="off" onChange={(e) => { setReason(e.target.value); keep(ask!.candidate, e.target.value) }} />
+          </div>
+          <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+          <button type="button" className="btn btn-pri" disabled={!reason.trim()} onClick={() => void exclude(ask!)}>후보에서 빼기</button>
+        </form>
+      </dialog>
     </section>
   )
 }
