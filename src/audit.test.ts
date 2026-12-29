@@ -8,7 +8,8 @@ const names = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀'),
 const read = (more: Partial<AuditRecord>) => recordOf({ createdAt: '2026-12-29T01:00:00Z', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'QUOTE', targetId: 't', ...more }, names, me)
 
 test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌', () => {
-  assert.deepEqual(read({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { vendor_id: 1, rfq_vendor_id: 'rv1', version_no: 2 } }), { title: '업체 선정', who: '한지산', lines: ['한빛정밀', '비교표 2번째 버전'] })
+  assert.deepEqual(read({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { vendor_id: 1, rfq_vendor_id: 'rv1', version_no: 2 } }), { title: '업체 선정', who: '한지산', lines: ['한빛정밀'] })
+  assert.deepEqual(read({ kind: 'COMPARISON_CREATED', targetType: 'QUOTE_COMPARISON', detail: { version_no: 3 } }), { title: '견적 비교표 작성', who: '한지산', lines: [] })
   assert.deepEqual(read({ kind: 'RFQ_TARGET_CONFIRMED', detail: { vendor_ids: [1, 2, 3] } }).lines, ['한빛정밀'])
   assert.deepEqual(read({ kind: 'ERP_TRANSFERRED', actorKind: 'TOOL', actor: 'erp.transfer', detail: { receipts: [{ rfq_vendor_id: 'rv1', receipt_no: '80' }, { rfq_vendor_id: 'rv2', receipt_no: '81' }, { rfq_vendor_id: 'rv1' }, { rfq_vendor_id: 'rv2' }] } }), { title: 'ERP 전송 완료', who: '벤핏', lines: ['한빛정밀 접수번호 80', '접수번호 81', '한빛정밀'] })
 })
@@ -31,12 +32,14 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'RFQ_VENDOR', detail: { needs_buyer_reply: false } }, '업체에 답변 완료'],
     [{ targetType: 'MAIL_MESSAGE' }, '회신 후보에서 업체 제외'],
     [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'NEW' }, 'ERP 전송 결과 확인'],
+    [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'RECEIVED', detail: { matched: false } }, 'ERP 전송 결과 확인: 승인한 내용과 다르게 접수됨'],
     [{ targetType: 'EXECUTION', toStatus: 'SUCCEEDED' }, '메일 발송 결과 확인: 보냄'],
     [{ targetType: 'EXECUTION', toStatus: 'NOT_PROCESSED' }, '메일 발송 결과 확인: 보내지 않음'],
     [{ targetType: 'DRAFT_VERSION', detail: { review_rating: 'RISK' } }, '법률 검토 완료: 위험'],
     [{ targetType: 'DRAFT_VERSION', detail: { legal_ack: true } }, '법률 검토 사유 확인'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING' }, '협상 시작'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING', detail: { deadline_action: 'EXTEND' } }, '회신 기한 연장'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'EXTEND' } }, '회신 기한 연장 결정'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NO_REPLY' }, '업체 상태 변경: 미회신'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'PR_DELETED' }, 'ERP에서 삭제됨'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'LINE_DELETED' }, 'ERP에서 삭제됨'],

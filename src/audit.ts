@@ -15,7 +15,7 @@ export type AuditRecord = {
   detail?: Detail
 }
 type Detail = {
-  action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; review_rating?: string; code?: string
+  action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; matched?: boolean; review_rating?: string; code?: string
   reason?: string; end_reason?: string; evidence_note?: string; new_deadline?: string; version_no?: number; receipt_no?: string
   vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string
   fields?: { name: string; status: string }[]
@@ -50,7 +50,6 @@ const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 
 const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '추가 후보 찾기로 결정', REVIEW_RECEIVED: '받은 견적으로 진행' }
 const LATE: Record<string, string> = { ACCEPTED: '늦은 견적 반영', DECLINED: '늦은 견적 제외' }
 
-const VERSION: Record<string, string> = { QUOTE_COMPARISON: '비교표', QUOTE: '견적' }
 const RATING: Record<string, string> = { OK: '문제 없음', CAUTION: '주의', RISK: '위험', UNDETERMINED: '판단 불가' }
 const SENT: Record<string, string> = { SUCCEEDED: '보냄', NOT_PROCESSED: '보내지 않음', FAILED: '보내지 않음', REJECTED: '거절됨' }
 const RECEIPT: Record<string, string> = { RECEIVED: '접수됨', REJECTED: '거절됨', FAILED: '접수되지 않음' }
@@ -60,6 +59,7 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   if (kind === 'DRAFT_CREATED' && actor === 'negotiation.target.propose') return '협상 목표 초안 작성'
   if (kind !== 'STATUS_CHANGED') return KIND[kind] ?? '업무 기록'
   // 상태가 그대로인 기록도 있어 담당자가 한 일을 상태보다 먼저 봄
+  if (d.deadline_action === 'EXTEND' && targetType !== 'RFQ_VENDOR') return '회신 기한 연장 결정' // 업체마다 연장 기록이 따로 있음
   const did = LATE[d.late_decision!] ?? DEADLINE[d.deadline_action!] ?? ACTION[d.action!]
   if (did) return did
   if (d.revoke_requested) return '승인 철회 요청'
@@ -67,7 +67,7 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   if (d.needs_buyer_reply === false) return '업체에 답변 완료'
   if (d.code === 'RECIPIENT_NOT_ALLOWED') return '받는 사람 문제로 메일 발송 막힘'
   if (targetType === 'MAIL_MESSAGE') return '회신 후보에서 업체 제외'
-  if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', RECEIPT[toStatus!])
+  if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', d.matched === false ? '승인한 내용과 다르게 접수됨' : RECEIPT[toStatus!])
   if (targetType === 'EXECUTION') return withResult('메일 발송 결과 확인', SENT[toStatus!])
   if (d.review_rating) return withResult('법률 검토 완료', RATING[d.review_rating])
   if (d.legal_ack) return '법률 검토 사유 확인'
@@ -87,7 +87,8 @@ export function recordOf(r: AuditRecord, names: Map<string | number, string>, me
     who: r.actorKind !== 'USER' ? '벤핏' : r.actor === me.empNo ? me.displayName : r.actor ? `사번 ${r.actor}` : '담당자',
     lines: [
       vendors.filter(Boolean).join(', '),
-      d.version_no && `${VERSION[r.targetType] ?? '초안'} ${d.version_no}번째 버전`,
+      // 비교표 번호는 최종 검토와 이어서 매겨져 몇 번째 비교표인지 알 수 없음
+      d.version_no && r.targetType !== 'QUOTE_COMPARISON' && `${r.targetType === 'QUOTE' ? '견적' : '초안'} ${d.version_no}번째 버전`,
       ...(d.fields ?? []).map((f) => NAMES[f.name] && `${NAMES[f.name]}: ${f.status === 'MISMATCH' ? '맞지 않는 값으로 표시' : '맞는 값 확인'}`),
       ...receipts,
       d.new_deadline && `새 기한 ${receivedOf(d.new_deadline)}`,
