@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newestFirst, notesOf, receivedOf, typeOf, type Reply } from './reply.ts'
+import { labelOf, newestFirst, notesOf, receivedOf, typeOf, unpicked, type Reply } from './reply.ts'
 
 const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
@@ -23,4 +23,15 @@ test('같은 날 온 회신도 시각으로 구분됨', () => {
 test('시간대 표기가 달라도 새것부터 보임', () => {
   const at = (receivedAt: string) => ({ receivedAt }) as Reply
   assert.deepEqual(newestFirst([at('2026-12-28T01:00:00Z'), at('2026-12-28T09:30:00+09:00'), at('2026-12-28T02:00:00Z')]).map((r) => r.receivedAt.slice(11, 16)), ['02:00', '01:00', '09:30'])
+})
+
+test('견적요청과 종류를 모두 골라야 연결함', () => {
+  assert.match(unpicked([], 'QUOTE')!, /견적요청/)
+  assert.match(unpicked(['rv'], '')!, /종류/)
+  assert.equal(unpicked(['rv'], 'QUOTE'), undefined)
+})
+
+test('후보를 구매요청 번호와 품목으로 구분하고, 빠진 값도 알림', () => {
+  assert.equal(labelOf({ erpPrNo: 'PR-1', snapshot: { itemName: '육각볼트', qty: 100, uom: 'EA' } }), 'PR-1 · 육각볼트 · 100 EA')
+  assert.equal(labelOf({ erpPrNo: null, snapshot: null }), '구매요청 번호 없음 · 품목명 없음')
 })

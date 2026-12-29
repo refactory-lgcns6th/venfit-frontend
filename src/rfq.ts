@@ -25,7 +25,7 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     draftId: draft?.draftId,
     rfqVendorId: v.rfqVendorId,
     needsReply: v.needsBuyerReply,
-    mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt), // 보낸 뒤에만 회신이 옴
+    mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt) || !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'ENDED'].includes(v.status), // 발송 결과를 확인하지 못했어도 회신이 올 수 있음
     removable,
   }
 })

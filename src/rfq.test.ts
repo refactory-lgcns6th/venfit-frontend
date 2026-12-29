@@ -21,9 +21,9 @@ test('다시 고른 업체는 닫힌 초안이 아니라 새 초안을 엶', () 
   assert.deepEqual(underway(rfq(again, vendor(2, 'REPLY_WAIT', '2026-12-27T00:00:00Z'))).map((v) => [v.draftId, v.removable]), [['new', true], ['d2', false]])
 })
 
-test('메일을 보낸 업체에서만 회신을 보고, 답변이 필요하면 알림', () => {
+test('메일이 나갔을 수 있는 업체에서만 회신을 보고, 답변이 필요하면 알림', () => {
   const asked = { ...vendor(1, 'REPLIED_NO_QUOTE', '2026-12-27T00:00:00Z'), needsBuyerReply: true }
-  assert.deepEqual(underway(rfq(asked, vendor(2, 'SEND_RESULT_WAIT'))).map((v) => [v.text, v.mailed]), [['회신 있음 · 견적 대기 · 답변 필요', true], ['발송 결과 대기', false]])
+  assert.deepEqual(underway(rfq(asked, vendor(2, 'SEND_RESULT_WAIT'), vendor(3, 'SEND_HOLD'))).map((v) => [v.text, v.mailed]), [['회신 있음 · 견적 대기 · 답변 필요', true], ['발송 결과 대기', true], ['발송 보류', false]])
 })
 
 test('답변을 마친 업체만 답변 필요가 꺼짐', () => {
