@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, download, type ApiError } from './api'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
 
 type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onClose: () => void; onSignedOut: () => void }
@@ -52,7 +52,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
           {needsReply && !answer.done && <p>답변이 필요한 질문이 있어요. 답변은 메일에서 직접 보내 주세요.</p>}
           {answer.saving && <p className="note">저장하고 있어요.</p>}
           {answer.done && <p>답변한 것으로 표시했어요.</p>}
-          {answer.error && <p className="err">{answer.error}</p>}
+          {needsReply && answer.error && <p className="err">{answer.error}</p>}
           {!replies && !failed && <p className="note">회신을 불러오고 있어요.</p>}
           {failed && <p className="err">회신을 불러오지 못했어요.</p>}
           {replies?.length === 0 && <p className="note">아직 받은 회신이 없어요.</p>}
@@ -71,6 +71,7 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
+  const [file, setFile] = useState<{ index?: number; error?: string }>({}) // 받을 수 있는지 확인하는 첨부
   const toggle = useRef<HTMLButtonElement>(null)
   const type = typeOf(reply)
   const when = receivedOf(reply.receivedAt)
@@ -87,11 +88,29 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
     return () => stop.abort()
   }, [open, tries])
 
+  // U-061
+  const take = async (index: number) => {
+    if (file.index !== undefined) return
+    setFile({ index })
+    try {
+      await download(`/received-messages/${encodeURIComponent(reply.mailMessageId)}/attachments/${index}`)
+      setFile({})
+    } catch (e) {
+      const { code, message } = e as ApiError
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      setFile({ error: `${reply.attachments[index]!.name}: ${message}` })
+    }
+  }
+
   return (
     <li>
       <p><b>{type}</b><span className="note">{when}</span></p>
       {notesOf(reply).map((n) => <p key={n}>{n}</p>)}
-      {reply.attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{!a.allowed && ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
+      {reply.attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.index !== undefined} onClick={() => void take(i)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
+      <div role="status">
+        {file.index !== undefined && <p className="note">파일을 확인하고 있어요.</p>}
+        {file.error && <p className="err">{file.error}</p>}
+      </div>
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${open ? '본문 접기' : '본문 보기'}`} onClick={() => setOpen(!open)}>{open ? '본문 접기' : '본문 보기'}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}

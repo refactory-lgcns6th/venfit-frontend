@@ -115,7 +115,7 @@ const receive = (mailMessageId: string, replyType: string | null, receivedAt: st
   ({ mailMessageId, rfqVendorId: 'rv-5' as string | null, vendorName: '동서볼트' as string | null, replyType, processStatus: 'LINKED', receivedAt, isLate: false, afterHandoff: false, quoteIds: [], attachments: [] as object[], sender: 'sales@dongseo.example', subject, bodyText, ...more })
 const received = [
   receive('m-1', 'ACK', '2026-12-27T03:10:00Z', 'RE: 견적요청', '견적요청 잘 받았습니다.\n내일까지 회신드리겠습니다.'),
-  receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec'),
+  receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec', { attachments: [{ name: '도금 규격.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-3', 'QUOTE', '2026-12-28T06:40:00Z', '견적서 송부', '견적서를 첨부합니다.', { isLate: true, attachments: [{ name: '견적서_육각볼트.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '단가표.xlsx', scanStatus: 'BLOCKED', allowed: false, blockedReason: 'PDF 파일만 사용할 수 있습니다.' }] }),
   receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
 ]
@@ -515,6 +515,17 @@ createServer(async (req, res) => {
     await wait(400)
     questionDone ??= new Date().toISOString()
     return json(200, { data: { rfqVendorId: 'rv-5', needsBuyerReply: false, completedAt: questionDone } })
+  }
+
+  // U-061. 질문에 붙은 첨부는 저장소 주소로 넘기고, 견적서는 바로 내려 줌
+  const attachment = url.pathname.match(/^\/api\/v1\/received-messages\/([^/]+)\/attachments\/(\d+)$/)
+  if (req.method === 'GET' && (attachment || url.pathname === '/files/mock.pdf')) {
+    if (attachment && !loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const file = attachment ? received.find((r) => r.mailMessageId === attachment[1])?.attachments[Number(attachment[2])] as { name: string; allowed: boolean } | undefined : { name: '도금 규격.pdf', allowed: true }
+    await wait(300)
+    if (!file?.allowed) return fail('NOT_FOUND', '첨부를 찾을 수 없습니다.')
+    if (attachment?.[1] === 'm-2') return res.writeHead(302, { Location: `http://localhost:${process.env.PORT ?? 8080}/files/mock.pdf` }).end()
+    return res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` }).end('%PDF-1.4\n%%EOF\n')
   }
 
   // U-059, U-060. PR-2026-1002의 다섯째 업체만 회신했음

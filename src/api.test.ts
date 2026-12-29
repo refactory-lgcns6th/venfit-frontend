@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, download, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -25,6 +25,21 @@ test('쓰기 요청에만 CSRF 헤더를 붙임', async () => {
 test('명세 형식 오류는 코드와 문구를 그대로 전함', async () => {
   reply(401, '{"error":{"code":"AUTH_REQUIRED","message":"로그인이 필요합니다."}}')
   await assert.rejects(api('GET', '/me'), { code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.' })
+})
+
+test('받을 수 있는 파일만 새 탭에서 받고, 새 탭이 막히면 알림', async () => {
+  const opened: string[] = []
+  let tab: object | null = {}
+  Object.assign(globalThis, { window: { open: (url: string) => { opened.push(url); return tab } } })
+  mock.method(globalThis, 'fetch', async () => ({ ok: false, type: 'opaqueredirect', body: null })) // 저장소 주소로 넘어가는 응답
+  await download('/f/0')
+  assert.deepEqual(opened, ['/api/v1/f/0'])
+  tab = null
+  await assert.rejects(download('/f/0'), { code: 'BLOCKED' })
+  mock.restoreAll()
+  reply(423, '{"error":{"code":"SCAN_PENDING","message":"검사하고 있습니다."}}')
+  await assert.rejects(download('/f/0'), { code: 'SCAN_PENDING' })
+  assert.equal(opened.length, 2)
 })
 
 test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () => {
