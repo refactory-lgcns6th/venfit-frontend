@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRead, lockedOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -13,7 +13,7 @@ test('유효한 견적과 쓸 수 없는 견적을 이유와 함께 구분함', 
   assert.equal(standingOf(quote), '최종 금액과 납기를 확인한 유효한 견적이에요.')
   assert.equal(standingOf({ ...quote, isLatest: false }), '유효한 견적이지만 최신 견적으로 정해지지 않았어요.')
   assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: ['finalAmount', 'delivery', 'delivery'] }), '아직 유효한 견적이 아니에요. 확인이 필요한 항목: 최종 금액, 납기')
-  assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: null }), '아직 유효한 견적이 아니에요.')
+  assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: null }), '아직 유효한 견적이 아니에요. 수량과 단위가 요청한 것과 같은지 확인해 주세요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'PENDING', sourceSelectionRequired: true }), 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'BLOCKED' }), '첨부가 막혀 견적을 읽지 않았어요.')
   assert.equal(new Set(['VALID', 'SUPERSEDED', 'VERSION_CONFIRM_WAIT', 'EXTRACT_FAILED', 'REVIEWING', 'INCOMPLETE'].map((status) => standingOf({ ...quote, status }))).size, 6)
@@ -61,6 +61,29 @@ test('견적서로 고를 수 있는 PDF만 보이고, 읽지 못한 견적은 �
   assert.deepEqual(pick({ status: 'EXTRACT_FAILED', sourceDocId: 'a' }), ['a', 'b'])
   assert.deepEqual(pick({ status: 'SUPERSEDED', sourceDocId: 'a' }), [])
   assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isRead({ status })), [true, false, false])
-  assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }), '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.')
-  assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }), '제외된 업체입니다.')
+  assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }, 'PDF를'), '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.')
+  assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }, '값을'), '제외된 업체입니다.')
+})
+
+test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 함께 보임', () => {
+  const marked = (name: string) => ({ mismatches: [{ name, mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }], fieldStatus: { [name]: { status: 'MISMATCH', evidence: '전화로 확인' } } })
+  assert.deepEqual(row({ finalAmount: null, ...marked('finalAmount') }, '최종 금액'), { label: '최종 금액', value: '확인 안 됨', notes: ['담당자가 맞지 않는 값으로 표시했어요. 근거: 전화로 확인'] })
+  assert.deepEqual(row(marked('itemMatch'), '품목'), { label: '품목', value: '육각볼트 M8', notes: ['품목 일치: 담당자가 맞지 않는 값으로 표시했어요. 근거: 전화로 확인'] })
+  assert.equal(row(marked('unitPrice'), '단가')?.value, '확인 안 됨')
+  // 납기일을 확인하면 비운 납기 일수는 더 확인할 것이 아님
+  assert.deepEqual(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { deliveryDate: { status: 'BUYER_CONFIRMED', evidence: '메일' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes, ['납기일: 담당자가 확인한 값이에요. 근거: 메일'])
+})
+
+test('고칠 값과 근거가 모두 있어야 저장하고, 맞지 않다고 표시할 때는 값을 보내지 않음', () => {
+  const fix = { name: 'finalAmount', status: 'BUYER_CONFIRMED' as const, value: ' 180,000 ', evidence: ' 전화로 확인 ' }
+  assert.equal(lackOf(fix), undefined)
+  assert.match(lackOf({ ...fix, name: '' })!, /항목/)
+  assert.match(lackOf({ ...fix, status: undefined })!, /골라/)
+  assert.match(lackOf({ ...fix, value: ' ' })!, /값/)
+  assert.match(lackOf({ ...fix, evidence: ' ' })!, /근거/)
+  assert.equal(lackOf({ ...fix, status: 'MISMATCH', value: '' }), undefined)
+  assert.deepEqual(patchOf(fix), { fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED', value: '180,000', evidence: '전화로 확인' }] })
+  assert.deepEqual(patchOf({ ...fix, status: 'MISMATCH' }), { fields: [{ name: 'finalAmount', status: 'MISMATCH', evidence: '전화로 확인' }] })
+  assert.equal(patchOf({ ...fix, name: 'itemMatch', value: '' }).fields[0]!.value, true)
+  assert.deepEqual(['VALID', 'INCOMPLETE', 'VERSION_CONFIRM_WAIT', 'SUPERSEDED', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => fixable({ status })), [true, true, true, false, false, false])
 })

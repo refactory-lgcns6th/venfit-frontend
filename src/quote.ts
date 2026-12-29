@@ -28,7 +28,7 @@ export type Quote = {
   priceTerms?: string | null
   paymentTerms?: string | null
   validUntil?: string | null
-  fieldStatus: Record<string, { status?: string } | undefined>
+  fieldStatus: Record<string, { status?: string; evidence?: string } | undefined>
   sourceLocations: Record<string, string | { mail?: string; pdf?: string } | undefined>
   missingFields: string[] | null
   mismatches: Mismatch[]
@@ -50,7 +50,7 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
   if (q.sourceSelectionRequired) return 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.'
   if (q.status === 'REVIEWING') return '벤핏이 견적 내용을 확인하고 있어요.'
   const missing = [...new Set(q.missingFields ?? [])].map((f) => MISSING[f] ?? f)
-  return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ''}`
+  return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ' 수량과 단위가 요청한 것과 같은지 확인해 주세요.'}`
 }
 
 // 견적서로 고를 수 있는 PDF. 읽지 못한 견적만 같은 PDF로도 다시 읽음
@@ -59,13 +59,29 @@ export const pickableOf = (q: Pick<Quote, 'status' | 'sourceDocId' | 'sourceCand
 export const isRead = ({ status }: Pick<Quote, 'status'>) => !['REVIEWING', 'EXTRACT_FAILED'].includes(status)
 
 const LOCKED: Record<string, string> = {
-  SOURCE_SELECTION_LOCKED: '최종 검토나 ERP 전송에 쓴 견적이라 PDF를 바꿀 수 없어요. 지금 견적을 그대로 써요.',
-  ALREADY_SELECTED: '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.',
-  LINE_CLOSED: '끝난 업무라 PDF를 바꿀 수 없어요.',
+  SOURCE_SELECTION_LOCKED: '최종 검토나 ERP 전송에 쓴 견적이라',
+  ALREADY_SELECTED: '업체를 이미 선정한 품목이라',
+  LINE_CLOSED: '끝난 업무라',
 }
-export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>) => LOCKED[code] ?? message
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
 
-const NAMES: Record<string, string> = { rawItemText: '품목', itemMatch: '품목 일치', quotedQty: '수량', uom: '단위', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문' }
+// 담당자가 고칠 수 있는 항목이기도 함
+export const NAMES: Record<string, string> = {
+  itemMatch: '품목 일치', rawItemText: '품목', quotedQty: '수량', uom: '단위', finalAmount: '최종 금액', unitPrice: '단가', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문',
+  moq: '최소 주문', priceTerms: '가격 조건', paymentTerms: '결제 조건', validUntil: '유효기한', vendorQuoteNo: '견적번호',
+}
+
+// U-127로 보낼 값. 칸을 비워 둔 채로도 쓰던 글로 남김
+export type Fix = { name: string; status?: 'BUYER_CONFIRMED' | 'MISMATCH'; value: string; evidence: string }
+export const fixable = (q: Pick<Quote, 'status'>) => isRead(q) && q.status !== 'SUPERSEDED'
+export function lackOf(f: Fix) {
+  if (!f.name) return '고칠 항목을 골라 주세요.'
+  if (!f.status) return '맞는 값을 확인했는지, 맞지 않는 값인지 골라 주세요.'
+  if (f.status === 'BUYER_CONFIRMED' && f.name !== 'itemMatch' && !f.value.trim()) return '확인한 값을 넣어 주세요.'
+  return f.evidence.trim() ? undefined : '확인한 근거를 써 주세요.'
+}
+export const patchOf = ({ name, status, value, evidence }: Fix) => ({ fields: [{ name, status, ...(status === 'BUYER_CONFIRMED' && { value: name === 'itemMatch' || value.trim() }), evidence: evidence.trim() }] })
+
 const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
 const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
 const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
@@ -106,18 +122,23 @@ export function rowsOf(q: Quote, today: string): Row[] {
     ['견적번호', ['vendorQuoteNo'], agreed('vendorQuoteNo', q.vendorQuoteNo), false],
   ]
   return rows.flatMap(([label, names, value, always, extra]) => {
-    const unlike = q.mismatches.filter((m) => names.includes(m.name))
-    if (!value && !always && !unlike.length && !names.some((n) => is(n, 'UNVERIFIED'))) return []
+    const all = q.mismatches.filter((m) => names.includes(m.name))
+    const unlike = all.filter((m) => m.mailValue || m.pdfValue) // 양쪽 값이 없으면 담당자가 표시한 불일치
+    const prefix = (n: string) => names.length > 1 ? `${NAMES[n]}: ` : ''
+    const why = (n: string) => q.fieldStatus[n]?.evidence ? ` 근거: ${q.fieldStatus[n].evidence}` : ''
+    const settled = is('deliveryDate', 'BUYER_CONFIRMED') || is('leadTimeDays', 'BUYER_CONFIRMED') // 납기는 한쪽만 확인하면 됨
+    if (!value && !always && !all.length && !names.some((n) => is(n, 'UNVERIFIED'))) return []
     const at = [...new Set(names.map((n) => place(q.sourceLocations[n])).filter(Boolean))].join(', ')
     return [{ label, value: value || (unlike.length ? '본문과 PDF가 달라요' : '확인 안 됨'), notes: [
       ...unlike.flatMap((m) => [
-        names.length > 1 && `${NAMES[m.name]}: 본문과 PDF가 달라요`,
+        names.length > 1 && `${prefix(m.name)}본문과 PDF가 달라요`,
         m.mailValue && `메일 본문: ${shown(m.name, m.mailValue, q.uom)}${m.mailLocation ? ` (${m.mailLocation})` : ''}`,
         m.pdfValue && `PDF: ${shown(m.name, m.pdfValue, q.uom)}${m.pdfLocation ? ` (${m.pdfLocation})` : ''}`,
       ]),
-      ...names.map((n) => !!value && names.length > 1 && is(n, 'UNVERIFIED') && `${NAMES[n]}: 확인 안 됨`),
+      ...all.map((m) => !unlike.includes(m) && `${prefix(m.name)}담당자가 맞지 않는 값으로 표시했어요.${why(m.name)}`),
+      ...names.map((n) => !!value && names.length > 1 && is(n, 'UNVERIFIED') && !(label === '납기' && settled) && `${prefix(n)}확인 안 됨`),
       extra,
-      names.some((n) => is(n, 'BUYER_CONFIRMED')) && '담당자가 확인한 값이에요.',
+      ...names.map((n) => is(n, 'BUYER_CONFIRMED') && `${prefix(n)}담당자가 확인한 값이에요.${why(n)}`),
       !!value && at && `위치: ${at}`,
     ].filter((n) => !!n) as string[] }]
   })

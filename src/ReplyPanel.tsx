@@ -13,6 +13,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
   const [tries, setTries] = useState(0)
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
+  const [fixes, setFixes] = useState(0) // 한 견적을 고치면 다른 견적의 상태도 바뀔 수 있음
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
@@ -83,14 +84,14 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
-        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
+        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} fixes={fixes} onFixed={() => { setFixes((n) => n + 1); onLinked() }} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
-export function ReplyItem({ empNo, reply, here, readOnly, closed, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
+export function ReplyItem({ empNo, reply, here, readOnly, closed, fixes = 0, onFixed = () => {}, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; fixes?: number; onFixed?: () => void; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -147,7 +148,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, onLinked, onSi
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
       {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
       {!unlinked && files}
-      {!unlinked && !!reply.quoteIds.length && <QuoteView quoteIds={reply.quoteIds} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
+      {!unlinked && !!reply.quoteIds.length && <QuoteView empNo={empNo} quoteIds={reply.quoteIds} label={`${when} ${type}`} readOnly={readOnly || !!closed} fixes={fixes} onFixed={onFixed} onChanged={onLinked} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}

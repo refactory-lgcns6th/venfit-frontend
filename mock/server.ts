@@ -648,6 +648,37 @@ createServer(async (req, res) => {
     return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
   }
 
+  // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄
+  const fixing = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/fields$/)?.[1]
+  if (req.method === 'PATCH' && fixing) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { fields } = await readJson(req) as { fields: { name: string; status: string; value?: string | true; evidence?: string }[] }
+    await wait(400)
+    const q = quotes.get(fixing) as Record<string, any> | undefined
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    if (['SUPERSEDED', 'REVIEWING', 'EXTRACT_FAILED'].includes(q.status)) return fail('VALIDATION_FAILED', '값을 보완하거나 불일치로 표시할 수 없는 견적 상태입니다.')
+    const digits = { finalAmount: 2, unitPrice: 2, quotedQty: 3, moq: 3, leadTimeDays: 0 } as Record<string, number>
+    const values = new Map<string, unknown>()
+    for (const f of fields) {
+      if (!f.evidence || (f.status === 'BUYER_CONFIRMED' && !f.value)) return fail('EVIDENCE_REQUIRED', '확정 값과 근거가 모두 필요합니다.')
+      const number = Number(String(f.value).replaceAll(',', ''))
+      if (f.status === 'BUYER_CONFIRMED' && f.name in digits && !(number > 0)) return fail('VALIDATION_FAILED', f.name === 'finalAmount' ? '원화 최종 금액 형식이 올바르지 않습니다.' : '수량 형식이 올바르지 않습니다.')
+      values.set(f.name, f.status === 'MISMATCH' ? null : f.name === 'leadTimeDays' ? number : f.name in digits ? number.toFixed(digits[f.name]) : f.value)
+    }
+    for (const { name, status, evidence } of fields) {
+      q.fieldStatus = { ...q.fieldStatus, [name]: { status, evidence } }
+      q.mismatches = [...q.mismatches.filter((m: { name: string }) => m.name !== name), ...(status === 'MISMATCH' ? [{ name, mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }] : [])]
+      if (name === 'itemMatch') q.itemMatch = { matched: status !== 'MISMATCH' }
+      else q[name] = values.get(name)
+      if (status === 'BUYER_CONFIRMED' && name === 'deliveryDate') Object.assign(q, { leadTimeDays: null, leadTimeBasis: null, fieldStatus: { ...q.fieldStatus, leadTimeDays: { status: 'UNVERIFIED' }, leadTimeBasis: { status: 'UNVERIFIED' } } })
+      if (status === 'BUYER_CONFIRMED' && name === 'leadTimeDays' && q.deliveryDate) Object.assign(q, { deliveryDate: null, fieldStatus: { ...q.fieldStatus, deliveryDate: { status: 'UNVERIFIED' } } })
+    }
+    q.missingFields = [!q.itemMatch.matched && 'itemMatch', !q.quotedQty && 'quotedQty', !q.uom && 'uom', !q.finalAmount && 'finalAmount', !q.deliveryDate && !q.leadTimeDays && 'delivery', !q.deliveryDate && q.leadTimeDays && !q.leadTimeBasis && 'leadTimeBasis'].filter(Boolean)
+    q.status = q.missingFields.length || Number(q.quotedQty) !== 100 || q.uom !== 'EA' ? 'INCOMPLETE' : 'VALID'
+    return json(200, { data: { quoteId: fixing, fieldStatus: q.fieldStatus, missingFields: q.missingFields, status: q.status } })
+  }
+
   // U-070
   const quoteId = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)$/)?.[1]
   if (req.method === 'GET' && quoteId) {
