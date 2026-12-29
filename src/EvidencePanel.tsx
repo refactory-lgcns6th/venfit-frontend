@@ -4,10 +4,10 @@ import { whenOf } from './conversations'
 import { TradeHistory } from './TradeHistory'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, type Evidence, type Vendor } from './recommend'
 
-type Props = { lineId: string; evalRunId: string; vendor: Vendor; onClose: () => void; onSignedOut: () => void }
+type Props = { lineId: string; evalRunId: string; vendor: Vendor; onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 // U-041. 표에서 보던 추천 결과의 근거를 보여 주려고 evalRunId를 함께 보냄
-export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut }: Props) {
+export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSignedOut }: Props) {
   const [found, setFound] = useState<Evidence>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<string>()
@@ -28,9 +28,12 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onClose, onSignedOut 
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        setGone(goneOf(e, '이 근거를'))
-        if (goneOf(e, '')) setFound(undefined)
+        const text = goneOf(e, '이 근거를')
+        setGone(text)
         setState('failed')
+        if (!text) return
+        setFound(undefined)
+        onGone()
       },
     )
     return () => stop.abort()

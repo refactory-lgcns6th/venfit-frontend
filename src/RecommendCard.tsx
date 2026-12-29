@@ -257,10 +257,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
       <div role="status">
-        {!!drafting.length && !draft.stuck && <p>{drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.</p>}
+        {!!drafting.length && !draft.stuck && !hidden && <p>{drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.</p>}
         {rfq === undefined && !rfqFailed && pickable && !!chosen.length && <p className="note">견적요청 상태를 불러오고 있어요.</p>}
         {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
-        {unseen && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
+        {unseen && !hidden && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && !hidden && <p className="err">{draft.stuck.text}</p>}
         {rfqFailed && !hidden && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
@@ -268,7 +268,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
       {excluded && <p className="note">제외한 업체: {excluded}</p>}
       <div role="status">
-        {more.task && !more.stuck && !state && <p>추가 후보를 찾고 있어요. 지금까지 추천한 업체는 그대로 있어요.</p>}
+        {more.task && !more.stuck && !state && !hidden && <p>추가 후보를 찾고 있어요. 지금까지 추천한 업체는 그대로 있어요.</p>}
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !hidden && <p className="err">{more.stuck.text}</p>}
@@ -292,7 +292,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => {
+      {shown && <EvidencePanel lineId={lineId} {...shown} onGone={reload} onClose={() => {
         setShown(undefined)
         if (!document.activeElement?.matches('.why .link')) box.current!.focus({ preventScroll: true }) // 보는 동안 표가 바뀌어 누른 버튼이 사라짐
       }} onSignedOut={onSignedOut} />}
