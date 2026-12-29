@@ -93,7 +93,7 @@ const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', QUOTED: 'DONE', QUOTE_REVIEW: 'DONE', NO_REPLY: 'DONE', REPLIED_NO_QUOTE: 'DONE', ENDED: 'CLOSED' }
-const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
+const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', REJECTED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
 type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
 const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
@@ -108,7 +108,7 @@ const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품�
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; deadlines: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED']] : []), deadlines: new Map(n === 1025 ? [[4, new Date(Date.now() - 86400_000).toISOString()]] : []), readyAt: 0, ids: [], reads: 0 }
+  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : []), deadlines: new Map(n === 1025 ? [[4, new Date(Date.now() - 86400_000).toISOString()]] : []), readyAt: 0, ids: [], reads: 0 }
   rfqs.set(n, rfq)
   if (rfq.ids.length && Date.now() >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -118,6 +118,12 @@ const rfqOf = (n: number) => {
     rfq.ids = []
   }
   return rfq
+}
+// 통지 메일은 번호에 9000을 더한 견적요청의 메일로 둠
+const noticeOf = (n: number, vendorId: number) => {
+  const state = n < 9000 && rfqs.has(n + 9000) ? rfqOf(n + 9000).made.get(vendorId) : undefined
+  const id = `d-${n + 9000}-${vendorId}`
+  return state ? [{ draftId: id, kind: 'NOTICE_MAIL', status: mailStatus[state] ?? (rejects.get(id) === (mails.get(id)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: mailStatus[state] === 'DONE' ? '2026-12-28T02:00:00Z' : null }] : []
 }
 const receive = (mailMessageId: string, replyType: string | null, receivedAt: string, subject: string, bodyText: string, more = {}) =>
   ({ mailMessageId, rfqVendorId: 'rv-5' as string | null, vendorName: '동서볼트' as string | null, replyType, processStatus: 'LINKED', receivedAt, isLate: false, afterHandoff: false, quoteIds: [] as string[], attachments: [] as object[], sender: 'sales@dongseo.example', subject, bodyText, ...more })
@@ -471,6 +477,27 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
 
+  // U-125. PR-2026-1013에서 씀. 사유에 '중단'을 쓰면 초안을 만들지 못하고 '유실'을 쓰면 접수한 뒤 응답이 없음
+  const notices = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)\/notice-drafts$/)
+  if (notices && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { rfqVendorIds, reason } = await readJson(req) as { rfqVendorIds: string[]; reason: string }
+    await wait(300)
+    const n = [...rfqs].find(([, r]) => r.rfqId === notices[1])?.[0]
+    if (!n || !closed.has(n)) return fail(n ? 'VALIDATION_FAILED' : 'NOT_FOUND', '구매요청이나 품목행이 삭제된 견적요청만 통지할 수 있습니다.')
+    if (!key || !rfqVendorIds.length || !reason?.trim()) return fail(key ? rfqVendorIds.length ? 'REASON_REQUIRED' : 'NO_TARGET_SELECTED' : 'VALIDATION_FAILED', '업체와 사유를 입력해 주세요.')
+    const rfq = rfqOf(n + 9000)
+    if (rfq.key !== key) [rfq.key, rfq.taskRunId, rfq.readyAt, rfq.ids, rfq.stopped] = [key, randomUUID(), Date.now() + 3000, rfqVendorIds.map((id) => Number(id.slice(3))), reason.includes('중단')]
+    if (reason.includes('유실') && !rfq.late) {
+      rfq.late = true
+      return res.destroy()
+    }
+    return json(202, { data: { draftIds: rfqVendorIds.map((id) => `d-${n + 9000}-${id.slice(3)}`), taskRunId: rfq.taskRunId } })
+  }
+
   // U-063. 연장만 함. 사유에 '선정'을 쓰면 그사이 업체를 정한 것으로 봄
   const decision = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)\/deadline-decisions$/)
   if (decision && req.method === 'POST') {
@@ -509,7 +536,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), ...noticeOf(n, vendorId), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -591,7 +618,7 @@ createServer(async (req, res) => {
     const check = n === 1020 && vendorId !== 2 && first && req.method === 'GET' ? 'CHECK_FAILED' : vendorId === 3 ? 'VENDOR_NOT_REGISTERED' : vendorId === 2 && mails.get(id)?.to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
     const changed = n === 1002 && vendorId === 3 // 승인한 뒤 고친 초안
     const terms = [rfq.conditions.deliveryPlace && `- 납품 장소: ${rfq.conditions.deliveryPlace}`, rfq.conditions.paymentTerms && `- 결제 조건: ${rfq.conditions.paymentTerms}`].filter(Boolean)
-    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: '[견적요청] 육각볼트 M8 100개', body: [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
+    const written = { versionNo: changed ? 2 : 1, to: vendorId === 3 ? [] : [`sales${vendorId}@example.com`], subject: n > 9000 ? '[안내] 육각볼트 M8 견적요청 취소' : '[견적요청] 육각볼트 M8 100개', body: n > 9000 ? '구매요청이 취소되어 견적을 더 준비하지 않으셔도 됩니다.' : [`${vendorNames[vendorId]} 담당자님, 안녕하세요.`, '', '아래 품목의 견적을 요청드립니다.', '', '- 품목: 육각볼트 M8', '- 수량: 100 EA', ...terms, `- 회신 기한: ${new Date(rfq.replyDeadline).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`, '', '귀사 양식의 PDF 견적서로 회신해 주시면 됩니다.', '', '감사합니다.'].join('\n') }
     const hash = `hash-${id}-${(mails.get(id) ?? written).versionNo}`
     if (req.method === 'POST') {
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
@@ -621,7 +648,7 @@ createServer(async (req, res) => {
       sends.set(key, send)
       rfq.made.set(vendorId, 'SEND_RESULT_WAIT')
       await wait(1000)
-      send.status = n === 1020 && vendorId === 1 && first ? 'FAILED' : (n === 1022 && vendorId === 2) || (n === 1023 && first) ? 'UNKNOWN' : 'SUCCEEDED'
+      send.status = n > 9000 && mails.get(id)?.subject.includes('실패') ? 'REJECTED' : n === 1020 && vendorId === 1 && first ? 'FAILED' : (n === 1022 && vendorId === 2) || (n === 1023 && first) ? 'UNKNOWN' : 'SUCCEEDED'
       rfq.made.set(vendorId, sentState[send.status]!)
       if (n === 1022 && vendorId === 1 && first) return res.destroy()
       return json(202, { data: sends.get(key) })
@@ -641,8 +668,8 @@ createServer(async (req, res) => {
     }
     const now = mails.get(id) ?? written
     return json(200, { data: {
-      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : 'APPROVAL_WAIT'), holdReason: null, needsReapproval: changed, priceCutRequested: false, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
+      draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
+      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: false, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, legalReview: null,
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
   }

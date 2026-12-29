@@ -1,19 +1,19 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { keyFor } from './hold'
-import { checkedOf, editOf, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsure, type Edit, type Found, type Mail, type Send } from './mail'
+import { checkedOf, editOf, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, resolutionOf, resolvedOf, resolvePath, sentOf, unsentOfKind, unsure, type Edit, type Found, type Mail, type Send } from './mail'
 import { ResolveForm } from './ResolveForm'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
-type Props = { empNo: string; name: string; draftId: string; readOnly: boolean; closed?: string; /* 끝난 업무면 그 이유 */ onRemove?: () => void; onSent: () => void; /* 발송 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; name: string; what?: string; draftId: string; readOnly: boolean; closed?: string; /* 끝난 업무면 그 이유 */ onRemove?: () => void; onSent: () => void; /* 발송 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 const keys = new Map<string, string>() // 승인의 요청 키. 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
 const renewed = new Set<string>() // 이미 새 요청 키를 쓰게 한 실패 이력. 뒤이은 승인의 응답을 못 받았을 때 또 바꾸지 않게 함
 const ended = new Set<string>() // ERP에서 종결돼 다시 승인할 수 없는 초안. 메일 조회로는 알 수 없어 닫았다 다시 열어도 남게 함
 
 // 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
-export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, onSent, onClose, onSignedOut }: Props) {
+export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnly, closed, onRemove, onSent, onClose, onSignedOut }: Props) {
   const [mail, setMail] = useState<Mail>()
   const [send, setSend] = useState<Send | 'failed'>() // 지금 판의 마지막 발송
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
@@ -124,7 +124,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
     const about = keyOf(m)
     let again = false // 나가지 않은 것이 확실할 때만 다음 승인을 새 요청으로 보냄
     try {
-      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo: m.versionNo, approvedPayloadHash: m.payloadHash }, idempotencyKey: keyFor(keys, about) })).status)
+      const sent = sentOf((await api<{ status: string }>('POST', `${path}/approve`, { body: { versionNo: m.versionNo, approvedPayloadHash: m.payloadHash }, idempotencyKey: keyFor(keys, about) })).status, m.kind)
       again = !!sent.error
       return sent
     } catch (e) {
@@ -203,7 +203,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
-        <h2 id={id}>{name} 견적요청 메일</h2>
+        <h2 id={id}>{name} {what} 메일</h2>
         <button type="button" className="btn btn-sec" onClick={() => box.current!.close()}>닫기</button>
       </header>
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
@@ -216,8 +216,9 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
           {state === 'failed' && <p className="err">{gone?.text ?? (mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.')}</p>}
           {notice?.waiting && !said && !doing && <p>메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.</p>}
           {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
-          {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
-          {mail?.holdReason && <p>보류 중이에요. 사유: {mail.holdReason}</p>}
+          {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.{unsentOfKind(mail!.kind)}</p>}
+          {notice?.empty && <p>아직 내용이 없는 초안이에요. 이 창을 닫고 초안을 다시 만들어 주세요.</p>}
+          {notice?.hold && <p>보류 중이에요. 사유: {notice.hold}</p>}
           {closed && <p>{closed}</p>}
           {over && !closed && !said?.error && notice?.unsent && <p>ERP에서 종결된 구매요청이라 이 메일은 보낼 수 없어요.</p>}
           {!closed && !over && notice?.rejected && <p>거절한 초안이에요. 고쳐서 저장하면 다시 승인할 수 있어요.</p>}
@@ -226,7 +227,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
         </div>
         {(!gone || gone.again) && (state === 'failed' || notice?.uncertain || lost) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setSaid(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {editing && (
-          <form aria-label="메일 고치기" onSubmit={(e) => { e.preventDefault(); if (!locked) void save(mail!.payloadHash, editing) }}>
+          <form aria-label="메일 고치기" onSubmit={(e) => { e.preventDefault(); if (!locked) void save(mail!.payloadHash!, editing) }}>
             <div>
               <label htmlFor={id + 'to'}>받는 사람</label>
               <input {...field('to')} type="email" required={!!mail!.to.length} autoComplete="off" onKeyDown={noEnter} />
@@ -243,7 +244,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
             <button type="button" className="btn btn-sec" disabled={!!doing} onClick={() => { change(); setSaid(undefined); body.current!.focus() }}>고치지 않기</button>
           </form>
         )}
-        {mail && notice && (!editing || moved) && (
+        {mail && notice && !notice.empty && (!editing || moved) && (
           <>
             {moved && <h3>지금 저장된 메일</h3>}
             <dl>
