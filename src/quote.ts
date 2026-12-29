@@ -86,6 +86,17 @@ export function lackOf(f: Fix) {
 }
 export const patchOf = ({ name, status, value, evidence }: Fix) => ({ fields: [{ name, status, ...(status === 'BUYER_CONFIRMED' && { value: name === 'itemMatch' || value.trim() }), evidence: evidence.trim() }] })
 
+// U-074. 값이 없거나 확인되지 않은 항목. needed는 먼저 골라 둘 항목. 유효한 견적에 꼭 필요하거나 본문과 PDF가 다름
+export function askableOf(q: Quote) {
+  const missing = (q.missingFields ?? []).map((f) => f === 'delivery' ? 'deliveryDate' : f)
+  const dated = !missing.includes('deliveryDate') && (!!q.deliveryDate || q.leadTimeDays != null) // 납기는 납기일과 일수 가운데 하나면 됨
+  return Object.keys(NAMES).flatMap((name) => {
+    const needed = missing.includes(name) || q.mismatches.some((m) => m.name === name)
+    const absent = !['itemMatch', 'deliveryRaw', 'leadTimeDays', 'leadTimeBasis'].includes(name) && !(name === 'deliveryDate' && dated) && !q[name as keyof Quote]
+    return needed || absent || q.fieldStatus[name]?.status === 'UNVERIFIED' ? [{ name, needed }] : []
+  })
+}
+
 export const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
 export const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
 const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
