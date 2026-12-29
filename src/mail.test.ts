@@ -8,6 +8,7 @@ test('받는 사람에 할 일이 있을 때만 알림', () => {
   assert.equal(noticeOf(mail({})).recipient, undefined)
   assert.equal(noticeOf(mail({ recipientCheck: 'NOT_APPLICABLE' })).recipient, undefined)
   assert.match(noticeOf(mail({ to: [], recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient!, /받는 사람을 넣어야/)
+  assert.match(noticeOf(mail({ to: [], recipientCheck: 'CHECK_FAILED' })).recipient!, /확인하지 못했어요. 받는 사람을 넣어야/)
   assert.match(noticeOf(mail({ to: [], recipientCheck: 'VENDOR_NOT_REGISTERED' })).recipient!, /거래처와 담당자 이메일/)
   assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient, undefined)
   assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'CHECK_FAILED' })).uncertain, false)
