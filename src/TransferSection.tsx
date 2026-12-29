@@ -7,7 +7,7 @@ import { unsure } from './mail'
 import { excludedOf, type Targets } from './select'
 import { ReceiptForm } from './ReceiptForm'
 import { ResendForm } from './ResendForm'
-import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
+import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
@@ -91,6 +91,17 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return '보낼 목록에서 뺐어요.'
   }, unsentOf)
 
+  // U-130. 목록만 만들고 보내지 않음. 앞선 전송은 그대로 두고 새 전송이 생겨 전부 다시 읽음
+  const add = (rfqVendorId: string) => run('추가로 보낼 목록을 만들고 있어요.', list![0], async () => {
+    const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-drafts`
+    try {
+      await api('POST', path, { body: { rfqVendorIds: [rfqVendorId] }, idempotencyKey: keyFor(keys, path + rfqVendorId + list!.length) })
+    } finally {
+      setTries((n) => n + 1)
+    }
+    return '추가로 보낼 목록을 만들었어요. 아직 보내지 않았어요.'
+  }, unaddedOf)
+
   // U-131
   const send = (t: Transfer, { versionNo, payloadHash }: Targets) => run('ERP로 보내고 있어요.', t, async (path) => {
     const body = { versionNo, approvedPayloadHash: payloadHash }
@@ -98,6 +109,8 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return resentOf(status)
   }, unsentOf)
 
+  const active = list?.some((t) => !['DONE', 'CLOSED'].includes(t.status)) ?? false
+  const addable = active || !list ? [] : addableOf(list)
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
       <h3 id={id}>ERP 전송 결과</h3>
@@ -108,7 +121,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
       {!list && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!list?.length && <AfterQuotes lineId={lineId} round={round} active={list.some((t) => !['DONE', 'CLOSED'].includes(t.status))} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
+      {!!list?.length && <AfterQuotes lineId={lineId} round={round} active={active} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
+      {!!addable.length && (
+        <div>
+          <p>ERP 거래처로 등록되지 않아 보내지 않은 업체가 있어요. 그사이 등록됐으면 추가로 보낼 수 있어요.</p>
+          {addable.map((v) => <p key={v.rfqVendorId}><button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void add(v.rfqVendorId)}>{v.vendorName} 추가로 보낼 목록 만들기</button></p>)}
+        </div>
+      )}
       {list?.map((t, i) => (
         <div key={t.draftId}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>

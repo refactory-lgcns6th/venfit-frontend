@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keptOut, missingOf, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
+import { addableOf, keptOut, missingOf, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
 
-const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
+const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', rfqVendorId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
 
 test('접수 결과를 구분하고, 확인하지 못한 것을 접수나 거절로 말하지 않음', () => {
   assert.equal(receiptOf(of({ matched: true, receiptNo: '8017', revision: 1 })), 'ERP가 접수했어요 · 접수번호 8017 · ERP 견적 1판')
@@ -56,4 +56,16 @@ test('다시 보낸 결과를 모르면 접수됐다고 하지 않음', () => {
   for (const s of ['EXECUTING', 'PARTIAL']) assert.match(resentOf(s), /아직 확인하지 못했어요/)
   assert.match(unsentOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
   assert.match(unsentOf({ code: 'VERSION_MISMATCH', message: 'x' }), /다시 준비/)
+})
+
+test('거래처가 아니라서 빠졌고 접수되지 않은 업체만 추가로 보냄', () => {
+  const out = (id: string, reason: string) => ({ rfqVendorId: id, vendorName: id, reason })
+  const list = [
+    { excluded: [out('b', '이번에는 제외')], receipts: [] },
+    { excluded: [], receipts: [{ ...of({ matched: true }), rfqVendorId: 'a' }] },
+    { excluded: [out('a', 'ERP_UNREGISTERED'), out('b', 'ERP_UNREGISTERED'), out('c', 'NO_VALID_QUOTE')], receipts: [{ ...of({ status: 'REJECTED' }), rfqVendorId: 'b' }] },
+  ]
+  assert.deepEqual(addableOf(list).map((v) => v.rfqVendorId), ['b'])
+  assert.match(unaddedOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
+  assert.match(unaddedOf({ code: 'VENDOR_NOT_REGISTERED', message: 'x' }), /만들지 않았어요/)
 })

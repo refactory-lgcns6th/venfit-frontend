@@ -4,7 +4,7 @@ import { unsure } from './mail.ts'
 import { EXCLUDED, type Targets } from './select.ts'
 
 // U-097
-export type Receipt = { handoffReceiptId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
+export type Receipt = { handoffReceiptId: string; rfqVendorId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
 export type Transfer = { draftId: string; status: string; approvedAt?: string | null; completedAt?: string | null; receipts: Receipt[]; excluded: { rfqVendorId: string; vendorName: string; reason: string }[] }
 
 // 백엔드가 전송 직전에 막은 것. ERP가 거절한 것이 아님
@@ -115,5 +115,24 @@ const UNSENT: Record<string, string> = {
   BUYER_HOLD: '보류 중인 업무라 처리하지 않았어요. 재개한 뒤 다시 시도해 주세요.',
   ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 보내지 않았어요.',
 }
+// ERP 거래처가 아니라서 빠졌고 아직 접수되지 않은 업체(U-130). 새 전송부터 봐서 나중에 다른 이유로 빠진 업체도 남김
+export const addableOf = (list: Pick<Transfer, 'excluded' | 'receipts'>[]) => {
+  const done = new Set(list.flatMap((t) => t.receipts.filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)))
+  const out = list.flatMap((t) => t.excluded).filter((e) => e.reason === 'ERP_UNREGISTERED' && !done.has(e.rfqVendorId))
+  return [...new Map(out.map((e) => [e.rfqVendorId, e])).values()]
+}
+
+const UNADDED: Record<string, string> = {
+  VENDOR_NOT_REGISTERED: '아직 ERP 거래처로 등록되지 않은 업체라 목록을 만들지 않았어요.',
+  ALREADY_COMPLETED: '이미 ERP에 접수된 업체라 목록을 만들지 않았어요.',
+  NO_VALID_QUOTE: '보낼 수 있는 최신 견적이 없어 목록을 만들지 않았어요. 회신에서 견적 내용을 확인해 주세요.',
+  TRANSFER_IN_PROGRESS: '끝나지 않은 전송이 있어 목록을 만들지 않았어요.',
+  ERP_NOT_READY: 'ERP가 지금 이 견적을 받을 수 없는 상태라 목록을 만들지 않았어요.',
+  ERP_UNAVAILABLE: 'ERP에 연결하지 못해 목록을 만들지 않았어요. 잠시 뒤 다시 시도해 주세요.',
+  LINE_CLOSED: '끝난 업무라 목록을 만들지 않았어요.',
+}
+export const unaddedOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
+  ? '목록을 만들었는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 다시 눌러도 목록이 두 개 생기지 않아요.' : UNADDED[e.code] ?? e.message
+
 export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
   ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : UNSENT[e.code] ?? e.message
