@@ -63,7 +63,8 @@ export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
 
 const DELETED: Record<string, string> = { LINE_DELETED: 'ERP에서 이 품목이 삭제돼 끝난 업무예요.', PR_DELETED: 'ERP에서 구매요청이 삭제돼 끝난 업무예요.' }
 // U-022. 끝나지 않은 품목에는 두 값이 없음
-export const closedOf = ({ closedReason, closedAt }: { closedReason?: string; closedAt?: string }) =>
+export type Closed = { closedReason?: string; closedAt?: string }
+export const closedOf = ({ closedReason, closedAt }: Closed) =>
   closedReason && `${DELETED[closedReason] ?? '끝난 업무예요.'}${closedAt ? ` 삭제 시각: ${receivedOf(closedAt)}` : ''}`
 
 // 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음

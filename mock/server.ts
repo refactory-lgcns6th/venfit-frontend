@@ -36,6 +36,7 @@ const paused = new Set<string>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; hold: boolean; specs?: unknown; requestedDeliveryDate?: string | null }
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
+const deletedTargets = new Set<string>()
 const vendors = ['한빛정밀', '대성기공']
 // 품목마다 견적요청을 만든 업체. PR-2026-2001은 품목이 둘이고, PR-2026-2005는 아직 없음. 셋째 업체는 보내기 전임
 const sentVendors = (i: number, n: number) => i === 4 ? [] : [['한빛정밀', 'REPLY_WAIT'], ['대성기공', 'NO_REPLY'], ['새론테크', 'DRAFT_APPROVAL_WAIT']].map(([vendorName, status], v) => ({ rfqVendorId: `rv-${2001 + i}-${n}-${v}`, vendorId: v + 1, vendorName, status }))
@@ -238,6 +239,14 @@ createServer(async (req, res) => {
     }
   }
 
+  // U-021, U-022. 보류하다 삭제된 것으로 나온 대상의 이유만 돌려줌
+  const deleted = url.pathname.match(/^\/api\/v1\/(purchase-requests|purchase-request-lines)\/([^/]+)$/)
+  if (deleted && req.method === 'GET' && deletedTargets.has(deleted[2]!)) {
+    const line = deleted[1] === 'purchase-request-lines'
+    const closed = { closedReason: line ? 'LINE_DELETED' : 'PR_DELETED', closedAt: new Date().toISOString() }
+    return json(200, { data: line ? closed : { lines: [closed] } })
+  }
+
   const hold = url.pathname.match(/^\/api\/v1\/(purchase-requests|purchase-request-lines)\/([^/]+)\/(hold|resume)$/)
   if (hold && req.method === 'POST') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -253,7 +262,10 @@ createServer(async (req, res) => {
     if (before) return before.body === body ? json(200, { data: before.data }) : fail('IDEMPOTENCY_CONFLICT', '같은 키로 다른 요청을 보냈습니다.')
     if (hold[3] === 'resume' && reason.includes('삭제')) return fail('NOT_RESUMABLE', '끝났거나 삭제된 업무라 재개할 수 없습니다.')
     if (hold[3] === 'resume' && reason.includes('이미')) return fail('NOT_RESUMABLE', '보류 중인 업무가 아닙니다.')
-    if (hold[3] === 'hold' && reason.includes('삭제')) return fail('LINE_CLOSED', '끝났거나 삭제된 업무라 보류할 수 없습니다.')
+    if (hold[3] === 'hold' && reason.includes('삭제')) {
+      deletedTargets.add(hold[2]!)
+      return fail('LINE_CLOSED', '끝났거나 삭제된 업무라 보류할 수 없습니다.')
+    }
     const line = hold[1] === 'purchase-request-lines'
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
