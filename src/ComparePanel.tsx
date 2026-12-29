@@ -38,6 +38,7 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
     void (locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
       if (signal.aborted || !FROZEN[e.code]) throw e
       setLocked(FROZEN[e.code])
+      if (e.code === 'LINE_CLOSED') onGone() // 뒤의 표도 끝난 업무로 바꿈
       return last()
     })).then(
       (data) => {
@@ -55,6 +56,9 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
         setState('failed')
         if (e.code === 'NO_VALID_QUOTE') {
           setFound(undefined)
+          setGone(undefined)
+          if (veiled.current) onGone()
+          veiled.current = false
           return setError('아직 받은 견적이 없어 비교할 수 없어요.')
         }
         const gone = goneOf(e, '이 비교표를')

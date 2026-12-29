@@ -47,7 +47,7 @@ const tasks: [string, string, number, number?, string?][] = [
   ['UPCOMING', 'REPLY_ARRIVED', 3, 50, vendors[0]], ['UPCOMING', 'RECOMMENDATION_DONE', 4, 80], ['NO_DUE', 'NEW_PR', 0], ['NO_DUE', 'RECOMMENDATION_IN_PROGRESS', 5], ['NO_DUE', 'HANDOFF_RESULT', 6],
 ]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
-for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 23 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
+for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 24 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
   const registered = i % 3 !== 0
@@ -106,7 +106,7 @@ const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품�
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1008 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED']] : []), readyAt: 0, ids: [], reads: 0 }
+  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED']] : []), readyAt: 0, ids: [], reads: 0 }
   rfqs.set(n, rfq)
   if (rfq.ids.length && Date.now() >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -683,7 +683,7 @@ createServer(async (req, res) => {
     return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
   }
 
-  // U-072, U-073, U-082. PR-2026-1008에는 여러 업체의 견적이 있음. PR-2026-1013은 끝나기 전에 만든 비교표가 있음
+  // U-072, U-073, U-082. PR-2026-1025에는 여러 업체의 견적이 있음. PR-2026-1013은 끝나기 전에 만든 비교표가 있음
   const comparing = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/comparisons|comparisons\/cmp-(\d+)-(\d+))$/)
   if (comparing) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -695,7 +695,7 @@ createServer(async (req, res) => {
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
       if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
       const { assumedOrderDate } = await readJson(req) as { assumedOrderDate?: string }
-      if (![1002, 1008].includes(n)) return fail('NO_VALID_QUOTE', '받은 견적이 없습니다.')
+      if (![1002, 1025].includes(n)) return fail('NO_VALID_QUOTE', '받은 견적이 없습니다.')
       return json(200, { data: compare(n, assumedOrderDate ?? new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)) })
     }
     const made = comparisons.get(n) ?? []

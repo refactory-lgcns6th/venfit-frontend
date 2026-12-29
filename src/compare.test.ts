@@ -21,7 +21,7 @@ test('유효한 견적의 금액, 입고일과 계산 근거를 보여 줌', () 
 
 test('확인하지 못한 값과 견적이 없는 업체를 구분하고 이유를 붙임', () => {
   const partial = cells({ inclusion: 'REFERENCE_ONLY', inclusionReason: '최종 금액 미확인', finalAmount: null })
-  assert.deepEqual([partial.standing, partial.amount], ['참고만 · 최종 금액 미확인', '확인 안 됨'])
+  assert.deepEqual([partial.standing, partial.amount, partial.terms[0]], ['참고만 · 최종 금액 미확인', '확인 안 됨', '최소 주문 100 (단위 확인 안 됨)'])
   const unclear = cells({ inclusion: 'HOLD', expectedArrivalDate: null, arrivalBasis: { kind: 'UNKNOWN', deliveryRaw: '협의' } })
   assert.deepEqual([unclear.arrival, unclear.basis], ['확인 안 됨', '원문: 협의'])
   const silent = cellsOf({ quoteComparisonRowId: 'r', vendorName: null, inclusion: 'NO_REPLY' }, 'EA', '2026-12-29')

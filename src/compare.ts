@@ -51,7 +51,7 @@ export function cellsOf(r: CompareRow, uom: string, today: string) {
     basis: r.arrivalBasis && basisOf(r.arrivalBasis),
     meets: r.meetsRequestedDate == null ? undefined : r.meetsRequestedDate ? '희망 입고일에 맞아요' : '희망 입고일보다 늦어요',
     terms: [
-      r.moq && `최소 주문 ${amount(r.moq, uom)}`,
+      r.moq && `최소 주문 ${r.inclusion === 'INCLUDED' ? amount(r.moq, uom) : `${amount(r.moq)} (단위 확인 안 됨)`}`, // 유효한 견적만 요청한 단위와 같은 것이 확인됨
       r.priceTerms && `가격 ${r.priceTerms}`,
       r.paymentTerms && `결제 ${r.paymentTerms}`,
       r.validUntil && `유효기한 ${day(r.validUntil)}${r.validUntil < today ? ' · 기한이 지났어요' : ''}`,
