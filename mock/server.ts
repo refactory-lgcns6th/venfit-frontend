@@ -956,8 +956,8 @@ createServer(async (req, res) => {
     return json(202, { data: transfers.get(key) })
   }
 
-  // U-097, U-098. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
-  const sent = url.pathname.match(/^\/api\/v1\/erp-transfers\/(erp-\d+)(\/reconcile)?$/)
+  // U-097, U-098, U-147. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
+  const sent = url.pathname.match(/^\/api\/v1\/erp-transfers\/(erp-\d+)(\/reconcile|\/receipts\/([^/]+)\/resolve)?$/)
   if (sent) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
@@ -968,6 +968,18 @@ createServer(async (req, res) => {
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!req.headers['idempotency-key']) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
     const now = new Date().toISOString()
+    if (sent[3]) {
+      const r = t.receipts.find((x: any) => x.handoffReceiptId === sent[3])
+      if (!r) return fail('NOT_FOUND', '접수 내역을 찾을 수 없습니다.')
+      const { resolution, receiptNo, contentConfirmed, evidenceNote } = await readJson(req) as Record<string, string>
+      if (r.status !== 'UNKNOWN') return fail('ALREADY_COMPLETED', '이미 확정된 접수 건입니다.')
+      if (!evidenceNote || evidenceNote.trim().length < 10) return fail('EVIDENCE_REQUIRED', '수동 해소 근거는 10자 이상 입력해야 합니다.')
+      const received = resolution === 'CONFIRMED_RECEIVED'
+      if (received ? !receiptNo || !contentConfirmed : receiptNo != null || contentConfirmed != null) return fail('VALIDATION_FAILED', '입력값을 확인해 주세요.')
+      Object.assign(r, received ? { status: 'RECEIVED', receiptNo, matched: true } : { status: 'FAILED', rejectReason: 'MANUAL_CONFIRMED_NOT_RECEIVED' })
+      Object.assign(t, received ? { status: 'DONE', completedAt: now } : { status: 'CORRECTION_WAIT' })
+      return json(200, { data: { draftId: t.draftId, handoffReceiptId: r.handoffReceiptId, receiptStatus: r.status, receiptNo: r.receiptNo, erpRevision: null, matched: r.matched, draftStatus: t.status, erpLookupStatus: 'NOT_FOUND', resolvedBy: me.empNo, resolvedAt: now } })
+    }
     t.checks = (t.checks ?? 0) + 1
     for (const r of t.receipts) if (r.status === 'UNKNOWN') Object.assign(r, { lastCheckedAt: now }, t.checks > 1 && { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true })
     if (t.receipts.every((r: any) => r.matched)) Object.assign(t, { status: 'DONE', completedAt: t.completedAt ?? now })
