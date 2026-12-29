@@ -46,7 +46,7 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
   const stages = at && stagesOf(channel, at, got?.row?.stage)
   if (!stages) return null
   const { steps, done } = stages
-  const held = channel === 'BUYER' && !!got?.row?.onHold
+  const held = !!got?.row?.onHold
   return (
     <ol className="stages" aria-label="진행 단계">
       {held && done === steps.length && <li className="stage now held"><i /><span>보류</span></li>}
