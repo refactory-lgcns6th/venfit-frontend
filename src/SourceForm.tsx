@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
-import { lockedOf, pickableOf, isRead, type Quote } from './quote'
+import { lockedOf, pickableOf, isRead, titleOf, type Quote } from './quote'
 
 // 회신에 붙은 PDF 중에서 견적서를 고름(U-146). 같은 요청을 다시 보내도 결과가 같음
 export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; onChanged: (text: string) => void; onSignedOut: () => void }) {
@@ -11,6 +11,7 @@ export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; on
   const box = useRef<HTMLElement>(null)
   const id = useId()
   const files = pickableOf(quote)
+  const again = quote.status === 'EXTRACT_FAILED' ? 'PDF를 골라 다시 읽기' : '다른 PDF로 읽기'
   if (!files.length) return null
 
   const save = async () => {
@@ -20,7 +21,7 @@ export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; on
     setError(undefined)
     try {
       await api('PUT', `/quotes/${encodeURIComponent(quote.quoteId)}/source-selection`, { body: { rawDocId: picked } })
-      onChanged('고른 PDF로 견적을 읽고 있어요. 잠시 뒤 견적 내용을 다시 펼쳐 주세요.')
+      onChanged('고른 PDF로 견적을 읽기 시작했어요. 잠시 뒤 견적 내용을 다시 펼쳐 주세요.')
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
@@ -32,8 +33,8 @@ export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; on
   }
 
   return (
-    <section ref={box} tabIndex={-1} aria-label="견적서 고르기">
-      {!open && <p><button type="button" className="link" onClick={() => { box.current!.focus({ preventScroll: true }); setOpen(true) }}>{quote.status === 'EXTRACT_FAILED' ? 'PDF를 골라 다시 읽기' : '다른 PDF로 읽기'}</button></p>}
+    <section ref={box} tabIndex={-1} aria-label={`${titleOf(quote)} 견적서 고르기`}>
+      {!open && <p><button type="button" className="link" aria-label={`${titleOf(quote)} ${again}`} onClick={() => { box.current!.focus({ preventScroll: true }); setOpen(true) }}>{again}</button></p>}
       {open && (
         <form className="resolve" aria-label="견적서 고르기" onSubmit={(e) => { e.preventDefault(); void save() }}>
           <fieldset disabled={saving}>
