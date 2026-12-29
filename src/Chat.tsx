@@ -294,7 +294,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     <main className="main">
       {/* 대화 정보가 늦게 와도 읽던 글이 밀리지 않게 자리를 먼저 잡음 */}
       {conversationId && (
-        <header className="top">
+        <header className="top" tabIndex={-1}>
           {summary && <h1>{titleOf(summary)}</h1>}
           {summary === null && <p className="top-note" role="status">대화 정보를 불러오지 못했어요.</p>}
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
