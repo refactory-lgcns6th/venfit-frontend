@@ -71,6 +71,12 @@ test('고칠 수 없다는 답을 받으면 바뀐 초안을 기다리되, 정�
   assert.equal(closedFrom(at('CORRECTION_WAIT')), undefined)
 })
 
+test('거절된 뒤 다른 창에서 등록하거나 취소하면 앞선 거절을 버림', () => {
+  const now = (status: string) => { const { state, known, open } = standingOf({ purchaseRequestId: 'p', versionNo: 1, status, lines: [] }, false, { status: 'CORRECTION_WAIT', versionNo: 1 }); return [state, !!known, open] }
+  assert.deepEqual(now('CONFIRM_WAIT'), ['CORRECTION_WAIT', true, true]) // 방금 거절돼 초안을 아직 다시 읽지 않음
+  for (const status of ['REGISTERED', 'CANCELLED', 'DELETED', 'RESULT_WAIT']) assert.deepEqual(now(status), [status, false, false])
+})
+
 test('누른 뒤 초안이 바뀌었으면 등록 버튼과 함께 항상 알림', () => {
   const draft = (versionNo: number, status = 'CONFIRM_WAIT') => ({ purchaseRequestId: 'p', versionNo, status, lines: [] })
   const seen = (...args: Parameters<typeof standingOf>) => { const { canSubmit, changed } = standingOf(...args); return [canSubmit, changed] }

@@ -15,9 +15,12 @@ export function stagesOf(channel: Channel, status: string, stage: string | null 
 
 type At = { status: string; versionNo: number }
 export const FINAL = ['REGISTERED', 'CANCELLED', 'DELETED']
+export const EDITABLE = ['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'CORRECTION_WAIT'] // 등록 전이라 고치거나 취소할 수 있음
+export const WAITING = ['SUBMITTING', 'RESULT_WAIT']
 
 // 등록을 누른 뒤의 상태(seen)는 초안을 다시 읽기 전에 먼저 알게 됨. 끝난 상태가 아니면 같은 버전에만 맞음
 export const statusNow = (draft?: At, seen?: At) => {
   if (draft && FINAL.includes(draft.status)) return draft.status
+  if (draft && WAITING.includes(draft.status) && seen?.status === 'CORRECTION_WAIT') return draft.status // 거절된 뒤 다른 창에서 다시 등록함
   return seen && (FINAL.includes(seen.status) || seen.versionNo === draft?.versionNo) ? seen.status : draft?.status
 }

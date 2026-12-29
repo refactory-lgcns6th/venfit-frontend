@@ -23,6 +23,7 @@ test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 
   assert.equal(statusNow(at('REGISTERED', 1), at('RESULT_WAIT', 1)), 'REGISTERED')
   assert.equal(statusNow(at('CONFIRM_WAIT', 1), at('RESULT_WAIT', 1)), 'RESULT_WAIT')
   assert.equal(statusNow(at('CONFIRM_WAIT', 2), at('RESULT_WAIT', 1)), 'CONFIRM_WAIT')
+  assert.equal(statusNow(at('RESULT_WAIT', 1), at('CORRECTION_WAIT', 1)), 'RESULT_WAIT')
   assert.equal(statusNow(undefined, at('CANCELLED', 1)), 'CANCELLED')
   assert.equal(statusNow(at('CONFIRM_WAIT', 1)), 'CONFIRM_WAIT')
 })

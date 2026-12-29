@@ -60,13 +60,15 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (!['VERSION_MISMATCH', 'NOT_FOUND', 'DRAFT_NOT_EDITABLE', 'LAST_LINE'].includes(code)) return setStatus({ text: message, error: true })
       // 앞선 요청이 됐는데 응답만 못 받았을 수도 있어 먼저 확인하고, 아니면 자동으로 다시 저장하지 않음
-      const next = await onReload(code === 'DRAFT_NOT_EDITABLE' ? closedFrom(draft) : (d) => caughtUp(d, draft))
+      const next = await onReload(code === 'DRAFT_NOT_EDITABLE' ? closedFrom(draft) : code === 'LAST_LINE' ? undefined : (d) => caughtUp(d, draft))
       if (!next) return setStatus({ text: body ? '저장하지 못했어요.' : '삭제하지 못했어요.', error: true })
       const now = next.lines.find((l) => l.purchaseRequestLineId === lineId)
-      if (!now) return onRemoved(body ? `${name}: 그사이 초안에서 삭제돼 저장하지 못했어요.` : `${name}: 초안에서 삭제했어요.`)
-      if (body && !Object.keys(editOf(now, typed).body ?? body).length) return done()
+      // 등록됐거나 ERP에서 삭제된 건은 여기서 지운 것이 아니라 그쪽에서 빠진 것임
+      if (!now && !['REGISTERED', 'DELETED'].includes(next.status)) return onRemoved(body ? `${name}: 그사이 초안에서 삭제돼 저장하지 못했어요.` : `${name}: 초안에서 삭제했어요.`)
+      if (now && body && !Object.keys(editOf(now, typed).body ?? body).length) return done()
       if (!standingOf(next, false).open) {
         onEdit()
+        setStatus(null)
         return onRemoved(`${name}: 그사이 고칠 수 없게 돼 ${body ? '저장' : '삭제'}하지 못했어요.`)
       }
       if (code === 'DRAFT_NOT_EDITABLE') return setStatus({ text: 'ERP의 등록 결과가 확인되지 않아 지금은 고칠 수 없어요. 잠시 뒤 다시 해 주세요.', error: true })

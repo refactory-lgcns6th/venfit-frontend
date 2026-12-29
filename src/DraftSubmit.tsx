@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { whenOf } from './conversations'
 import { nameOf, type Draft } from './draft'
 import { keyFor } from './hold'
+import { WAITING } from './stages'
 import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
 import { useResult } from './useResult'
 
@@ -46,7 +47,8 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
       const moved = failed?.code === 'VERSION_MISMATCH' || failed?.code === 'ALREADY_REGISTERED'
       const pending = now?.status === 'SUBMITTING' || now?.status === 'RESULT_WAIT'
       const clean = what === 'submit' ? !failed : what === 'cancel' && now?.status === 'CANCELLED'
-      const next = moved || (!clean && !pending) ? await onReload(moved || now?.status === 'REGISTERED' ? (d) => caughtUp(d, draft, now) : undefined) : undefined
+      const until = moved || now?.status === 'REGISTERED' ? (d: Draft) => caughtUp(d, draft, now) : now?.status === 'CORRECTION_WAIT' ? (d: Draft) => !WAITING.includes(d.status) : undefined
+      const next = moved || (!clean && !pending) ? await onReload(until) : undefined
       const seen = next?.versionNo ?? versionNo
       // 다시 등록하다 실패하면 조회된 거절이 앞선 요청의 것일 수 있음. 같은 요청 키를 그대로 둠
       const earlier = refused && now?.status === 'CORRECTION_WAIT' && failed && !FIX[failed.code] && failed.code !== 'IDEMPOTENCY_CONFLICT'
