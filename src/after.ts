@@ -20,7 +20,6 @@ export function changesOf({ prevQuoteId, changes }: Pick<AfterQuote, 'prevQuoteI
 }
 
 export function afterOf({ rehandoffDecision }: Pick<AfterQuote, 'rehandoffDecision'>, active: boolean) {
-  if (rehandoffDecision === 'REAPPLY') return '이 견적으로 다시 보내기로 했어요.'
   const wait = active ? ' 끝나지 않은 전송이 있어 지금은 새로 보낼 목록을 만들 수 없어요.' : ''
   return (rehandoffDecision === 'KEEP' ? '보내지 않기로 한 견적이에요.' : '아직 ERP에 보내지 않은 견적이에요.') + wait
 }

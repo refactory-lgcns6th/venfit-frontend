@@ -16,7 +16,6 @@ test('앞선 견적이 없는 것과 바뀐 값을 모르는 것을 구분함', 
 })
 
 test('결정과 진행 중인 전송에 따라 안내가 다름', () => {
-  assert.match(afterOf({ rehandoffDecision: 'REAPPLY' }, true), /다시 보내기로/)
   assert.match(afterOf({ rehandoffDecision: 'KEEP' }, false), /보내지 않기로/)
   assert.match(afterOf({}, true), /끝나지 않은 전송/)
   assert.doesNotMatch(afterOf({}, false), /끝나지 않은 전송/)

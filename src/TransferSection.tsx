@@ -108,7 +108,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
       {!list && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!list?.length && <AfterQuotes lineId={lineId} round={round} active={list.some((t) => !['DONE', 'CLOSED'].includes(t.status))} locked={!!busy} onChanged={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
+      {!!list?.length && <AfterQuotes lineId={lineId} round={round} active={list.some((t) => !['DONE', 'CLOSED'].includes(t.status))} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
       {list?.map((t, i) => (
         <div key={t.draftId}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>

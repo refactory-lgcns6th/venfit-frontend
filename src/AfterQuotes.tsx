@@ -33,7 +33,7 @@ export function AfterQuotes({ lineId, round, active, locked, onChanged, onSigned
     const stop = new AbortController()
     const { signal } = stop
     api<AfterQuote[]>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/post-handoff-quotes`, { signal }).then((data) => {
-      setList(data)
+      setList(data.filter((q) => q.rehandoffDecision !== 'REAPPLY')) // 다시 보내기로 한 견적은 전송 목록에 나옴
       setFailed(false)
     }, (e: ApiError) => {
       if (signal.aborted) return
@@ -92,7 +92,7 @@ export function AfterQuotes({ lineId, round, active, locked, onChanged, onSigned
               <p className="note">{whenOf(q.receivedAt)} 도착</p>
               {changesOf(q).map((text) => <p key={text}>{text}</p>)}
               <p>{afterOf(q, active)}</p>
-              {q.rehandoffDecision !== 'REAPPLY' && !active && <button type="button" className="btn btn-sec" aria-label={`${q.vendorName} 새 견적으로 다시 보내기`} disabled={off} onClick={() => ask(q, true)}>새 견적으로 다시 보내기</button>}
+              {!active && <button type="button" className="btn btn-sec" aria-label={`${q.vendorName} 새 견적으로 다시 보내기`} disabled={off} onClick={() => ask(q, true)}>새 견적으로 다시 보내기</button>}
               {!q.rehandoffDecision && <> <button type="button" className="btn btn-sec" aria-label={`${q.vendorName} 새 견적 보내지 않기`} disabled={off} onClick={() => ask(q, false)}>보내지 않기</button></>}
             </li>
           ))}
