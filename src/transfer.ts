@@ -17,6 +17,29 @@ const NOT_SENT: Record<string, string> = {
   ALREADY_RECEIVED_SAME_QUOTE: '같은 견적이 이미 접수됨',
 }
 
+// 고객사 ERP가 거절한 코드와 전송이 실패한 코드. 백엔드가 받은 그대로 줌
+const REASON: Record<string, string> = {
+  ...EXCLUDED,
+  REQUEST_NOT_APPROVED: 'ERP에서 승인되지 않은 구매요청',
+  PR_NOT_APPROVED: 'ERP에서 승인되지 않은 구매요청',
+  REQUEST_CLOSED: 'ERP에서 종결된 구매요청',
+  PR_ITEM_DELETED: 'ERP에서 삭제된 품목',
+  REQUEST_LINE_NOT_FOUND: 'ERP의 구매요청에 없는 품목',
+  QUOTE_LINE_NOT_FOUND: 'ERP의 견적요청에 없는 품목',
+  RFQ_ITEM_MISMATCH: 'ERP의 견적요청과 품목이 다름',
+  QUOTE_CLOSED: 'ERP에서 견적을 마감함',
+  QUOTE_EXISTS: 'ERP에 이미 등록된 견적이 있음',
+  STALE_REVISION: 'ERP의 견적이 그사이 바뀜',
+  QUOTE_VERSION_CONFLICT: 'ERP의 견적이 그사이 바뀜',
+  QUOTE_INVALID: '견적 내용이 ERP 기준에 맞지 않음',
+  QUOTE_REJECTED: '견적 내용이 ERP 기준에 맞지 않음',
+  VALIDATION_FAILED: '견적 내용이 ERP 형식에 맞지 않음',
+  ERP_FORBIDDEN: 'ERP 권한이 없음',
+  AUTH_REQUIRED: 'ERP 로그인이 끝남',
+  ERP_UNAVAILABLE: 'ERP에 연결하지 못함',
+  BATCH_DEADLINE_EXCEEDED: '제한 시간 안에 보내지 못함',
+}
+
 // 접수를 확인하지 못한 것을 접수나 거절로 단정하지 않음
 export function receiptOf({ status, receiptNo, revision, rejectReason, matched }: Receipt) {
   if (status === 'RECEIVED') return [
@@ -24,7 +47,7 @@ export function receiptOf({ status, receiptNo, revision, rejectReason, matched }
     receiptNo ? `접수번호 ${receiptNo}` : '접수번호는 확인하지 못했어요',
     revision != null && `ERP 견적 ${revision}판`,
   ].filter(Boolean).join(' · ')
-  const why = rejectReason && (NOT_SENT[rejectReason] ?? EXCLUDED[rejectReason] ?? rejectReason)
+  const why = rejectReason && (NOT_SENT[rejectReason] ?? REASON[rejectReason] ?? `사유 코드 ${rejectReason}`)
   if (status === 'REJECTED') return `${rejectReason && NOT_SENT[rejectReason] ? 'ERP로 보내지 않았어요' : 'ERP가 거절했어요'}${why ? ` · ${why}` : ''}`
   if (status === 'FAILED') return rejectReason === 'MANUAL_CONFIRMED_NOT_RECEIVED' ? '담당자가 ERP에 접수되지 않은 것을 확인했어요' : `ERP에 접수되지 않았어요${why ? ` · ${why}` : ''}`
   if (status === 'PENDING') return 'ERP의 답을 기다리고 있어요'
@@ -37,7 +60,7 @@ export const openOf = ({ receipts }: Pick<Transfer, 'receipts'>) => receipts.som
 const STATE: Record<string, string> = {
   APPROVAL_WAIT: '아직 승인하지 않은 전송이에요.',
   EXECUTING: '보낸 견적의 접수 여부를 아직 확인하지 못했어요.',
-  PARTIAL: '보낸 견적 중 일부만 접수된 것을 확인했어요.',
+  PARTIAL: '접수됐는지나 접수된 내용이 맞는지 아직 확인하지 못한 견적이 있어요.',
   CORRECTION_WAIT: '접수되지 않았거나 보낸 내용과 다르게 접수된 견적이 있어요.',
   REPLY_REVIEW_WAIT: '보낸 견적이 모두 접수됐어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
   DONE: '보낸 견적이 모두 접수됐어요.',
