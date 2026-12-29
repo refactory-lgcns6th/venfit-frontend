@@ -73,7 +73,7 @@ export const needsAck = (run: Run) => run.isFallbackModel && !run.fallbackAckAt
 const REFUSED: Record<string, string> = {
   RFQ_ALREADY_SENT: '견적요청을 보내는 중이거나 이미 보낸 업체라 바꿀 수 없어요.',
   FALLBACK_ACK_REQUIRED: '대체 모델이 만든 결과예요. 추천 이유를 먼저 확인해 주세요.',
-  VENDOR_NOT_ELIGIBLE: '지금은 고를 수 없는 업체예요. 바뀐 추천 결과를 확인해 주세요.',
+  VENDOR_NOT_ELIGIBLE: '지금 추천 결과에 없는 업체라 고를 수 없어요. 바뀐 결과를 확인해 주세요.',
   LINE_CLOSED: '끝난 업무라 업체를 바꿀 수 없어요.',
 }
 // 응답을 받지 못하면 저장됐을 수도 있어 다시 누르라고 하지 않음. 시간 초과는 ApiError가 아니라 code가 문자열이 아님

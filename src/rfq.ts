@@ -53,7 +53,7 @@ export function bodyOf(rfq: Rfq | null, vendorIds: number[], { deadline, deliver
 
 const REFUSED: Record<string, string> = {
   NO_TARGET_SELECTED: '초안을 만들 업체가 없어요. 업체를 다시 골라 주세요.',
-  VENDOR_NOT_ELIGIBLE: '고른 업체가 그사이 바뀌었어요. 업체를 다시 확인해 주세요.',
+  VENDOR_NOT_ELIGIBLE: '견적요청 대상에서 빠진 업체가 있어 초안을 만들지 않았어요. 업체를 다시 골라 주세요.',
   RFQ_ALREADY_SENT: '그사이 견적요청을 보내서 구매 조건을 바꿀 수 없어요. 내용을 다시 확인해 주세요.',
   LINE_CLOSED: '끝난 업무라 견적요청을 만들 수 없어요.',
 }
