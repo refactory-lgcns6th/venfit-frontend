@@ -6,7 +6,7 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
+  vendors: { rfqVendorId: string; needsBuyerReply: boolean; vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
 const STATUS: Record<string, string> = {
@@ -21,8 +21,11 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
   return {
     vendorId: v.vendorId,
     name: v.vendorName ?? '업체명 없음',
-    text: removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중', // 메일을 거절해도 업체 상태는 그대로임
+    text: (removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중') + (v.needsBuyerReply ? ' · 답변 필요' : ''), // 메일을 거절해도 업체 상태는 그대로임
     draftId: draft?.draftId,
+    rfqVendorId: v.rfqVendorId,
+    needsReply: v.needsBuyerReply,
+    mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt), // 보낸 뒤에만 회신이 옴
     removable,
   }
 })

@@ -4,6 +4,7 @@ import { EvidencePanel } from './EvidencePanel'
 import { MailPanel } from './MailPanel'
 import { forget, RfqForm } from './RfqForm'
 import { choosable, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { ReplyPanel } from './ReplyPanel'
 import { rejectedOf, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
 
@@ -35,6 +36,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const [refused, setRefused] = useState<string[]>([])
   const [shown, setShown] = useState<{ evalRunId: string; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
   const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string }>() // 메일을 보는 업체
+  const [replies, setReplies] = useState<{ rfqId: string; rfqVendorId: string; name: string; needsReply: boolean }>() // 회신을 보는 업체
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
@@ -173,6 +175,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
+  const replyLink = (v: (typeof sent)[number]) => v.mailed && <> <button type="button" className="link" aria-label={`${v.name} 회신 보기`} aria-haspopup="dialog" onClick={() => setReplies({ rfqId: rfq!.rfqId, rfqVendorId: v.rfqVendorId, name: v.name, needsReply: v.needsReply })}>회신 보기</button></>
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
@@ -202,7 +205,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
                         choose(v, e.target.checked)
                       }} /></label></td>
                     )}
-                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}{mailLink(going)}</span>}</th>
+                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}{mailLink(going)}{replyLink(going)}</span>}</th>
                     <td>{spec.text}{spec.sub && <span>{spec.sub}</span>}</td>
                     <td>{judged.text}{judged.sub && <span>{judged.sub}</span>}</td>
                     <td className="why">{v.reason} <button type="button" className="link" aria-label={`${nameOf(v)} 근거 보기`} aria-haspopup="dialog" onClick={() => setShown({ evalRunId: run.evalRunId, vendor: v })}>근거 보기</button></td>
@@ -225,7 +228,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
           choose(v, false)
         }}>대상에서 빼기</button></p>
       ))}
-      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}</span>)}</p>}
+      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}</span>)}</p>}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
         <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
@@ -259,6 +262,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         choose({ vendorId: mail.vendorId, vendorName: mail.name }, false)
       } : undefined} onClose={() => {
         setMail(undefined)
+        if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
+      {replies && <ReplyPanel {...replies} onClose={() => {
+        setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {shown && <EvidencePanel lineId={lineId} {...shown} onClose={() => {

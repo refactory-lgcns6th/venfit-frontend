@@ -110,6 +110,14 @@ const rfqOf = (n: number) => {
   }
   return rfq
 }
+const receive = (mailMessageId: string, replyType: string | null, receivedAt: string, subject: string, bodyText: string, more = {}) =>
+  ({ mailMessageId, rfqVendorId: 'rv-5' as string | null, vendorName: '동서볼트' as string | null, replyType, processStatus: 'LINKED', receivedAt, isLate: false, afterHandoff: false, quoteIds: [], attachments: [] as object[], sender: 'sales@dongseo.example', subject, bodyText, ...more })
+const received = [
+  receive('m-1', 'ACK', '2026-12-27T03:10:00Z', 'RE: 견적요청', '견적요청 잘 받았습니다.\n내일까지 회신드리겠습니다.'),
+  receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec'),
+  receive('m-3', 'QUOTE', '2026-12-28T06:40:00Z', '견적서 송부', '견적서를 첨부합니다.', { isLate: true, attachments: [{ name: '견적서_육각볼트.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '단가표.xlsx', scanStatus: 'BLOCKED', allowed: false, blockedReason: 'PDF 파일만 사용할 수 있습니다.' }] }),
+  receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
+]
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
@@ -337,7 +345,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: false, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -496,6 +504,20 @@ createServer(async (req, res) => {
     send.externalRef ??= request.messageId ?? null
     rfqOf(n).made.set(vendorId, sentState[send.status]!)
     return json(200, { data: { executionId: send.executionId, status: send.status, messageId: send.externalRef, erpLookupStatus: n === 1023 ? 'FAILED' : 'UNKNOWN', resolvedBy: me.empNo, resolvedAt: new Date().toISOString() } })
+  }
+
+  // U-059, U-060. PR-2026-1002의 다섯째 업체만 회신했음
+  const reply = url.pathname.match(/^\/api\/v1\/(?:rfqs\/([^/]+)\/replies|received-messages\/([^/]+))$/)
+  if (reply && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    if (reply[1]) {
+      const seen = rfqs.get(1002)?.rfqId === reply[1] && url.searchParams.get('rfqVendorId') === 'rv-5'
+      return json(200, { data: seen ? received.map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
+    }
+    const mail = received.find((r) => r.mailMessageId === reply[2])
+    return mail ? json(200, { data: mail }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
   }
 
   // U-117, U-058. PR-2026-1022는 두 번째 확인에서 나간 것으로, PR-2026-1023은 첫 확인에서 나가지 않은 것으로 나옴
