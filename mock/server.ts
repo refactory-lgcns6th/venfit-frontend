@@ -714,6 +714,7 @@ createServer(async (req, res) => {
     const prNo = url.searchParams.get('prNo')
     const n = Number(prNo?.slice(-4)) - 1000 // 대화 목록의 순번
     if (n === 4) return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.')
+    if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
     return json(200, { data: [{ purchaseRequestId: randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
