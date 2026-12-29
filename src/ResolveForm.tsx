@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { missingOf, resolvePath, seoulNow, type Found, type Send } from './mail'
+import { earliestOf, missingOf, resolvePath, seoulNow, type Found, type Send } from './mail'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; send: Send; locked: boolean; onSave: (found: Found) => void }
@@ -32,7 +32,7 @@ export function ResolveForm({ empNo, send, locked, onSave }: Props) {
           {found.sent === true && (
             <div>
               <label htmlFor={id + 'at'}>보낸 시각</label>
-              <input id={id + 'at'} type="datetime-local" max={seoulNow()} value={found.sentAt} readOnly={locked} onChange={(e) => change({ ...found, sentAt: e.target.value })} />
+              <input id={id + 'at'} type="datetime-local" min={earliestOf(send)} max={seoulNow()} value={found.sentAt} readOnly={locked} onChange={(e) => change({ ...found, sentAt: e.target.value })} />
             </div>
           )}
           {found.sent === true && !send.externalRef && (

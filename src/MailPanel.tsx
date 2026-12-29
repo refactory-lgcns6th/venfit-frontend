@@ -132,9 +132,9 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
     const body = resolutionOf(found, of)
     let settled = true
     try {
-      const { status } = await api<{ status: string }>('POST', target, { body, idempotencyKey: keyFor(keys, `${target} ${JSON.stringify(body)}`) })
+      const { status, erpLookupStatus } = await api<{ status: string; erpLookupStatus: string }>('POST', target, { body, idempotencyKey: keyFor(keys, `${target} ${JSON.stringify(body)}`) })
       if (notSent(status)) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
-      return resolvedOf(status, found.sent)
+      return resolvedOf(status, found.sent, erpLookupStatus)
     } catch (e) {
       settled = (e as ApiError).code === 'ALREADY_COMPLETED'
       throw e

@@ -89,7 +89,7 @@ const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING' }
 const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
-type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null }
+type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
 const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
 const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
@@ -433,7 +433,7 @@ createServer(async (req, res) => {
       if (check !== 'MATCHED') return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.')
       if (runOf(n)?.isFallbackModel && !mailAcks.has(version)) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 쓴 메일입니다. 먼저 재확인해 주세요.')
       if (n === 1020 && vendorId === 2 && first) return fail('ERP_NOT_READY', 'ERP에서 구매요청이 최종 승인되지 않았습니다.')
-      const send: Send = { approvalId: randomUUID(), executionId: randomUUID(), status: 'STARTED', targetId: `dv-${version.slice(2)}`, draft: id, action: 'MAIL_SEND', checks: 0, externalRef: n === 1023 ? '4500012' : null }
+      const send: Send = { approvalId: randomUUID(), executionId: randomUUID(), status: 'STARTED', targetId: `dv-${version.slice(2)}`, draft: id, action: 'MAIL_SEND', checks: 0, externalRef: n === 1023 ? '4500012' : null, startedAt: new Date().toISOString() }
       sends.set(key, send)
       rfq.made.set(vendorId, 'SEND_RESULT_WAIT')
       await wait(1000)
