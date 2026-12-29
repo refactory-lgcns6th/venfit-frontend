@@ -11,6 +11,7 @@ import { linkOf, titleOf, type ConversationSummary } from './conversations'
 import { RecommendCard } from './RecommendCard'
 import { StageBar } from './StageBar'
 import { EDITABLE, FINAL, statusNow } from './stages'
+import { piecesOf, type Asked, type Target } from './target'
 import { UnlinkedReplies } from './UnlinkedReplies'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
@@ -19,7 +20,7 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestId?: string; purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[] }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestId?: string; purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[]; asked?: Asked[] }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
@@ -189,6 +190,8 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
+        } else if (type === 'target.choice') {
+          answer((l) => ({ ...l, asked: [...l.asked ?? [], { at: l.text.length, targets: (data as { candidates: Target[] }).candidates }] }))
         } else if (type === 'action.suggested' && channel === 'BUYER' && isHold(data)) {
           answer((l) => ({ ...l, holds: [...l.holds ?? [], data] }))
         } else if (type === 'clarification') {
@@ -311,7 +314,20 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
-                {l.text && <p><span className="sr">벤핏: </span>{l.text}</p>}
+                {piecesOf(l.text, l.asked).map(({ text, targets }, i) => (
+                  <Fragment key={i}>
+                    {text && <p>{i === 0 && <span className="sr">벤핏: </span>}{text}</p>}
+                    {targets && (
+                      <div className="choice" role="group" aria-label="구매요청 고르기">
+                        <ul>
+                          {targets.map((t) => (
+                            <li key={t.purchaseRequestId}><button type="button" disabled={locked || l !== lines.at(-1)} onClick={() => { ask(`구매요청 ${t.erpPrNo}`); thread.current!.parentElement!.querySelector('textarea')!.focus() }}><b>{t.erpPrNo}</b><span>{t.itemNames.join(', ')}</span></button></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </Fragment>
+                ))}
                 {l.missing?.map((m, i) => {
                   const fields = missingOf(stillMissing(freshOf(m), m.purchaseRequestLineId, m.fields))
                   return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>

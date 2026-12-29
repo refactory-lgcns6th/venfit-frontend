@@ -5,6 +5,7 @@
 // '초안'은 구매요청 초안 카드. '완성'을 같이 쓰면 빠진 것이 없고, '늦은'은 옛 버전이 먼저 조회되고, '초안 실패'는 조회 실패
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
+// '되묻기'가 든 문장은 어느 구매요청인지 고르기
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
@@ -291,6 +292,7 @@ createServer(async (req, res) => {
         event('message.delta', { text: part })
         await wait(40)
       }
+      if (text.includes('되묻기')) event('target.choice', { candidates: registered.slice(0, 3).map((r) => ({ purchaseRequestId: r.purchaseRequestId, erpPrNo: r.erpPrNo, itemNames: r.lines.map((l) => l.itemName) })) })
       say('ASSISTANT', answer)
       event('turn.completed', {})
       return res.end()
@@ -618,6 +620,17 @@ createServer(async (req, res) => {
     if (!file?.allowed) return fail('NOT_FOUND', '첨부를 찾을 수 없습니다.')
     if (attachment?.[1] === 'm-2') return res.writeHead(302, { Location: `http://localhost:${process.env.PORT ?? 8080}/files/mock.pdf` }).end()
     return res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` }).end('%PDF-1.4\n%%EOF\n')
+  }
+
+  // U-071
+  const source = req.method === 'GET' && url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/source$/)?.[1]
+  if (source) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    const q = quotes.get(source)
+    const md = url.searchParams.get('format') === 'md'
+    if (!q?.sourceDocId || md && q.convertStatus !== 'CONVERTED') return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    return res.writeHead(200, { 'Content-Type': md ? 'text/markdown;charset=UTF-8' : 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`견적서.${md ? 'md' : 'pdf'}`)}` }).end(md ? '# 견적서\n' : '%PDF-1.4\n%%EOF\n')
   }
 
   // U-051. 회신 후보의 품목만 씀

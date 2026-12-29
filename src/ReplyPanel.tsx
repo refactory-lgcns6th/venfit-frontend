@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, download, goneOf, type ApiError, type Gone } from './api'
+import { api, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
 import { QuoteView, type Shared } from './QuoteView'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
+import { useDownload } from './useDownload'
 
 type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
@@ -105,7 +106,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLink
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
-  const [file, setFile] = useState<{ index?: number; error?: string }>({}) // 받을 수 있는지 확인하는 첨부
+  const file = useDownload(onSignedOut)
   const toggle = useRef<HTMLButtonElement>(null)
   const unlinked = 'candidateBindings' in reply
   const type = unlinked ? reply.subject || '제목 없음' : typeOf(reply)
@@ -130,26 +131,10 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLink
   }, [open, tries])
 
   // U-061
-  const take = async (index: number) => {
-    if (file.index !== undefined) return
-    setFile({ index })
-    try {
-      await download(`/received-messages/${encodeURIComponent(reply.mailMessageId)}/attachments/${index}`)
-      setFile({})
-    } catch (e) {
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setFile({ error: `${attachments[index]!.name}: ${message}` })
-    }
-  }
-
   const files = (
     <>
-      {attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.index !== undefined} onClick={() => void take(i)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
-      <div role="status">
-        {file.index !== undefined && <p className="note">파일을 확인하고 있어요.</p>}
-        {file.error && <p className="err">{file.error}</p>}
-      </div>
+      {attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.busy} onClick={() => void file.take(`/received-messages/${encodeURIComponent(reply.mailMessageId)}/attachments/${i}`, a.name)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
+      {file.status}
     </>
   )
   return (
