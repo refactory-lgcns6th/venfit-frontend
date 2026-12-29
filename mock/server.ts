@@ -28,6 +28,7 @@ type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTAN
 const chats = new Map<string, Message[]>()
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
+let questionDone: string | undefined // 업체 질문에 답변했다고 표시한 때
 
 type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
 const summaries = new Map<string, Summary>()
@@ -345,7 +346,7 @@ createServer(async (req, res) => {
       const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
-      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
+      const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: state === 'REPLY_WAIT' ? '2026-12-27T02:00:00Z' : null }] }))
       return json(200, { data: { purchaseRequestLineId: `line-${n}`, rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
@@ -504,6 +505,16 @@ createServer(async (req, res) => {
     send.externalRef ??= request.messageId ?? null
     rfqOf(n).made.set(vendorId, sentState[send.status]!)
     return json(200, { data: { executionId: send.executionId, status: send.status, messageId: send.externalRef, erpLookupStatus: n === 1023 ? 'FAILED' : 'UNKNOWN', resolvedBy: me.empNo, resolvedAt: new Date().toISOString() } })
+  }
+
+  // U-134
+  if (req.method === 'POST' && url.pathname === '/api/v1/rfq-vendors/rv-5/buyer-reply/complete') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    await wait(400)
+    questionDone ??= new Date().toISOString()
+    return json(200, { data: { rfqVendorId: 'rv-5', needsBuyerReply: false, completedAt: questionDone } })
   }
 
   // U-059, U-060. PR-2026-1002의 다섯째 업체만 회신했음
