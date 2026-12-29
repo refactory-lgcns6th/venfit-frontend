@@ -55,7 +55,7 @@ export const checkedOf = (status: string) =>
       : { text: '아직 발송 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.' }
 
 const REFUSED: Record<string, string> = {
-  VERSION_MISMATCH: '그사이 메일이 바뀌어 보내지 않았어요. 지금 내용을 확인하고 다시 승인해 주세요.',
+  VERSION_MISMATCH: '그사이 메일이 바뀌어 보내지 않았어요. 지금 내용을 확인해 주세요.',
   RECIPIENT_NOT_ALLOWED: '보낼 수 없는 주소라 보내지 않았어요. 받는 사람을 확인해 주세요.',
   BUYER_HOLD: '보류 중인 업무라 보내지 않았어요. 재개한 뒤 다시 승인해 주세요.',
   LINE_CLOSED: '끝난 업무라 보내지 않았어요.',

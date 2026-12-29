@@ -18,7 +18,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
   const path = `/mail-drafts/${encodeURIComponent(draftId)}`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 닫기 전에 고치던 값
   const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
-  const [said, setSaid] = useState<{ text: string; error?: boolean }>()
+  const [said, setSaid] = useState<{ text: string; error?: boolean; revoking?: boolean }>()
   const box = useRef<HTMLDialogElement>(null)
   const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
   const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; path?: string; go: (reason: string) => void }>() // path가 있으면 그 이름으로 남겨 둔 사유도 받음
@@ -70,7 +70,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
   }, [draftId, tries])
 
   // 끝나면 메일을 다시 읽음. 실패해도 이미 처리됐거나 메일의 상태가 바뀌었을 수 있음
-  const run = async (what: string, work: () => Promise<{ text: string; error?: boolean }>, failed: (e: ApiError) => string) => {
+  const run = async (what: string, work: () => Promise<{ text: string; error?: boolean; revoking?: boolean }>, failed: (e: ApiError) => string) => {
     setDoing(what)
     setSaid(undefined)
     try {
@@ -133,14 +133,14 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
       return { text: kind === 'reject' ? '메일을 거절했어요.' : '승인을 철회했어요.' }
     } catch (e) {
       settled = (e as ApiError).code === 'ALREADY_SENT'
+      if (settled && kind === 'revoke') return { text: '이미 나갔을 수 있어서 바로 철회하지 못했어요.', error: true, revoking: true }
       throw e
     } finally {
       if (settled) keepUnsent(empNo, `${path}/${kind}`, '')
       onSent()
     }
   }, (e) => unsure(e) ? `${kind === 'reject' ? '거절이' : '철회가'} 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.`
-    : e.code !== 'ALREADY_SENT' ? e.message
-      : kind === 'reject' ? '이미 발송을 시작했거나 끝난 메일이라 거절할 수 없어요.' : '이미 발송을 시작해서 바로 철회하지 못했어요. 지금 표시된 상태를 확인해 주세요.')
+    : e.code === 'ALREADY_SENT' ? '이미 발송을 시작했거나 끝난 메일이라 거절할 수 없어요.' : e.message)
 
   const confirm = (title: string, text: string, yes: string, go: (reason: string) => void, path?: string) => {
     setAsk({ title, text, yes, at: Date.now(), path, go })
@@ -156,8 +156,8 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
   const moved = editing && editing.base !== mail!.payloadHash
   const locked = !!doing || state === 'loading'
   const field = (name: 'to' | 'subject' | 'body') => ({ id: id + name, value: editing![name], readOnly: locked, onChange: (e: { target: { value: string } }) => change({ ...editing!, [name]: e.target.value }) })
-  // 한글을 조합하는 중의 Enter로 저장되지 않게 함
-  const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }
+  // 한글을 조합하는 중이거나 길게 누른 Enter로 저장되지 않게 함
+  const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.repeat || e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
@@ -167,6 +167,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
         <div ref={live} role="status">
           {said && <p className={said.error ? 'err' : 'note'}>{said.text}</p>}
+          {said?.revoking && notice?.waiting && state === 'done' && <p>철회 요청은 남겼어요. 아직 나가지 않은 메일이면 보내지 않아요. 발송 결과를 확인해 주세요.</p>}
           {doing && <p className="note">{doing}</p>}
           {moved && state === 'done' && <p>고치는 동안 저장된 메일이 바뀌었어요. 아래의 지금 저장된 메일을 확인해 주세요. 저장하면 지금 쓴 내용으로 바뀌어요.</p>}
           {state === 'loading' && <p className="note">메일을 불러오고 있어요.</p>}
@@ -229,7 +230,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
           </>
         )}
       </div>
-      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
+      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => { e.stopPropagation(); setAsk(undefined) } /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id + 'ask'}>{ask?.title}</h2>
         <p>{ask?.text}</p>
         <form onSubmit={(e) => {
