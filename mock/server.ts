@@ -124,12 +124,15 @@ const received = [
   receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec', { attachments: [{ name: '도금 규격.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-3', 'QUOTE', '2026-12-28T06:40:00Z', '견적서 송부', '견적서를 첨부합니다.', { isLate: true, quoteIds: ['q-1'], attachments: [{ name: '견적서_육각볼트.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '단가표.xlsx', scanStatus: 'BLOCKED', allowed: false, blockedReason: 'PDF 파일만 사용할 수 있습니다.' }] }),
   receive('m-6', 'REVISED_QUOTE', '2026-12-28T08:20:00Z', '수정 견적 송부', '수정한 견적서를 첨부합니다.', { quoteIds: ['q-2', 'q-3'], attachments: [{ name: '수정 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '재질 성적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
+  receive('m-7', 'SUPPLEMENT', '2026-12-28T07:40:00Z', '보완 견적', '보완한 견적서와 카탈로그를 첨부합니다.', { quoteIds: ['q-4'], attachments: [{ name: '보완 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '카탈로그.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
   receive('m-5', null, '2026-12-28T02:30:00Z', '견적 드립니다', '요청하신 품목 견적을 보내드립니다.\n확인 부탁드립니다.', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'sales@vendor.example', attachments: [{ name: '견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 후보를 찾지 못한 회신
 ]
-const quote = (quoteId: string, versionNo: number, more: object) => [quoteId, { quoteId, mailMessageId: 'm-6', sourceDocId: 'doc-1', sourceSelectionRequired: false, sourceCandidates: [{ rawDocId: 'doc-1', name: '수정 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-2', name: '재질 성적서.pdf', attachmentIndex: 1 }], blockedAttachments: [], rfqVendorId: 'rv-5', versionNo, prevQuoteId: null, relation: 'REVISED', convertStatus: 'CONVERTED', status: 'VALID', isLatest: false, isFirstValid: false, vendorQuoteNo: 'DS-2612-07', rawItemText: '육각볼트 M8 × 30 SUS304', itemMatch: { matched: true, status: 'MATCHED' }, quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', unitPrice: '1820.00', deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', deliveryRaw: '발주 후 영업일 10일', moq: '100.000', priceTerms: '부가세 별도', paymentTerms: '월말 마감 익월 말 현금', validUntil: '2027-01-31', fieldStatus: { finalAmount: { status: 'VERIFIED' }, leadTimeDays: { status: 'VERIFIED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽 합계' }, leadTimeDays: '1쪽 납기', deliveryRaw: '1쪽 납기' }, missingFields: [], mismatches: [], ...more }] as const
+const quote = (quoteId: string, versionNo: number, more: object): [string, Record<string, unknown>] => [quoteId, { quoteId, mailMessageId: 'm-6', sourceDocId: 'doc-1', sourceSelectionRequired: false, sourceCandidates: [{ rawDocId: 'doc-1', name: '수정 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-2', name: '재질 성적서.pdf', attachmentIndex: 1 }], blockedAttachments: [], rfqVendorId: 'rv-5', versionNo, prevQuoteId: null, relation: 'REVISED', convertStatus: 'CONVERTED', status: 'VALID', isLatest: false, isFirstValid: false, vendorQuoteNo: 'DS-2612-07', rawItemText: '육각볼트 M8 × 30 SUS304', itemMatch: { matched: true, status: 'MATCHED' }, quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', unitPrice: '1820.00', deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', deliveryRaw: '발주 후 영업일 10일', moq: '100.000', priceTerms: '부가세 별도', paymentTerms: '월말 마감 익월 말 현금', validUntil: '2027-01-31', fieldStatus: { finalAmount: { status: 'VERIFIED' }, leadTimeDays: { status: 'VERIFIED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽 합계' }, leadTimeDays: '1쪽 납기', deliveryRaw: '1쪽 납기' }, missingFields: [], mismatches: [], ...more }]
 const amounts = { name: 'finalAmount', mailValue: '205000.00', mailLocation: '4번째 줄', pdfValue: '208000.00', pdfLocation: '1쪽 합계' }
-const quotes = new Map<string, object>([
+const unread = { status: 'REVIEWING', convertStatus: 'PENDING', isLatest: false, isFirstValid: false, vendorQuoteNo: null, rawItemText: null, quotedQty: null, uom: null, finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, priceTerms: null, paymentTerms: null, validUntil: null, fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [] }
+const quotes = new Map([
+  quote('q-4', 4, { ...unread, mailMessageId: 'm-7', relation: 'SUPPLEMENT', sourceDocId: null, sourceSelectionRequired: true, sourceCandidates: [{ rawDocId: 'doc-3', name: '보완 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-4', name: '카탈로그.pdf', attachmentIndex: 1 }] }),
   quote('q-1', 1, { mailMessageId: 'm-3', sourceCandidates: [{ rawDocId: 'doc-1', name: '견적서_육각볼트.pdf', attachmentIndex: 0 }], blockedAttachments: [{ name: '단가표.xlsx', reason: 'PDF 파일만 사용할 수 있습니다.' }], relation: 'ORIGINAL', status: 'INCOMPLETE', finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, paymentTerms: null, validUntil: '2026-12-20', fieldStatus: { finalAmount: { status: 'MISMATCH' }, deliveryRaw: { status: 'MISMATCH' }, unitPrice: { status: 'UNVERIFIED' } }, missingFields: ['finalAmount', 'delivery'], mismatches: [amounts, { name: 'deliveryRaw', mailValue: '협의', mailLocation: '5번째 줄', pdfValue: '추후 안내', pdfLocation: '1쪽 납기' }] }),
   quote('q-2', 2, { status: 'SUPERSEDED', sourceDocId: 'doc-2', finalAmount: null, fieldStatus: {}, sourceLocations: {}, missingFields: ['finalAmount'] }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
@@ -620,6 +623,29 @@ createServer(async (req, res) => {
     if (mail.processStatus !== 'LINK_WAIT') return fail('ALREADY_ATTRIBUTED', '이미 견적요청에 연결된 회신입니다.')
     excluded.add(rfqVendorId)
     return json(200, { data: { mailMessageId: mail.mailMessageId, rfqVendorId, processStatus: 'LINK_WAIT' } })
+  }
+
+  // U-146. 카탈로그는 읽지 못하고, 나머지는 4초 뒤에 읽힘
+  const picking = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/source-selection$/)?.[1]
+  if (req.method === 'PUT' && picking) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { rawDocId } = await readJson(req) as { rawDocId: string }
+    await wait(400)
+    const old = quotes.get(picking)
+    if (!old) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    const file = (old.sourceCandidates as { rawDocId: string; name: string }[]).find((c) => c.rawDocId === rawDocId)
+    if (!file || old.status === 'SUPERSEDED') return fail('VALIDATION_FAILED', '이 회신에 붙은 허용된 PDF만 고를 수 있습니다.')
+    const isNew = ['VALID', 'INCOMPLETE'].includes(old.status as string)
+    const quoteId = isNew ? `q-${quotes.size + 1}` : picking
+    if (isNew) {
+      Object.assign(old, { status: 'SUPERSEDED', isLatest: false })
+      received.find((r) => r.mailMessageId === old.mailMessageId)!.quoteIds.push(quoteId)
+    }
+    const next = { ...old, ...unread, quoteId, versionNo: isNew ? quotes.size + 1 : old.versionNo, sourceDocId: rawDocId, sourceSelectionRequired: false }
+    quotes.set(quoteId, next)
+    setTimeout(() => Object.assign(next, file.name === '카탈로그.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED' } : { status: 'VALID', convertStatus: 'CONVERTED', isLatest: true, rawItemText: '육각볼트 M8 × 30 SUS304', quotedQty: '100.000', uom: 'EA', finalAmount: '179000.00', leadTimeDays: 7, leadTimeBasis: 'CALENDAR_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금' }), 4000)
+    return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
   }
 
   // U-070

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { isRead, lockedOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -51,4 +51,16 @@ test('기한이 지난 견적과 담당자가 확인한 값, 원문 위치를 �
   assert.deepEqual(row({ validUntil: '2026-12-29' }, '유효기한')?.notes, [])
   assert.deepEqual(row({ fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽' } } }, '최종 금액')?.notes, ['담당자가 확인한 값이에요.', '위치: 본문 3번째 줄, PDF 1쪽'])
   assert.deepEqual(row({ sourceLocations: { finalAmount: '1쪽' } }, '최종 금액')?.notes, ['위치: 1쪽'])
+})
+
+test('견적서로 고를 수 있는 PDF만 보이고, 읽지 못한 견적은 같은 PDF로도 다시 읽음', () => {
+  const sourceCandidates = [{ rawDocId: 'a', name: '견적서.pdf' }, { rawDocId: 'b', name: '카탈로그.pdf' }]
+  const pick = (more: Partial<Quote>) => pickableOf({ ...quote, sourceCandidates, ...more }).map((c) => c.rawDocId)
+  assert.deepEqual(pick({ status: 'REVIEWING', sourceDocId: null }), ['a', 'b'])
+  assert.deepEqual(pick({ sourceDocId: 'a' }), ['b'])
+  assert.deepEqual(pick({ status: 'EXTRACT_FAILED', sourceDocId: 'a' }), ['a', 'b'])
+  assert.deepEqual(pick({ status: 'SUPERSEDED', sourceDocId: 'a' }), [])
+  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isRead({ status })), [true, false, false])
+  assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }), '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.')
+  assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }), '제외된 업체입니다.')
 })

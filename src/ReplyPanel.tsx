@@ -4,10 +4,10 @@ import { LinkForm } from './LinkForm'
 import { QuoteView } from './QuoteView'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
-type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, closed, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
@@ -83,14 +83,14 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
-        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
+        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
-export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
+export function ReplyItem({ empNo, reply, here, readOnly, closed, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -147,7 +147,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
       {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
       {!unlinked && files}
-      {!unlinked && !!reply.quoteIds.length && <QuoteView quoteIds={reply.quoteIds} label={`${when} ${type}`} onGone={onLinked} onSignedOut={onSignedOut} />}
+      {!unlinked && !!reply.quoteIds.length && <QuoteView quoteIds={reply.quoteIds} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}

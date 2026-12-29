@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { seoulNow } from './mail'
-import { rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { SourceForm } from './SourceForm'
+import { isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
 
 // 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ quoteIds, label, onGone, onSignedOut }: { quoteIds: string[]; label: string; onGone: (text: string) => void; onSignedOut: () => void }) {
+export function QuoteView({ quoteIds, label, readOnly, onChanged, onSignedOut }: { quoteIds: string[]; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
@@ -20,7 +21,7 @@ export function QuoteView({ quoteIds, label, onGone, onSignedOut }: { quoteIds: 
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '그 견적을')
-      if (gone) return onGone(gone.text)
+      if (gone) return onChanged(gone.text)
       setFailed(true)
     })
     return () => stop.abort()
@@ -43,7 +44,8 @@ export function QuoteView({ quoteIds, label, onGone, onSignedOut }: { quoteIds: 
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
             {file && <p className="note">견적서: {file}</p>}
-            <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>
+            {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
+            {!readOnly && <SourceForm quote={q} onChanged={onChanged} onSignedOut={onSignedOut} />}
           </div>
         )
       })}

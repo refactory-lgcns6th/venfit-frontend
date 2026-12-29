@@ -1,3 +1,4 @@
+import type { ApiError } from './api'
 import { amount } from './draft.ts'
 
 export type Mismatch = { name: string; mailValue: string | null; mailLocation: string | null; pdfValue: string | null; pdfLocation: string | null }
@@ -51,6 +52,18 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
   const missing = [...new Set(q.missingFields ?? [])].map((f) => MISSING[f] ?? f)
   return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ''}`
 }
+
+// 견적서로 고를 수 있는 PDF. 읽지 못한 견적만 같은 PDF로도 다시 읽음
+export const pickableOf = (q: Pick<Quote, 'status' | 'sourceDocId' | 'sourceCandidates'>) =>
+  q.status === 'SUPERSEDED' ? [] : q.sourceCandidates.filter((c) => c.rawDocId !== q.sourceDocId || q.status === 'EXTRACT_FAILED')
+export const isRead = ({ status }: Pick<Quote, 'status'>) => !['REVIEWING', 'EXTRACT_FAILED'].includes(status)
+
+const LOCKED: Record<string, string> = {
+  SOURCE_SELECTION_LOCKED: '최종 검토나 ERP 전송에 쓴 견적이라 PDF를 바꿀 수 없어요. 지금 견적을 그대로 써요.',
+  ALREADY_SELECTED: '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.',
+  LINE_CLOSED: '끝난 업무라 PDF를 바꿀 수 없어요.',
+}
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>) => LOCKED[code] ?? message
 
 const NAMES: Record<string, string> = { rawItemText: '품목', itemMatch: '품목 일치', quotedQty: '수량', uom: '단위', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문' }
 const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
