@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { apiPage, type ApiError } from './api'
+import { apiPage, goneOf, type ApiError } from './api'
 import { whenOf } from './conversations'
 import type { Unlinked } from './reply'
 import { ReplyItem } from './ReplyPanel'
@@ -30,6 +30,7 @@ export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      if (goneOf(e as ApiError, '')) setPage(undefined)
       setFailed((e as ApiError).message)
     }
     setBusy(false)

@@ -31,9 +31,12 @@ test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 
 test('다시 읽지 못하면 같은 구매요청의 앞 결과만 남기고, 권한이 없어졌으면 가림', () => {
   const row = { erpPrNo: 'PR-1' } as RequestRow
   const old = { prNo: 'PR-1', row }
-  assert.deepEqual(missedOf(old, 'PR-1', 'ERP_UNAVAILABLE'), { prNo: 'PR-1', row, failed: true })
+  assert.deepEqual(missedOf(old, 'PR-1', 'ERP_UNAVAILABLE'), { prNo: 'PR-1', row, failed: true, gone: undefined })
   assert.equal(missedOf(old, 'PR-1').row, row)
   assert.equal(missedOf(old, 'PR-2', 'ERP_UNAVAILABLE').row, undefined)
   assert.equal(missedOf(undefined, 'PR-1').row, undefined)
-  for (const code of ['FORBIDDEN', 'NETWORK_NOT_ALLOWED']) assert.equal(missedOf(old, 'PR-1', code).row, undefined)
+  for (const code of ['FORBIDDEN', 'NETWORK_NOT_ALLOWED']) {
+    assert.equal(missedOf(old, 'PR-1', code).row, undefined)
+    assert.match(missedOf(old, 'PR-1', code).gone!.text, /^진행 단계를 /)
+  }
 })

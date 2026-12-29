@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, goneOf, type ApiError } from './api'
+import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
 import { TradeHistory } from './TradeHistory'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, type Evidence, type Vendor } from './recommend'
@@ -10,7 +10,7 @@ type Props = { lineId: string; evalRunId: string; vendor: Vendor; onGone: () => 
 export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSignedOut }: Props) {
   const [found, setFound] = useState<Evidence>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
-  const [gone, setGone] = useState<string>()
+  const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -23,15 +23,16 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
     api<Evidence>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation/vendors/${vendor.vendorId}?${new URLSearchParams({ evalRunId })}`, { signal: stop.signal }).then(
       (data) => {
         setFound(data)
+        setGone(undefined)
         setState('done')
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        const text = goneOf(e, '이 근거를')
-        setGone(text)
+        const gone = goneOf(e, '이 근거를')
+        setGone(gone)
         setState('failed')
-        if (!text) return
+        if (!gone) return
         setFound(undefined)
         onGone()
       },
@@ -49,10 +50,10 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
         <div role="status">
           {state === 'loading' && <p className="note">근거를 불러오고 있어요.</p>}
-          {state === 'failed' && <p className="err">{gone ?? (found ? '최신 근거를 불러오지 못했어요.' : '근거를 불러오지 못했어요.')}</p>}
+          {state === 'failed' && <p className="err">{gone?.text ?? (found ? '최신 근거를 불러오지 못했어요.' : '근거를 불러오지 못했어요.')}</p>}
           {found?.isRefreshing && <p>이 업체의 근거를 새로 모으고 있어요. 아래 내용이 바뀔 수 있어요.</p>}
         </div>
-        {!gone && (state === 'failed' || found?.isRefreshing) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+        {(!gone || gone.again) && (state === 'failed' || found?.isRefreshing) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
         {found && judgments && (
           <>
             <dl>

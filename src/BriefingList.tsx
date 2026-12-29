@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { api, apiPart, type ApiError } from './api'
+import { api, apiPart, goneOf, type ApiError } from './api'
 import { describe, GROUPS, rowsOf, type Briefing, type PurchaseRequest, type Row } from './briefing'
 import { whenOf } from './conversations'
 
@@ -48,6 +48,7 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return signOut()
       setError((e as ApiError).message)
+      if (goneOf(e as ApiError, '')) setData(null)
       if (data) setPrs((old) => ({ ...Object.fromEntries(idsOf(data.rows).map((id) => [id, null])), ...old })) // 읽다가 멈춘 것은 실패로 바꿈
     }
     setBusy(false)
