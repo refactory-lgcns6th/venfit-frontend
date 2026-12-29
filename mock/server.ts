@@ -22,7 +22,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, NO_VALID_QUOTE: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -170,6 +170,15 @@ const compare = (n: number, assumedOrderDate: string) => {
   const plain = (r: object[]) => JSON.stringify(r.map((x) => ({ ...x, quoteComparisonRowId: '' })))
   if (same?.assumedOrderDate === assumedOrderDate && plain(same.rows) === plain(rows)) return same
   made.push({ quoteComparisonId: `cmp-${n}-${made.length + 1}`, versionNo: made.length + 1, item: { erpItemCode: 'VDF-801', itemName: '육각볼트 M8', specs: { category: ['체결 부품'], specList: [{ specName: '길이', unit: 'mm', value: 30 }] } }, basisQty: '100.000', basisUom: 'EA', requestedDeliveryDate, assumedOrderDate, calendarKey: 'KR_DEFAULT:v1', status: 'READY', rows, createdAt: new Date().toISOString() })
+  return made.at(-1)!
+}
+const reviews = new Map<number, Record<string, any>[]>()
+const rankOf = (n: number, basis: Record<string, any>, why: string) => {
+  const able = basis.rows.filter((r: any) => r.inclusion === 'INCLUDED').sort((a: any, b: any) => Number(b.meetsRequestedDate) - Number(a.meetsRequestedDate) || a.finalAmount - b.finalAmount || a.expectedArrivalDate.localeCompare(b.expectedArrivalDate))
+  const rows = [...able, ...basis.rows.filter((r: any) => r.inclusion !== 'INCLUDED')].map((r: any, i) => ({ ...r, quoteComparisonRowId: randomUUID(), meetsRequired: i < able.length, rank: i < able.length ? i + 1 : null, reason: i ? null : '희망 입고일 안에 받을 수 있고 요청한 규격과 수량이 모두 맞음', reasonEvidenceIds: [] }))
+  const made = reviews.get(n) ?? []
+  reviews.set(n, made)
+  made.push({ basis: basis.quoteComparisonId, quoteComparisonId: `rev-${n}-${made.length + 1}`, versionNo: made.length + 1, status: 'READY', rankingBasis: 'BASE', rankingBasisReason: '최근 유효 선정 이력이 3건(10건 미만)으로 기본 순위를 적용했습니다.', isFallbackModel: false, fallbackAckAt: null, earlyDecision: why ? { reason: why } : null, basisQty: basis.basisQty, basisUom: basis.basisUom, selection: null, rows, createdAt: new Date().toISOString() })
   return made.at(-1)!
 }
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
@@ -702,6 +711,36 @@ createServer(async (req, res) => {
     if (comparing[1]) return json(200, { data: made.slice(-1).map(({ quoteComparisonId, versionNo, assumedOrderDate, calendarKey, createdAt }) => ({ quoteComparisonId, versionNo, assumedOrderDate, calendarKey, createdAt })), meta: { nextCursor: null } })
     const found = made[Number(comparing[3]) - 1]
     return found ? json(200, { data: found }) : fail('NOT_FOUND', '비교표를 찾을 수 없습니다.')
+  }
+
+  // U-090, U-091, U-092. 견적이 없는 업체가 있으면 회신 기한 전으로 봄. 사유에 '협상'을 쓰면 협상 중으로 봄. PR-2026-1013은 업체를 선정한 뒤 끝남
+  const reviewing = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/final-reviews|final-reviews\/rev-(\d+)-(\d+))$/)
+  if (reviewing) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    const n = Number(reviewing[1] ?? reviewing[2])
+    if (n === 1013 && !reviews.has(n)) {
+      const review = rankOf(n, compare(n, '2026-12-24'), '')
+      Object.assign(review, { status: 'CONFIRMED', selection: { rfqVendorId: 'rv-1', quoteId: 'q-3', reason: '납기와 품질을 함께 봄', selectedBy: me.empNo, selectedAt: '2026-12-26T06:00:00Z' } })
+    }
+    await wait(500)
+    const made = reviews.get(n) ?? []
+    if (req.method === 'POST') {
+      if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      if (!req.headers['idempotency-key']) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+      if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+      const { basisQuoteComparisonId, earlyDecision } = await readJson(req) as { basisQuoteComparisonId: string; earlyDecision?: { reason?: string } }
+      const basis = comparisons.get(n)?.at(-1)
+      if (basis?.quoteComparisonId !== basisQuoteComparisonId) return fail('REVIEW_VERSION_STALE', '최신 비교표가 아닙니다. 비교표를 다시 확인해 주세요.')
+      const why = earlyDecision?.reason?.trim() ?? ''
+      if (why.includes('협상')) return fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
+      if (!why && basis!.rows.some((r: any) => !r.quoteId)) return fail('REASON_REQUIRED', '회신 기한 전 견적을 받지 못한 업체가 있어 조기 진행 사유가 필요합니다.')
+      const last = made.at(-1)
+      return json(200, { data: last?.basis === basisQuoteComparisonId && (last.earlyDecision?.reason ?? '') === why ? last : rankOf(n, basis!, why) })
+    }
+    if (reviewing[1]) return json(200, { data: made.slice(-1).map(({ quoteComparisonId, versionNo, rankingBasis, status, createdAt }) => ({ quoteComparisonId, versionNo, rankingBasis, status, createdAt })), meta: { nextCursor: null } })
+    const found = made[Number(reviewing[3]) - 1]
+    return found ? json(200, { data: found }) : fail('NOT_FOUND', '최종 검토판을 찾을 수 없습니다.')
   }
 
   // U-128

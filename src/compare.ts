@@ -21,7 +21,6 @@ export type CompareRow = {
 }
 export type Comparison = {
   quoteComparisonId: string
-  versionNo: number
   item: { erpItemCode: string | null; itemName: string | null; specs?: unknown }
   basisQty: string
   basisUom: string
@@ -32,13 +31,16 @@ export type Comparison = {
   createdAt: string
 }
 
-const INCLUSION: Record<string, string> = { INCLUDED: '유효한 견적', REFERENCE_ONLY: '참고만', EXCLUDED: '비교에서 제외', HOLD: '비교 보류', NO_REPLY: '회신 없음' }
+export const INCLUSION: Record<string, string> = { INCLUDED: '유효한 견적', REFERENCE_ONLY: '참고만', EXCLUDED: '비교에서 제외', HOLD: '비교 보류', NO_REPLY: '회신 없음' }
 
 function basisOf({ kind, leadTimeDays, deliveryRaw }: NonNullable<CompareRow['arrivalBasis']>) {
   if (kind === 'FIXED_DATE') return '업체가 정한 날짜'
   if (leadTimeDays != null) return `가정 발주일부터 ${BASIS[kind ?? ''] ?? ''} ${leadTimeDays}일`
   return deliveryRaw && `원문: ${deliveryRaw}`
 }
+
+const meetsOf = (met?: boolean | null) => met == null ? undefined : met ? '희망 입고일에 맞아요' : '희망 입고일보다 늦어요'
+export const arrivalOf = (r: Pick<CompareRow, 'expectedArrivalDate' | 'meetsRequestedDate'>) => [r.expectedArrivalDate && day(r.expectedArrivalDate), meetsOf(r.meetsRequestedDate)]
 
 // 견적이 없는 업체는 값을 비우고, 견적은 있는데 확인하지 못한 값은 확인 안 됨으로 남김
 export function cellsOf(r: CompareRow, uom: string, today: string) {
@@ -49,7 +51,7 @@ export function cellsOf(r: CompareRow, uom: string, today: string) {
     unitPrice: r.unitPrice && `단가 ${won(r.unitPrice)}`,
     arrival: r.expectedArrivalDate ? day(r.expectedArrivalDate) : none,
     basis: r.arrivalBasis && basisOf(r.arrivalBasis),
-    meets: r.meetsRequestedDate == null ? undefined : r.meetsRequestedDate ? '희망 입고일에 맞아요' : '희망 입고일보다 늦어요',
+    meets: meetsOf(r.meetsRequestedDate),
     terms: [
       r.moq && `최소 주문 ${r.inclusion === 'INCLUDED' ? amount(r.moq, uom) : `${amount(r.moq)} (단위 확인 안 됨)`}`, // 유효한 견적만 요청한 단위와 같은 것이 확인됨
       r.priceTerms && `가격 ${r.priceTerms}`,
