@@ -26,6 +26,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
   const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; path?: string; go: (reason: string) => void }>() // path가 있으면 그 이름으로 남겨 둔 사유도 받음
   const [reason, setReason] = useState('')
   const { box: body, live } = useResult(said)
+  const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
 
   const change = (next?: Edit) => {
@@ -62,7 +63,8 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
         setSend(undefined)
         if (data.approvals.length && (noticeOf(data).waiting || noticeOf(data).unsent)) readSend(data)
         setState('done')
-        if (data.status === 'CLOSED' && !closed) onSent() // 그사이 품목이 삭제됐을 수 있어 이유를 다시 읽게 함
+        if (veiled.current || (data.status === 'CLOSED' && !closed)) onSent() // 그사이 품목이 삭제됐을 수 있어 이유를 다시 읽게 함
+        veiled.current = false
         if (edit && isSaved(data, edit)) {
           change()
           setSaid({ text: '저장했어요.' })
@@ -76,6 +78,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
         if (!gone) return
         setMail(undefined)
         setSend(undefined)
+        veiled.current = true
         onSent() // 표도 볼 수 없게 됐을 수 있음
       },
     )

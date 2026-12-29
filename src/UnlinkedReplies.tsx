@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { apiPage, goneOf, type ApiError } from './api'
+import { apiPage, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
 import type { Unlinked } from './reply'
 import { ReplyItem } from './ReplyPanel'
@@ -11,7 +11,7 @@ type Page = { items: Unlinked[]; nextCursor: string | null; partial: boolean }
 export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
   const [page, setPage] = useState<Page>()
   const [busy, setBusy] = useState(true)
-  const [failed, setFailed] = useState<string>() // 다시 읽는 동안에도 남겨 진행 중임을 보임
+  const [failed, setFailed] = useState<Gone>() // 다시 읽는 동안에도 남겨 진행 중임을 보임
   const [said, setSaid] = useState<string>() // 방금 연결했거나 뺀 회신의 안내
   const running = useRef<AbortController>(undefined)
   const section = useRef<HTMLElement>(null)
@@ -30,8 +30,9 @@ export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      if (goneOf(e as ApiError, '')) setPage(undefined)
-      setFailed((e as ApiError).message)
+      const gone = goneOf(e as ApiError, '연결할 회신을')
+      if (gone) setPage(undefined)
+      setFailed(gone ?? { text: `연결할 회신을 불러오지 못했어요. ${(e as ApiError).message}`, again: true })
     }
     setBusy(false)
   }
@@ -44,6 +45,7 @@ export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
   const press = (at: HTMLElement | null, cursor?: string) => {
     if (busy) return
     at?.focus({ preventScroll: true })
+    setSaid(undefined)
     void load(cursor)
   }
   const changed = (to?: string[] | string) => {
@@ -68,8 +70,8 @@ export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
             </ul>
           </>
         )}
-        <div role="status">{(failed || page?.partial) && !items.length && (busy ? <p className="note">연결할 회신을 불러오고 있어요.</p> : <p className="err">연결할 회신을 {!failed && '모두 '}불러오지 못했어요. {failed}</p>)}</div>
-        {(failed || page?.partial) && !items.length && again(section.current)}
+        <div role="status">{(failed || page?.partial) && !items.length && (busy ? <p className="note">연결할 회신을 불러오고 있어요.</p> : <p className="err">{failed?.text ?? '연결할 회신을 모두 불러오지 못했어요.'}</p>)}</div>
+        {(failed ? failed.again : page?.partial) && !items.length && again(section.current)}
       </section>
       <dialog className="evidence" ref={box} aria-labelledby={id} onClose={() => { if (!document.activeElement?.matches('.todo button')) section.current!.focus({ preventScroll: true }) }}>
         <header>
@@ -81,11 +83,11 @@ export function UnlinkedReplies({ empNo, onSignedOut }: Props) {
           {!!items.length && <ul>{items.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here="" readOnly={false} onLinked={changed} onSignedOut={onSignedOut} />)}</ul>}
           {/* 목록이 길어도 누른 버튼 옆에서 보이게 아래에 둠 */}
           <div role="status">
-            {busy ? <p className="note">회신을 불러오고 있어요.</p> : failed && <p className="err">회신을 불러오지 못했어요. {failed}</p>}
+            {busy ? <p className="note">회신을 불러오고 있어요.</p> : failed && <p className="err">{failed.text}</p>}
             {!busy && page?.partial && <p className="note">일부를 불러오지 못했어요. 빠진 회신이 있을 수 있어요.</p>}
             {!busy && !failed && page && !items.length && !page.partial && <p className="note">연결할 회신이 없어요.</p>}
           </div>
-          {failed && !items.length || page?.partial ? again(body.current) : page?.nextCursor && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => press(body.current, page.nextCursor!)}>더 보기</button>}
+          {failed?.again && !items.length || page?.partial ? again(body.current) : page?.nextCursor && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => press(body.current, page.nextCursor!)}>더 보기</button>}
         </div>
       </dialog>
     </>

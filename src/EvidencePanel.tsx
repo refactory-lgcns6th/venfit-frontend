@@ -14,6 +14,7 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
 
   useEffect(() => { box.current!.showModal() }, [])
@@ -25,6 +26,8 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
         setFound(data)
         setGone(undefined)
         setState('done')
+        if (veiled.current) onGone()
+        veiled.current = false
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
@@ -34,6 +37,7 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
         setState('failed')
         if (!gone) return
         setFound(undefined)
+        veiled.current = true
         onGone()
       },
     )

@@ -14,17 +14,24 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
 
   useEffect(() => { box.current!.showModal() }, [])
   useEffect(() => {
     const stop = new AbortController()
     setFailed(undefined)
-    api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then((list) => setReplies(newestFirst(list)), (e: ApiError) => {
+    api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then((list) => {
+      setReplies(newestFirst(list))
+      if (veiled.current) onLinked()
+      veiled.current = false
+    }, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       setFailed({ gone: goneOf(e, '이 회신을') })
-      if (goneOf(e, '')) onLinked() // 표도 볼 수 없게 됐을 수 있음
+      if (!goneOf(e, '')) return
+      veiled.current = true
+      onLinked() // 표도 볼 수 없게 됐을 수 있음
     })
     return () => stop.abort()
   }, [rfqId, rfqVendorId, tries])
@@ -73,7 +80,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
           {replies?.length === 0 && <p className="note">아직 받은 회신이 없어요.</p>}
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
-        {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+        {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
