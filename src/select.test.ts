@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockedOf, excludedOf, selectedOf, targetOf, unselectedOf } from './select.ts'
+import { blockedOf, excludedOf, recoveredOf, selectedOf, targetOf, unselectedOf } from './select.ts'
 
 const target = { rfqVendorId: 'a', vendorName: '가', finalAmount: '182000.00' }
 
@@ -21,6 +21,9 @@ test('보낼 견적과 빠진 견적을 이유와 함께 적음', () => {
 test('접수를 확인하지 못한 것과 선정 결과를 모르는 것을 완료로 말하지 않음', () => {
   assert.match(selectedOf('EXECUTING'), /아직 확인하지 못했어요/)
   assert.match(selectedOf('CLOSED'), /선정만 저장/)
+  assert.match(recoveredOf({ targets: [target] }), /ERP 전송을 승인/)
+  assert.equal(recoveredOf({ targets: [] }), selectedOf('CLOSED'))
+  assert.doesNotMatch(recoveredOf(undefined), /승인/)
   assert.match(unselectedOf({ code: 'NETWORK', message: 'x' }), /두 번 보내지 않고/)
   assert.equal(unselectedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '서버' }), '서버')
 })

@@ -44,6 +44,9 @@ const SENT: Record<string, string> = {
 }
 export const selectedOf = (status: string) => SENT[status] ?? '업체를 선정하고 ERP 전송을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
 
+// 응답을 못 받은 뒤 선정된 것을 확인했을 때. 보낼 견적이 없었으면 전송을 승인한 것이 아님
+export const recoveredOf = (t?: Pick<Targets, 'targets'>) => !t ? '업체가 선정됐어요. ERP 전송 결과는 확인하지 못했어요.' : selectedOf(t.targets.length ? '' : 'CLOSED')
+
 const REFUSED: Record<string, string> = {
   BUYER_HOLD: '보류 중인 업무라 선정하지 않았어요. 재개한 뒤 다시 선정해 주세요.',
   VERSION_MISMATCH: '그사이 ERP로 보낼 견적이 바뀌어 선정하지 않았어요. 바뀐 목록을 확인해 주세요.',

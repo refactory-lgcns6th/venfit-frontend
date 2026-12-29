@@ -3,11 +3,12 @@ import { api, type ApiError } from './api'
 import { keyFor } from './hold'
 import type { Review } from './review'
 import { dateOf } from './rfq'
-import { blockedOf, excludedOf, selectedOf, targetOf, unselectedOf, type Targets } from './select'
+import { blockedOf, excludedOf, recoveredOf, selectedOf, targetOf, unselectedOf, type Targets } from './select'
 
 type Props = {
   lineId: string
   review: Review
+  waiting: boolean // 비교표를 다시 계산하는 중이라 이 검토판이 곧 바뀜
   onReview: (review: Review) => void
   onSending: (sending: boolean) => void
   onSelected: (text: string) => void
@@ -18,7 +19,7 @@ type Props = {
 const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
 
 // 업체 선정과 ERP 전송을 한 번에 승인함(U-096). 되돌릴 수 없음
-export function SelectForm({ lineId, review, onReview, onSending, onSelected, onRefused, onSignedOut }: Props) {
+export function SelectForm({ lineId, review, waiting, onReview, onSending, onSelected, onRefused, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [state, setState] = useState<'loading' | 'done' | 'none' | 'failed'>('loading') // none이면 전송 묶음이 아직 없음
   const [error, setError] = useState<string>()
@@ -41,7 +42,7 @@ export function SelectForm({ lineId, review, onReview, onSending, onSelected, on
       api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`, { signal }),
       tries ? api<Review>('GET', reviewPath, { signal }).then((data) => {
         if (signal.aborted) return
-        if (data.selection) onSelected(selectedOf('')) // 응답을 못 받았어도 선정은 됨
+        if (data.selection) onSelected(recoveredOf(found)) // 응답을 못 받았어도 선정은 됨
         else onReview(data)
       }) : undefined,
     ]).then(([data]) => {
@@ -101,7 +102,7 @@ export function SelectForm({ lineId, review, onReview, onSending, onSelected, on
   const needsAck = review.isFallbackModel && !review.fallbackAckAt
   const out = found ? excludedOf(found) : []
   const count = found?.targets.length ?? 0
-  const locked = !!doing || state === 'loading'
+  const locked = !!doing || waiting || state === 'loading'
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
       <h3 id={id}>업체 선정과 ERP 전송</h3>

@@ -115,7 +115,7 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
           {review.earlyDecision?.reason && <p className="note">회신 기한 전에 진행한 이유: {review.earlyDecision.reason}</p>}
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
           {!locked && !picked && !!ranked!.length && (
-            <SelectForm lineId={lineId} review={review} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
+            <SelectForm lineId={lineId} review={review} waiting={waiting} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
               if (!onRefused(code)) return false
               setReview(undefined) // 비교표가 그대로여도 검토판은 새로 받아야 함
               return true
