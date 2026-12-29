@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { labelOf, linkedAt, mergeFound, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
+import { labelOf, linkedAt, mergeFound, newestFirst, notesOf, quotedAt, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
 
 const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
@@ -61,4 +61,10 @@ test('이미 연결된 회신은 아는 업체일 때만 연결된 곳을 알림
   assert.match(linkedAt('rv1', known)!, /연결된 곳: 동서볼트 · PR-1 · 볼트 · 3 EA$/)
   assert.match(linkedAt('rv2', known)!, /연결된 곳: 업체명 없음$/)
   assert.deepEqual([linkedAt('rv9', known), linkedAt(null, known), linkedAt(undefined, [])], [undefined, undefined, undefined])
+})
+
+test('재문의는 견적이 든 회신 가운데 가장 늦게 받은 것에서만 함', () => {
+  const at = (receivedAt: string, ...quoteIds: string[]) => ({ receivedAt, quoteIds }) as Reply
+  assert.equal(quotedAt([at('2026-12-28T01:00:00Z', 'q1'), at('2026-12-28T02:00:00Z', 'q2'), at('2026-12-28T03:00:00Z')]), '2026-12-28T02:00:00Z')
+  assert.equal(quotedAt([at('2026-12-28T03:00:00Z')]), undefined)
 })

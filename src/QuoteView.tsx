@@ -11,7 +11,8 @@ import { useDownload } from './useDownload'
 
 // 같은 업체의 회신끼리 나누는 상태
 export type Shared = {
-  reinquiry: Reinquiry
+  reinquiry?: Reinquiry // 다시 물을 수 있는 회신에만 있음
+  quotedAt?: string // 견적이 든 회신을 가장 늦게 받은 시각
   fixes: number // 늘면 펼쳐 둔 견적을 모두 다시 읽음
   unsettled: boolean // 어느 견적이 최신인지 정해야 함
   onUnsettled: () => void
@@ -73,7 +74,7 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, f
             {!readOnly && late && q.status !== 'SUPERSEDED' && <LateForm quote={q} onDone={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && unsettled && fixable(q) && <LatestForm quote={q} onDone={(text) => reread(text, true)} onGone={onChanged} onSignedOut={onSignedOut} />}
-            {!readOnly && fixable(q) && <ReinquiryForm quote={q} reinquiry={reinquiry} />}
+            {!readOnly && reinquiry && q === quotes[0] && fixable(q) && <ReinquiryForm quote={q} reinquiry={reinquiry} />}
             {!readOnly && <SourceForm quote={q} onChanged={onChanged} onSignedOut={onSignedOut} />}
           </div>
         )

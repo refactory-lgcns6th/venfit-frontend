@@ -135,6 +135,7 @@ const received = [
   receive('m-6', 'REVISED_QUOTE', '2026-12-28T08:20:00Z', '수정 견적 송부', '수정한 견적서를 첨부합니다.', { quoteIds: ['q-2', 'q-3'], attachments: [{ name: '수정 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '재질 성적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-8', 'REVISED_QUOTE', '2026-12-28T08:20:00Z', '수정 견적 재송부', '금액을 조정한 견적서를 다시 첨부합니다.', { quoteIds: ['q-5'], attachments: [{ name: '재수정 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 받은 시각이 같아 순서를 모름
   receive('m-7', 'SUPPLEMENT', '2026-12-28T07:40:00Z', '보완 견적', '보완한 견적서와 카탈로그를 첨부합니다.', { quoteIds: ['q-4'], attachments: [{ name: '보완 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '카탈로그.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
+  receive('m-9', 'QUOTE', '2026-12-28T05:10:00Z', '견적 드립니다', '납기는 1월 8일입니다.', { rfqVendorId: 'rv-3', vendorName: '새론테크', quoteIds: ['q-6'] }), // PR-2026-1025. 금액이 빠져 다시 물을 수 있음
   receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
   receive('m-5', null, '2026-12-28T02:30:00Z', '견적 드립니다', '요청하신 품목 견적을 보내드립니다.\n확인 부탁드립니다.', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'sales@vendor.example', attachments: [{ name: '견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 후보를 찾지 못한 회신
 ]
@@ -147,6 +148,7 @@ const quotes = new Map([
   quote('q-2', 2, { status: 'SUPERSEDED', sourceDocId: 'doc-2', finalAmount: null, fieldStatus: {}, sourceLocations: {}, missingFields: ['finalAmount'] }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
+  quote('q-6', 1, { mailMessageId: 'm-9', rfqVendorId: 'rv-3', relation: 'ORIGINAL', status: 'INCOMPLETE', sourceDocId: null, sourceCandidates: [], finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, leadTimeBasis: null, deliveryDate: '2027-01-08', moq: null, paymentTerms: null, missingFields: ['finalAmount'] }),
 ])
 // U-072. 입고일은 주말만 빼고 셈. 비교표는 품목마다 만든 순서대로 쌓임
 const comparisons = new Map<number, Record<string, any>[]>([[1013, []]])
@@ -1049,8 +1051,9 @@ createServer(async (req, res) => {
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(300)
     if (reply[1]) {
-      const seen = rfqs.get(1002)?.rfqId === reply[1] && url.searchParams.get('rfqVendorId') === 'rv-5'
-      return json(200, { data: seen ? received.filter((r) => r.processStatus === 'LINK_WAIT' ? candidatesOf(r).some((c) => c.rfqVendorId === 'rv-5') : r.rfqVendorId === 'rv-5').map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
+      const of = url.searchParams.get('rfqVendorId')
+      const seen = (of === 'rv-5' && rfqs.get(1002)?.rfqId === reply[1]) || (of === 'rv-3' && rfqs.get(1025)?.rfqId === reply[1])
+      return json(200, { data: seen ? received.filter((r) => r.processStatus === 'LINK_WAIT' ? candidatesOf(r).some((c) => c.rfqVendorId === of) : r.rfqVendorId === of).map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
     }
     const mail = received.find((r) => r.mailMessageId === reply[2])
     return mail ? json(200, { data: { ...mail, candidateBindings: candidatesOf(mail) } }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')

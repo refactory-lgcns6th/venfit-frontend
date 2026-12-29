@@ -86,7 +86,7 @@ export function lackOf(f: Fix) {
 }
 export const patchOf = ({ name, status, value, evidence }: Fix) => ({ fields: [{ name, status, ...(status === 'BUYER_CONFIRMED' && { value: name === 'itemMatch' || value.trim() }), evidence: evidence.trim() }] })
 
-// U-074. 값이 없거나 확인되지 않은 항목. needed는 유효한 견적이 되려면 꼭 필요한 항목
+// U-074. 값이 없거나 확인되지 않은 항목. needed는 먼저 골라 둘 항목. 유효한 견적에 꼭 필요하거나 본문과 PDF가 다름
 export function askableOf(q: Quote) {
   const missing = (q.missingFields ?? []).map((f) => f === 'delivery' ? 'deliveryDate' : f)
   const dated = !missing.includes('deliveryDate') && (!!q.deliveryDate || q.leadTimeDays != null) // 납기는 납기일과 일수 가운데 하나면 됨

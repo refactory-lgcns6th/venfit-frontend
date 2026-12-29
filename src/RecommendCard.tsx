@@ -196,6 +196,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     setDrafted(undefined) // 다시 읽은 뒤에는 서버가 알려 준 상태를 따름
     more.recheck()
     draft.recheck()
+    reinquiry.recheck()
     setTries((n) => n + 1)
   }
 
@@ -283,6 +284,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && !hidden && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && !hidden && <p className="err">{draft.stuck.text}</p>}
+        {reinquiry.stuck && !hidden && <p className="err">{sent.find((v) => v.rfqVendorId === reinquiry.stuck!.about)?.name ?? '업체'}: {reinquiry.stuck.text}</p>}
         {rfqFailed && !hidden && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
@@ -297,7 +299,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {run && choosable(run) && run.hasMore && !readOnly && !closed && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
+      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
@@ -309,7 +311,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setMail(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
+      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.reinquiry && !['EXECUTING', 'DONE'].includes(v.reinquiry.status)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}

@@ -3,7 +3,7 @@ import { api, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
 import { QuoteView, type Shared } from './QuoteView'
 import type { Reinquiry } from './ReinquiryForm'
-import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
+import { linkedAt, newestFirst, notesOf, quotedAt, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
 
 type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; reinquiry: Reinquiry; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
@@ -89,7 +89,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsRe
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} shared={{
-          reinquiry, fixes, unsettled, onUnsettled: () => setUnsettled(true),
+          reinquiry, quotedAt: quotedAt(replies), fixes, unsettled, onUnsettled: () => setUnsettled(true),
           onFixed: (settled) => {
             if (settled) setUnsettled(false)
             setFixes((n) => n + 1)
@@ -143,7 +143,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLink
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
       {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
       {!unlinked && files}
-      {!unlinked && shared && !!reply.quoteIds.length && <QuoteView {...shared} empNo={empNo} quoteIds={reply.quoteIds} late={reply.isLate && !reply.afterHandoff} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
+      {!unlinked && shared && !!reply.quoteIds.length && <QuoteView {...shared} reinquiry={reply.receivedAt === shared.quotedAt ? shared.reinquiry : undefined} empNo={empNo} quoteIds={reply.quoteIds} late={reply.isLate && !reply.afterHandoff} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}
