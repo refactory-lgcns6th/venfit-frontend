@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { NO_TRADE, tradesOf, type Trades } from './recommend'
 
 type Props = { lineId: string; vendorId: number; onSignedOut: () => void }
@@ -18,7 +18,8 @@ export function TradeHistory({ lineId, vendorId, onSignedOut }: Props) {
     api<Trades>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/vendors/${vendorId}/trade-history`, { signal: stop.signal }).then(setFound, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      setFailed(e.code === 'ERP_FORBIDDEN' ? { text: 'ERP 조회 권한이 없어 거래 실적을 볼 수 없어요. ERP 담당자에게 권한을 확인해 주세요.' } : { text: 'ERP에서 거래 실적을 불러오지 못했어요. 실적이 없다는 뜻은 아니에요.', recheck: true })
+      const gone = goneOf(e, '거래 실적을')
+      setFailed(gone ? { text: gone } : e.code === 'ERP_FORBIDDEN' ? { text: 'ERP 조회 권한이 없어 거래 실적을 볼 수 없어요. ERP 담당자에게 권한을 확인해 주세요.' } : { text: 'ERP에서 거래 실적을 불러오지 못했어요. 실적이 없다는 뜻은 아니에요.', recheck: true })
     })
     return () => stop.abort()
   }, [lineId, vendorId, tries])

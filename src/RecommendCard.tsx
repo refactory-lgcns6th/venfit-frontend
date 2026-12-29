@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { EvidencePanel } from './EvidencePanel'
 import { MailPanel } from './MailPanel'
 import { forget, RfqForm } from './RfqForm'
@@ -29,6 +29,7 @@ const queues = new Map<string, Promise<void>>()
 export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
+  const [hidden, setHidden] = useState<string>() // 볼 수 없게 된 품목
   const [busy, setBusy] = useState(true)
   const [tries, setTries] = useState(0)
   const [selected, setSelected] = useState<number[]>([])
@@ -70,8 +71,15 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setRun((now) => old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
         if (!old) setSelected(selectedVendorIds)
         setFailed(false)
+        setHidden(undefined)
       },
-      onError(setFailed),
+      (e: ApiError) => {
+        const text = stop.signal.aborted ? undefined : goneOf(e, '이 업무를')
+        if (!text) return onError(setFailed)(e)
+        setHidden(text)
+        setRun(undefined)
+        setRfq(undefined)
+      },
     ).then(() => { if (!stop.signal.aborted) setBusy(false) })
     // U-022. 추천과 따로 늦거나 실패해도 표는 쓸 수 있게 함
     void ready.then(() => {
@@ -104,7 +112,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       } catch (e) {
         if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
         setRefused((r) => [...r, name + refusedOf(e as ApiError)])
-        if ((e as ApiError).code === 'LINE_CLOSED' && box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }) // 곧 고르는 칸이 사라짐
+        if (['LINE_CLOSED', 'NOT_FOUND'].includes((e as ApiError).code) && box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }) // 곧 고르는 칸이 사라짐
         setTries((n) => n + 1) // 응답만 못 받았을 수 있어 저장된 값을 다시 읽음
       } finally {
         edits.current++
@@ -197,9 +205,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
       <p><b>추천 업체</b>{!!run?.vendors.length && <span> {run.vendors.length}곳</span>}</p>
       <div role="status">
-        {run === undefined && !failed && <p className="note">추천 결과를 불러오고 있어요.</p>}
-        {failed && <p className="err">{run === undefined ? '추천 결과를 불러오지 못했어요.' : '최신 추천 결과를 불러오지 못했어요.'}</p>}
-        {closed && <p>{closed}</p>}
+        {hidden && <p className="err">{hidden}</p>}
+        {run === undefined && !failed && !hidden && <p className="note">추천 결과를 불러오고 있어요.</p>}
+        {failed && !hidden && <p className="err">{run === undefined ? '추천 결과를 불러오지 못했어요.' : '최신 추천 결과를 불러오지 못했어요.'}</p>}
+        {closed && !hidden && <p>{closed}</p>}
         {state && <p>{state.text}</p>}
       </div>
       {!!run?.vendors.length && (
@@ -252,8 +261,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         {rfq === undefined && !rfqFailed && pickable && !!chosen.length && <p className="note">견적요청 상태를 불러오고 있어요.</p>}
         {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
-        {draft.stuck && <p className="err">{draft.stuck.text}</p>}
-        {rfqFailed && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
+        {draft.stuck && !hidden && <p className="err">{draft.stuck.text}</p>}
+        {rfqFailed && !hidden && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
       {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
@@ -262,12 +271,12 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         {more.task && !more.stuck && !state && <p>추가 후보를 찾고 있어요. 지금까지 추천한 업체는 그대로 있어요.</p>}
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
-        {more.stuck && <p className="err">{more.stuck.text}</p>}
+        {more.stuck && !hidden && <p className="err">{more.stuck.text}</p>}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {run && choosable(run) && run.hasMore && !readOnly && !closed && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
+      {!hidden && (failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} closed={closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음

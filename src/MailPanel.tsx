@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { keyFor } from './hold'
 import { checkedOf, editOf, isSaved, noticeOf, notSent, refusedOf, resolutionOf, resolvedOf, resolvePath, sentOf, unsure, type Edit, type Found, type Mail, type Send } from './mail'
 import { ResolveForm } from './ResolveForm'
@@ -15,6 +15,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
   const [mail, setMail] = useState<Mail>()
   const [send, setSend] = useState<Send | 'failed'>() // 지금 판의 마지막 발송
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
+  const [gone, setGone] = useState<string>()
   const [tries, setTries] = useState(0)
   const path = `/mail-drafts/${encodeURIComponent(draftId)}`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 닫기 전에 고치던 값
@@ -66,7 +67,16 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
           setSaid({ text: '저장했어요.' })
         }
       },
-      (e: ApiError) => { if (failed(e)) setState('failed') },
+      (e: ApiError) => {
+        if (!failed(e)) return
+        const text = goneOf(e, '이 메일을')
+        setGone(text)
+        setState('failed')
+        if (!text) return
+        setMail(undefined)
+        setSend(undefined)
+        onSent() // 표도 볼 수 없게 됐을 수 있음
+      },
     )
     return () => stop.abort()
   }, [draftId, tries])
@@ -79,7 +89,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
       setSaid(await work())
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      setSaid({ text: failed(e as ApiError), error: true })
+      setSaid({ text: (e as ApiError).code === 'NOT_FOUND' ? '대상을 볼 수 없어 처리하지 않았어요.' : failed(e as ApiError), error: true })
     } finally {
       setDoing(undefined)
     }
@@ -192,7 +202,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
           {doing && <p className="note">{doing}</p>}
           {moved && state === 'done' && <p>고치는 동안 저장된 메일이 바뀌었어요. 아래의 지금 저장된 메일을 확인해 주세요. 저장하면 지금 쓴 내용으로 바뀌어요.</p>}
           {state === 'loading' && <p className="note">메일을 불러오고 있어요.</p>}
-          {state === 'failed' && <p className="err">{mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.'}</p>}
+          {state === 'failed' && <p className="err">{gone ?? (mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.')}</p>}
           {notice?.waiting && !said && !doing && <p>메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.</p>}
           {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
           {notice?.unsent && last && notSent(last.status) && !said && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
@@ -202,7 +212,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
           {!closed && notice?.reapproval && <p>{notice.reapproval}</p>}
           {!closed && notice?.fallback && <p>{notice.fallback}</p>}
         </div>
-        {(state === 'failed' || notice?.uncertain || lost) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setSaid(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
+        {!gone && (state === 'failed' || notice?.uncertain || lost) && <button type="button" className="btn btn-sec" disabled={state === 'loading'} onClick={() => { body.current!.focus({ preventScroll: true }); setSaid(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {editing && (
           <form aria-label="메일 고치기" onSubmit={(e) => { e.preventDefault(); if (!locked) void save(mail!.payloadHash, editing) }}>
             <div>

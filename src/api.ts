@@ -18,6 +18,9 @@ export class ApiError extends Error {
   }
 }
 
+// 대상이 없는 것과 볼 권한이 없는 것을 구분하지 않는 코드라 까닭을 하나로 정하지 않음. 다시 조회해도 결과가 같음
+export const goneOf = ({ code }: Pick<ApiError, 'code'>, what: string) => code === 'NOT_FOUND' ? `${what} 볼 수 없어요. 없어졌거나 담당자가 바뀌었을 수 있어요.` : undefined
+
 type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal; redirect?: RequestRedirect }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]

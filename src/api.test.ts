@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, download, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, download, goneOf, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -40,6 +40,11 @@ test('받을 수 있는 파일만 새 탭에서 받고, 새 탭이 막히면 알
   reply(423, '{"error":{"code":"SCAN_PENDING","message":"검사하고 있습니다."}}')
   await assert.rejects(download('/f/0'), { code: 'SCAN_PENDING' })
   assert.equal(opened.length, 2)
+})
+
+test('볼 수 없는 대상을 조회 실패와 구분함', () => {
+  assert.match(goneOf({ code: 'NOT_FOUND' }, '이 메일을')!, /^이 메일을 볼 수 없어요/)
+  assert.equal(goneOf({ code: 'ERP_UNAVAILABLE' }, '이 메일을'), undefined)
 })
 
 test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () => {
