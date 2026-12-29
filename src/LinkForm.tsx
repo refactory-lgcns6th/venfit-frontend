@@ -14,6 +14,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   const [type, setType] = useState('')
   const [saving, setSaving] = useState<string>()
   const [error, setError] = useState<string>()
+  const [removing, setRemoving] = useState(false) // 빼기의 진행과 오류는 누른 곳에 가까운 제목 아래에 보임
   const [ask, setAsk] = useState<{ candidate: Candidate; at: number }>() // 뺄지 묻는 후보
   const [reason, setReason] = useState('')
   const sure = useRef<HTMLDialogElement>(null)
@@ -36,6 +37,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   const link = async () => {
     if (saving || missing) return
     setSaving('연결하고 있어요.')
+    setRemoving(false)
     setError(undefined)
     try {
       await api('POST', `/received-messages/${encodeURIComponent(mailMessageId)}/links`, { body: { rfqVendorIds: picked, replyType: type } })
@@ -55,8 +57,9 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   const exclude = async ({ candidate, at }: { candidate: Candidate; at: number }) => {
     if (Date.now() - at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
     sure.current!.close()
-    title.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
+    title.current!.focus() // 저장하는 동안 누른 버튼을 쓸 수 없음. 결과가 나올 제목까지 화면을 옮김
     setSaving('후보에서 빼고 있어요.')
+    setRemoving(true)
     setError(undefined)
     try {
       await api('POST', path, { body: { rfqVendorId: candidate.rfqVendorId, reason: reason.trim() } })
@@ -65,18 +68,26 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'ALREADY_ATTRIBUTED' || code === 'NOT_FOUND') return onLinked()
+      if (code === 'ALREADY_ATTRIBUTED') return onLinked()
+      if (code === 'NOT_FOUND') return onLinked('후보에서 빼지 못했어요. 그사이 연결됐거나 담당자가 바뀌었을 수 있어요.')
       setError(message)
       setSaving(undefined)
     }
   }
 
+  const status = (
+    <>
+      {saving && <p className="note">{saving}</p>}
+      {error && <p className="err">{error}</p>}
+    </>
+  )
   return (
     <section>
       <h3 ref={title} tabIndex={-1}>견적요청에 연결</h3>
       <div role="status">
         {!items && !failed && <p className="note">후보의 품목을 불러오고 있어요.</p>}
         {failed && <p className="err">후보의 품목을 불러오지 못했어요.</p>}
+        {removing && status}
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {items && (
@@ -107,8 +118,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
           </div>
           <p id={id + 'why'} className="note">{missing ?? '연결하면 되돌릴 수 없어요.'}</p>
           <div role="status">
-            {saving && <p className="note">{saving}</p>}
-            {error && <p className="err">{error}</p>}
+            {!removing && status}
           </div>
           <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={!!saving} onClick={() => void link()} aria-describedby={id + 'why'}>연결하기</button>
         </form>
@@ -116,7 +126,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id + 'ask'}>이 후보를 뺄까요?</h2>
         {ask && items && <p>{ask.candidate.vendorName ?? '업체명 없음'} · {labelOf(items.get(ask.candidate.rfqId)!)}</p>}
-        <p>이 견적요청의 회신이 아닐 때만 빼 주세요. 빼면 되돌릴 수 없어요.{candidates.length === 1 && ' 마지막 후보라 빼면 어느 견적요청에도 연결되지 않은 회신으로 남아요.'}</p>
+        <p>이 견적요청의 회신이 아닐 때만 빼 주세요. 빼면 되돌릴 수 없어요.{candidates.length === 1 && ' 지금 볼 수 있는 마지막 후보예요.'}</p>
         <form onSubmit={(e) => e.preventDefault()}>
           <div>
             <label htmlFor={id + 'reason'}>사유</label>
