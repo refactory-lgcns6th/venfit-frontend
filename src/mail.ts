@@ -3,8 +3,9 @@ import type { ApiError } from './api'
 // U-052
 export type Mail = {
   draftVersionId: string
+  kind: string
   versionNo: number
-  payloadHash: string
+  payloadHash: string | null // 아직 쓰지 않은 초안에는 없음
   to: string[]
   recipientCheck: string | null
   subject: string
@@ -26,14 +27,14 @@ export type Send = { executionId: string; approvalId: string; status: string; ex
 export type Found = { sent?: boolean; sentAt: string; messageId: string; closed: boolean; note: string }
 
 // 고치는 중인 값. base는 고치기 시작한 판
-export type Edit = { base: string; to: string; subject: string; body: string }
+export type Edit = { base: string | null; to: string; subject: string; body: string }
 
 export const editOf = (m: Mail): Edit => ({ base: m.payloadHash, to: m.to[0] ?? '', subject: m.subject, body: m.body })
 
 // 응답을 못 받았어도 저장됐는지 앎
 export const isSaved = (m: Mail, e: Edit) => m.payloadHash !== e.base && (m.to[0] ?? '') === e.to && m.subject === e.subject && m.body === e.body
 
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   WRITING: '작성 중', CONDITION_WAIT: '조건 확인 대기', LEGAL_REVIEW: '법률 검토 중', ACK_WAIT: '사유 확인 대기', APPROVAL_WAIT: '승인 대기', HOLD: '보류', EXECUTING: '발송 중', DONE: '발송 완료', CLOSED: '종료', SUPERSEDED: '새 초안으로 바뀜',
 }
 const FIELD: Record<string, string> = { to: '받는 사람', subject: '제목', body: '본문', attachments: '첨부' }
@@ -45,10 +46,13 @@ const RECIPIENT: Record<string, string> = {
 
 export const notSent = (status: string) => ['FAILED', 'REJECTED', 'NOT_PROCESSED'].includes(status)
 
+// 통지 메일은 ERP에서 견적요청을 취소하기 전에만 나감
+export const unsentOfKind = (kind?: string) => kind === 'NOTICE_MAIL' ? ' ERP에서 견적요청을 이미 취소했다면 이 메일은 보낼 수 없어요. ERP에서 견적요청 상태를 확인해 주세요.' : ''
+
 // U-054의 status. 보내지 못한 것이 확실할 때만 다시 승인하게 함
-export const sentOf = (status: string) =>
+export const sentOf = (status: string, kind?: string) =>
   status === 'SUCCEEDED' ? { text: '승인했어요. 메일을 보냈어요.' }
-    : notSent(status) ? { text: '메일을 보내지 못했어요.', error: true }
+    : notSent(status) ? { text: `메일을 보내지 못했어요.${unsentOfKind(kind)}`, error: true }
       : { text: '승인했지만 메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.' }
 
 // U-058의 status
@@ -103,16 +107,19 @@ export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => 
 
 export function noticeOf(m: Mail) {
   const unsent = !['EXECUTING', 'DONE', 'CLOSED', 'SUPERSEDED'].includes(m.status)
+  const hold = m.kind === 'NOTICE_MAIL' ? null : m.holdReason // 보류한 채 삭제돼도 통지 메일은 보낼 수 있음
   const needsAck = unsent && m.isFallbackModel && !m.fallbackAckAt
   return {
     status: STATUS[m.status] ?? '확인 안 됨',
     unsent,
     waiting: m.status === 'EXECUTING',
     needsAck,
+    hold,
     rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
     rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
-    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
-    editable: ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
+    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !hold && !needsAck,
+    empty: !m.payloadHash,
+    editable: !!m.payloadHash && ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음
     recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? `${m.recipientCheck === 'CHECK_FAILED' ? 'ERP에 등록된 업체 주소를 확인하지 못했어요.' : '등록된 업체 주소가 없어요.'} 받는 사람을 넣어야 보낼 수 있어요.` : RECIPIENT[m.recipientCheck ?? ''],
     uncertain: unsent && m.recipientCheck === 'CHECK_FAILED',
