@@ -1,6 +1,6 @@
 import { readEvents, type SseEvent } from './sse.ts'
 
-// API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, traceId } }
+// API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, details, traceId } }
 
 export type Role = 'REQUESTER' | 'BUYER' | 'ADMIN' | 'OPERATOR'
 export type Me = { empNo: string; displayName: string; roles: Role[]; erpScopes: string[] }
@@ -10,9 +10,11 @@ export type Conversation = { conversationId: string; isReadOnly: boolean; readOn
 
 export class ApiError extends Error {
   code: string
-  constructor(code: string, message: string) {
+  details: unknown[]
+  constructor(code: string, message: string, details: unknown[] = []) {
     super(message)
     this.code = code
+    this.details = details
   }
 }
 
@@ -37,7 +39,7 @@ async function request(method: Method, path: string, accept: string, { body, ide
   if (res.ok || res.type === 'opaqueredirect') return res
   // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
   const error = (await res.json().catch(() => null))?.error
-  throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.', error?.details ?? [])
 }
 
 async function json(method: Method, path: string, options: Options) {
