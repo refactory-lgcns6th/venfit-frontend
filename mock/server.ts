@@ -124,6 +124,7 @@ const received = [
   receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec', { attachments: [{ name: '도금 규격.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-3', 'QUOTE', '2026-12-28T06:40:00Z', '견적서 송부', '견적서를 첨부합니다.', { isLate: true, quoteIds: ['q-1'], attachments: [{ name: '견적서_육각볼트.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '단가표.xlsx', scanStatus: 'BLOCKED', allowed: false, blockedReason: 'PDF 파일만 사용할 수 있습니다.' }] }),
   receive('m-6', 'REVISED_QUOTE', '2026-12-28T08:20:00Z', '수정 견적 송부', '수정한 견적서를 첨부합니다.', { quoteIds: ['q-2', 'q-3'], attachments: [{ name: '수정 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '재질 성적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
+  receive('m-8', 'REVISED_QUOTE', '2026-12-28T08:20:00Z', '수정 견적 재송부', '금액을 조정한 견적서를 다시 첨부합니다.', { quoteIds: ['q-5'], attachments: [{ name: '재수정 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 받은 시각이 같아 순서를 모름
   receive('m-7', 'SUPPLEMENT', '2026-12-28T07:40:00Z', '보완 견적', '보완한 견적서와 카탈로그를 첨부합니다.', { quoteIds: ['q-4'], attachments: [{ name: '보완 견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '카탈로그.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
   receive('m-5', null, '2026-12-28T02:30:00Z', '견적 드립니다', '요청하신 품목 견적을 보내드립니다.\n확인 부탁드립니다.', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'sales@vendor.example', attachments: [{ name: '견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 후보를 찾지 못한 회신
@@ -136,6 +137,7 @@ const quotes = new Map([
   quote('q-1', 1, { mailMessageId: 'm-3', sourceCandidates: [{ rawDocId: 'doc-1', name: '견적서_육각볼트.pdf', attachmentIndex: 0 }], blockedAttachments: [{ name: '단가표.xlsx', reason: 'PDF 파일만 사용할 수 있습니다.' }], relation: 'ORIGINAL', status: 'INCOMPLETE', finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, paymentTerms: null, validUntil: '2026-12-20', fieldStatus: { finalAmount: { status: 'MISMATCH' }, deliveryRaw: { status: 'MISMATCH' }, unitPrice: { status: 'UNVERIFIED' } }, missingFields: ['finalAmount', 'delivery'], mismatches: [amounts, { name: 'deliveryRaw', mailValue: '협의', mailLocation: '5번째 줄', pdfValue: '추후 안내', pdfLocation: '1쪽 납기' }] }),
   quote('q-2', 2, { status: 'SUPERSEDED', sourceDocId: 'doc-2', finalAmount: null, fieldStatus: {}, sourceLocations: {}, missingFields: ['finalAmount'] }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
+  quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
 ])
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
@@ -646,6 +648,21 @@ createServer(async (req, res) => {
     quotes.set(quoteId, next)
     setTimeout(() => Object.assign(next, file.name === '카탈로그.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED' } : { status: 'VALID', convertStatus: 'CONVERTED', isLatest: true, rawItemText: '육각볼트 M8 × 30 SUS304', quotedQty: '100.000', uom: 'EA', finalAmount: '179000.00', leadTimeDays: 7, leadTimeBasis: 'CALENDAR_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금' }), 4000)
     return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
+  }
+
+  // U-128
+  const settling = req.method === 'PUT' && url.pathname.match(/^\/api\/v1\/rfq-vendors\/([^/]+)\/latest-quote$/)?.[1]
+  if (settling) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { quoteId } = await readJson(req) as { quoteId: string }
+    await wait(400)
+    const q = quotes.get(quoteId)
+    if (!q || settling !== 'rv-5') return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    if (![...quotes.values()].some((x) => x.status === 'VERSION_CONFIRM_WAIT')) return q.isLatest ? json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } }) : fail('VALIDATION_FAILED', '최신 견적 확정이 필요한 업체가 아닙니다.')
+    for (const x of quotes.values()) if (x !== q && x.status !== 'REVIEWING') Object.assign(x, { status: 'SUPERSEDED', isLatest: false })
+    Object.assign(q, { status: (q.missingFields as string[] | null)?.length ? 'INCOMPLETE' : 'VALID', isLatest: true })
+    return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } })
   }
 
   // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄

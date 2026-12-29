@@ -5,6 +5,7 @@ export type Mismatch = { name: string; mailValue: string | null; mailLocation: s
 // U-070에서 쓰는 값
 export type Quote = {
   quoteId: string
+  rfqVendorId: string
   versionNo: number
   relation: string
   convertStatus: string
@@ -43,7 +44,7 @@ export const titleOf = (q: Pick<Quote, 'versionNo' | 'relation'>) => `${RELATION
 // 유효한 견적만 비교와 ERP 전송에 쓰임
 export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired' | 'isLatest' | 'isFirstValid' | 'missingFields'>) {
   if (q.status === 'VALID') return !q.isLatest ? '유효한 견적이지만 최신 견적으로 정해지지 않았어요.' : `최종 금액과 납기를 확인한 유효한 견적이에요.${q.isFirstValid ? ' 이 업체의 첫 유효 견적이에요.' : ''}`
-  if (q.status === 'SUPERSEDED') return '이전 견적이에요. 새 견적으로 바뀌었어요.'
+  if (q.status === 'SUPERSEDED') return '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.' // 늦게 온 견적도 담당자가 앞 견적을 최신으로 정하면 이전 견적이 됨
   if (q.status === 'VERSION_CONFIRM_WAIT') return '어느 견적이 최신인지 확인이 필요해요. 확인할 때까지 비교에 넣지 않아요.'
   if (q.convertStatus === 'BLOCKED') return '첨부가 막혀 견적을 읽지 않았어요.'
   if (q.status === 'EXTRACT_FAILED' || q.convertStatus === 'FAILED') return '견적서를 읽지 못했어요. 첨부를 직접 확인해 주세요.'
@@ -63,7 +64,7 @@ const LOCKED: Record<string, string> = {
   ALREADY_SELECTED: '업체를 이미 선정한 품목이라',
   LINE_CLOSED: '끝난 업무라',
 }
-export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을' | '최신 견적을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
 
 // 담당자가 고칠 수 있는 항목이기도 함
 export const NAMES: Record<string, string> = {

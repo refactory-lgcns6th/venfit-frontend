@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
-  quoteId: 'q', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
+  quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
   rawItemText: '육각볼트 M8', quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금',
   fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [],
 }
@@ -16,6 +16,7 @@ test('유효한 견적과 쓸 수 없는 견적을 이유와 함께 구분함', 
   assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: null }), '아직 유효한 견적이 아니에요. 수량과 단위가 요청한 것과 같은지 확인해 주세요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'PENDING', sourceSelectionRequired: true }), 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.')
   assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'BLOCKED' }), '첨부가 막혀 견적을 읽지 않았어요.')
+  assert.equal(standingOf({ ...quote, status: 'SUPERSEDED' }), '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.')
   assert.equal(new Set(['VALID', 'SUPERSEDED', 'VERSION_CONFIRM_WAIT', 'EXTRACT_FAILED', 'REVIEWING', 'INCOMPLETE'].map((status) => standingOf({ ...quote, status }))).size, 6)
   assert.equal(titleOf({ versionNo: 2, relation: 'REVISED' }), '수정 견적 · 2번째')
 })
