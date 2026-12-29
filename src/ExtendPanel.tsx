@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { keyFor } from './hold'
+import { unsure } from './mail'
 import { earliestDay, endOf, extendable, type Rfq } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
 
@@ -49,7 +50,7 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onClose, onSi
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setResult({ text: REFUSED[code] ?? message, error: true })
+      setResult({ text: unsure({ code }) ? '회신 기한을 늘렸는지 확인하지 못했어요. 아래에서 업체별 기한을 확인하고, 그대로면 다시 눌러 주세요.' : REFUSED[code] ?? message, error: true })
       if (code !== 'REASON_REQUIRED') onChanged() // 거절됐으면 그사이 바뀐 것이고, 응답만 못 받았으면 이미 저장됐을 수 있음
     } finally {
       setSaving(false)
