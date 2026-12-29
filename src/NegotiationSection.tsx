@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { api, type ApiError } from './api'
 import { rejectedOf, vendorsOf, type Vendor } from './nego'
 import type { Rfq } from './rfq'
@@ -14,7 +14,7 @@ type Props = {
   waiting: boolean // 비교표를 다시 계산하는 중
   changes: number // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   vendors?: Vendor[]
-  onVendors: (vendors: Vendor[]) => void
+  onVendors: Dispatch<SetStateAction<Vendor[] | undefined>>
   onOpen: (rfqVendorId: string) => void
   onChanged: () => void
   onSignedOut: () => void
@@ -41,11 +41,14 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
   }, [path, changes, tries])
 
   // 접수되면 서버가 바로 협상 중으로 바꾸고 빈 목표를 만들어, 제안을 기다리지 않고 직접 넣을 수 있음
-  const ask = useTask<number>(`${path}/negotiation-targets`, {
+  const ask = useTask<string[]>(`${path}/negotiation-targets`, {
     unsure: 'AI가 목표를 다 제안했는지 확인하지 못했어요. 협상 목표에서 직접 확인해 주세요.',
     halted: HALTED,
     refusedOf: rejectedOf,
-    onAccepted: onChanged,
+    onAccepted: (ids) => {
+      onVendors((all) => all?.map((v) => ids.includes(v.rfqVendorId) ? { ...v, negotiating: true } : v)) // 다시 읽지 못해도 같은 업체를 또 고르지 않게 함
+      onChanged()
+    },
     onEnd: onChanged,
     onSignedOut,
   })
@@ -62,7 +65,7 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
       <div role="status">
         {!vendors && !failed && <p className="note">협상 상태를 불러오고 있어요.</p>}
         {failed && <p className="err">협상 상태를 불러오지 못했어요.</p>}
-        {asking && !stuck && <p>AI가 {ask.task!.about}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
+        {asking && !stuck && <p>AI가 {ask.task!.about.length}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
         {stuck && <p className="err">{stuck.text}</p>}
         {!!talking.length && !locked && <p>협상이 끝나야 최종 검토를 진행할 수 있어요.</p>}
       </div>
@@ -77,7 +80,8 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
           e.preventDefault()
           box.current!.focus({ preventScroll: true }) // 접수하는 동안 누른 버튼이 사라짐
           setPicked([])
-          ask.start({ rfqVendorIds: chosen.map((v) => v.rfqVendorId), quoteComparisonId: comparisonId }, chosen.length)
+          const ids = chosen.map((v) => v.rfqVendorId)
+          ask.start({ rfqVendorIds: ids, quoteComparisonId: comparisonId }, ids)
         }}>
           <fieldset>
             <legend>협상할 업체</legend>

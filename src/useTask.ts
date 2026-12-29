@@ -7,7 +7,7 @@ type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
   halted: string // 끝까지 하지 못함
   refusedOf: (e: ApiError) => Stuck
-  onAccepted?: () => void // 접수됨
+  onAccepted?: (about: T) => void // 접수됨
   onEnd: (done?: T) => void // 끝까지 했을 때만 값이 있음
   onSignedOut: () => void
 }
@@ -33,7 +33,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
     const follow = async () => {
       if (!task.taskRunId) {
         task.taskRunId = (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
-        if (!stop.signal.aborted) onAccepted?.()
+        if (!stop.signal.aborted) onAccepted?.(task.about)
       }
       for (;;) {
         const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(task.taskRunId)}`, { signal: signal() })
