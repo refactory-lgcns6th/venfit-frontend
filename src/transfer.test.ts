@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { keptOut, missingOf, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
 
-const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
+const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', rfqVendorId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
 
 test('접수 결과를 구분하고, 확인하지 못한 것을 접수나 거절로 말하지 않음', () => {
   assert.equal(receiptOf(of({ matched: true, receiptNo: '8017', revision: 1 })), 'ERP가 접수했어요 · 접수번호 8017 · ERP 견적 1판')
@@ -46,10 +46,12 @@ test('ERP가 답한 결과와 담당자가 정한 결과를 구분함', () => {
 })
 
 test('담당자가 뺀 업체만 다시 보내고, 거절된 업체를 빼고 끝낸 전송은 모두 접수됐다고 하지 않음', () => {
-  const excluded = [{ rfqVendorId: 'a', vendorName: '가', reason: 'NO_VALID_QUOTE' }, { rfqVendorId: 'b', vendorName: '나', reason: '거래 중단' }]
-  assert.deepEqual(keptOut({ excluded }), [{ rfqVendorId: 'b', reason: '거래 중단' }])
+  const excluded = [{ rfqVendorId: 'a', vendorName: '가', reason: 'NO_VALID_QUOTE' }, { rfqVendorId: 'b', vendorName: '나', reason: 'MOQ' }]
+  assert.deepEqual(keptOut({ excluded }), [{ rfqVendorId: 'b', reason: 'MOQ' }])
   assert.match(stateOf({ status: 'DONE', receipts: [of({ matched: true })] }), /^보낸 견적이 모두/)
-  assert.match(stateOf({ status: 'DONE', receipts: [of({ matched: true }), of({ status: 'REJECTED' })] }), /빼고/)
+  for (const status of ['DONE', 'REPLY_REVIEW_WAIT']) assert.match(stateOf({ status, receipts: [of({ matched: true }), of({ status: 'REJECTED' })] }), /빼고/)
+  assert.match(stateOf({ status: 'CLOSED', receipts: [] }), /보낸 견적이 없어요/)
+  assert.match(stateOf({ status: 'CLOSED', receipts: [of({ status: 'REJECTED' })] }), /더 보내지 않고 끝낸/)
 })
 
 test('다시 보낸 결과를 모르면 접수됐다고 하지 않음', () => {
