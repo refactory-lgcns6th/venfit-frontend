@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { labelOf, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
+import { labelOf, mergeFound, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
 
 const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
@@ -40,10 +40,18 @@ test('견적요청을 보냈고 끝나지 않은 품목의 업체만 연결할 �
   const vendor = (rfqVendorId: string, status: string) => ({ rfqVendorId, vendorName: null, status })
   const line = { itemName: '육각볼트', requestedQty: 100, requestedUom: 'EA' }
   const found = sentTo({ erpPrNo: 'PR-1', lines: [
-    { ...line, rfqVendorStatuses: [vendor('a', 'REPLY_WAIT'), vendor('b', 'NO_REPLY'), vendor('c', 'DRAFT_APPROVAL_WAIT'), vendor('d', 'SEND_RESULT_WAIT'), vendor('e', 'REMOVED')] },
+    { ...line, rfqVendorStatuses: [vendor('a', 'REPLY_WAIT'), vendor('b', 'NO_REPLY'), vendor('c', 'DRAFT_APPROVAL_WAIT'), vendor('d', 'SEND_RESULT_WAIT'), vendor('e', 'REMOVED'), vendor('g', 'SELECTED'), vendor('h', 'SEND_HOLD')] },
     { ...line, closedAt: '2026-12-28T00:00:00Z', rfqVendorStatuses: [vendor('f', 'REPLY_WAIT')] },
     line, // 요청자 응답에는 업체가 없음
   ] })
   assert.deepEqual(found.map((f) => f.rfqVendorId), ['a', 'b'])
   assert.equal(labelOf(found[0]!.item), 'PR-1 · 육각볼트 · 100 EA')
+})
+
+test('다른 번호를 찾아도 고른 업체는 목록에 남고 겹치지 않음', () => {
+  const at = (rfqVendorId: string) => ({ rfqVendorId, vendorName: null, item: { erpPrNo: null, snapshot: null } })
+  const ids = (...args: Parameters<typeof mergeFound>) => mergeFound(...args).map((f) => f.rfqVendorId)
+  assert.deepEqual(ids([at('a'), at('b')], [at('c')], ['a']), ['a', 'c'])
+  assert.deepEqual(ids([at('a'), at('b')], [at('a'), at('b')], ['a']), ['a', 'b'])
+  assert.deepEqual(ids([at('a')], [], ['a']), ['a'])
 })

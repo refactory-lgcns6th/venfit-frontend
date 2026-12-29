@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { FindRfq } from './FindRfq'
-import { labelOf, TYPES, unpicked, type Candidate, type Found, type Item } from './reply'
+import { labelOf, mergeFound, TYPES, unpicked, type Candidate, type Found, type Item } from './reply'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }
@@ -13,6 +13,8 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
+  const pickedNow = useRef(picked) // 찾는 동안 바꾼 선택도 결과를 합칠 때 씀
+  pickedNow.current = picked
   const [type, setType] = useState('')
   const [saving, setSaving] = useState<string>()
   const [error, setError] = useState<string>()
@@ -93,8 +95,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {!candidates.length && (
-        // 고른 업체는 다른 번호를 찾아도 남겨 여러 구매요청에 연결할 수 있게 함
-        <FindRfq onFound={(next) => setFound((old) => [...old.filter((f) => picked.includes(f.rfqVendorId) && !next.some((n) => n.rfqVendorId === f.rfqVendorId)), ...next])} onSignedOut={onSignedOut} />
+        <FindRfq onFound={(next) => setFound((old) => mergeFound(old, next, pickedNow.current))} onSignedOut={onSignedOut} />
       )}
       {items && !!(candidates.length || found.length) && (
         // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음

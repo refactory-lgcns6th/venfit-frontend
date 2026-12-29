@@ -39,6 +39,9 @@ const NOT_SENT = ['SELECTED', 'DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_W
 export const sentTo = ({ erpPrNo, lines }: Detail): Found[] => lines.filter((l) => !l.closedAt).flatMap((l) => (l.rfqVendorStatuses ?? []).filter((v) => !NOT_SENT.includes(v.status)).map(({ rfqVendorId, vendorName }) =>
   ({ rfqVendorId, vendorName, item: { erpPrNo, snapshot: { itemName: l.itemName, qty: l.requestedQty, uom: l.requestedUom } } })))
 
+// 고른 업체는 다른 번호를 찾아도 남겨 여러 구매요청에 연결할 수 있게 함
+export const mergeFound = (old: Found[], next: Found[], picked: string[]) => [...old.filter((f) => picked.includes(f.rfqVendorId) && !next.some((n) => n.rfqVendorId === f.rfqVendorId)), ...next]
+
 export const unpicked = (rfqVendorIds: string[], replyType: string) => !rfqVendorIds.length ? '연결할 견적요청을 골라 주세요.' : !replyType ? '회신 종류를 골라 주세요.' : undefined
 
 export const newestFirst = (list: Reply[]) => [...list].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))

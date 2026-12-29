@@ -24,7 +24,7 @@ export function FindRfq({ onFound, onSignedOut }: { onFound: (found: Found[]) =>
       onFound(found)
       setSaid({
         text: found.length ? `${asked}에서 견적요청을 보낸 업체를 찾았어요. 아래에서 골라 주세요.`
-          : pr ? `${asked}에는 견적요청을 보낸 업체가 없어요.`
+          : pr ? `${asked}에는 회신을 연결할 수 있는 업체가 없어요. 견적요청을 보냈고 끝나지 않은 품목의 업체만 연결할 수 있어요.`
           : partial ? '구매요청을 모두 확인하지 못했어요. 잠시 뒤 다시 찾아 주세요.'
           : `${asked} 구매요청을 찾지 못했어요. 번호가 맞는지, 담당하는 구매요청인지 확인해 주세요.`,
       })
@@ -39,7 +39,7 @@ export function FindRfq({ onFound, onSignedOut }: { onFound: (found: Found[]) =>
   return (
     <>
       <p>벤핏이 찾은 후보가 없어요. 구매요청 번호로 업체를 찾아 주세요.</p>
-      <form className="find" onSubmit={(e) => void find(e)}>
+      <form className="find-rfq" onSubmit={(e) => void find(e)}>
         <div>
           <label htmlFor={id}>구매요청 번호</label>
           <input id={id} value={prNo} maxLength={50} autoComplete="off" onChange={(e) => setPrNo(e.target.value)} />
