@@ -87,7 +87,7 @@ const runOf = (n: number) => {
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 5초 걸림
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
-const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING' }
+const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', ENDED: 'CLOSED' }
 const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
 type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
@@ -353,7 +353,10 @@ createServer(async (req, res) => {
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
     const accepted = { data: { rfqId: rfq.rfqId, rfqVendorIds: vendorIds.map((id) => `rv-${id}`) } }
-    if (conditions?.deliveryPlace?.includes('삭제')) closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
+    if (conditions?.deliveryPlace?.includes('삭제')) {
+      closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
+      for (const [id, state] of rfq.made) if (state === 'DRAFT_APPROVAL_WAIT') rfq.made.set(id, 'ENDED') // 보내지 않은 초안은 닫힘
+    }
     if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
     if (rfq.key === key) return json(202, { data: { ...accepted.data, taskRunId: rfq.taskRunId } })
     if (!key || !(new Date(replyDeadline) > new Date())) return fail('VALIDATION_FAILED', '회신 기한은 지금보다 뒤여야 합니다.')

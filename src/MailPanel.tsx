@@ -60,6 +60,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
         setSend(undefined)
         if (data.approvals.length && (noticeOf(data).waiting || noticeOf(data).unsent)) readSend(data)
         setState('done')
+        if (data.status === 'CLOSED' && !closed) onSent() // 그사이 품목이 삭제됐을 수 있어 이유를 다시 읽게 함
         if (edit && isSaved(data, edit)) {
           change()
           setSaid({ text: '저장했어요.' })
@@ -92,7 +93,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
     setEdit(undefined)
     if (unsentOf(empNo, path) === JSON.stringify(sent)) keepUnsent(empNo, path, '') // 닫았다 다시 열어 새로 쓴 글은 남김
     return { text: '저장했어요.' }
-  }, ({ code, message }) => code === 'RECIPIENT_NOT_ALLOWED' ? '이 주소로는 보낼 수 없어요. 주소를 확인해 주세요. 사내 주소는 넣을 수 없어요.' : code === 'VERSION_MISMATCH' ? '다른 곳에서 먼저 바뀐 메일이라 저장하지 않았어요.' : message)
+  }, ({ code, message }) => code === 'RECIPIENT_NOT_ALLOWED' ? '이 주소로는 보낼 수 없어요. 주소를 확인해 주세요. 사내 주소는 넣을 수 없어요.' : code === 'VERSION_MISMATCH' ? '다른 곳에서 먼저 바뀐 메일이라 저장하지 않았어요.' : code === 'ALREADY_SENT' || code === 'LINE_CLOSED' ? '그사이 보냈거나 끝난 메일이라 저장하지 않았어요. 지금 표시된 상태를 확인해 주세요.' : message)
 
   // U-126
   const acknowledge = ({ draftVersionId, payloadHash }: Mail) => run('저장하고 있어요.', async () => {
@@ -134,7 +135,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
     try {
       const { status, erpLookupStatus } = await api<{ status: string; erpLookupStatus: string }>('POST', target, { body, idempotencyKey: keyFor(keys, `${target} ${JSON.stringify(body)}`) })
       if (notSent(status)) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
-      return resolvedOf(status, found.sent, erpLookupStatus)
+      return resolvedOf(status, found.sent, erpLookupStatus, !!closed)
     } catch (e) {
       settled = (e as ApiError).code === 'ALREADY_COMPLETED'
       throw e
@@ -239,7 +240,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => void decide('revoke', `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
             {writable && !editing && notice.rejectable && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => void decide('reject', path, { reason }), `${path}/reject`)}>거절하기</button>}
-            {!readOnly && notice.waiting && last && <p className="note">ERP에서 아직 보내지 않은 메일이면 이어서 보내요. 철회를 요청했으면 보내지 않아요.</p>}
+            {!readOnly && notice.waiting && last && <p className="note">{closed ? '끝난 업무라 ERP에서 아직 보내지 않은 메일이면 보내지 않아요.' : 'ERP에서 아직 보내지 않은 메일이면 이어서 보내요. 철회를 요청했으면 보내지 않아요.'}</p>}
             {!readOnly && notice.waiting && last?.status === 'UNKNOWN' && <ResolveForm key={last.executionId} empNo={empNo} send={last} locked={locked || state === 'failed'} onSave={(found) => void resolve(mail, last, found)} />}
             {notice.unsent && !closed && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (

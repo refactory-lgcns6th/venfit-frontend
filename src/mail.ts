@@ -79,9 +79,9 @@ export const resolutionOf = (f: Found, { externalRef }: Pick<Send, 'externalRef'
 })
 
 // 고른 값과 달라도 ERP에서 확인된 결과가 저장됨
-export const resolvedOf = (status: string, sent?: boolean, erpLookupStatus?: string) =>
+export const resolvedOf = (status: string, sent?: boolean, erpLookupStatus?: string, closed?: boolean) =>
   status === 'SUCCEEDED' ? { text: sent ? '메일이 나간 것으로 정했어요.' : 'ERP에서 메일이 나간 것이 확인돼서 나간 것으로 저장했어요.' }
-    : notSent(status) && !sent && erpLookupStatus === 'QUEUED' ? { text: '메일이 나가지 않은 것으로 정했지만, ERP에 보내기 전인 메일이 남아 있어요. 두 번 나가지 않게 ERP에서 닫은 뒤에 다시 승인해 주세요.', error: true }
+    : notSent(status) && !sent && erpLookupStatus === 'QUEUED' ? { text: `메일이 나가지 않은 것으로 정했지만, ERP에 보내기 전인 메일이 남아 있어요. ${closed ? '나가지 않게 ERP에서 닫아 주세요.' : '두 번 나가지 않게 ERP에서 닫은 뒤에 다시 승인해 주세요.'}`, error: true }
       : notSent(status) ? { text: sent ? 'ERP에서 메일이 나가지 않은 것이 확인돼서 나가지 않은 것으로 저장했어요.' : '메일이 나가지 않은 것으로 정했어요.', error: sent }
         : checkedOf(status)
 

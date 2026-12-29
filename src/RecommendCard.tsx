@@ -104,7 +104,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       } catch (e) {
         if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
         setRefused((r) => [...r, name + refusedOf(e as ApiError)])
-        if ((e as ApiError).code === 'LINE_CLOSED') box.current?.focus({ preventScroll: true }) // 곧 고르는 칸이 사라짐
+        if ((e as ApiError).code === 'LINE_CLOSED' && box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }) // 곧 고르는 칸이 사라짐
         setTries((n) => n + 1) // 응답만 못 받았을 수 있어 저장된 값을 다시 읽음
       } finally {
         edits.current++
