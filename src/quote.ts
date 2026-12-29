@@ -1,0 +1,111 @@
+import { amount } from './draft.ts'
+
+export type Mismatch = { name: string; mailValue: string | null; mailLocation: string | null; pdfValue: string | null; pdfLocation: string | null }
+// U-070에서 쓰는 값
+export type Quote = {
+  quoteId: string
+  versionNo: number
+  relation: string
+  convertStatus: string
+  status: string
+  isLatest: boolean
+  isFirstValid: boolean
+  sourceDocId?: string | null
+  sourceSelectionRequired: boolean
+  sourceCandidates: { rawDocId: string; name: string }[]
+  vendorQuoteNo?: string | null
+  rawItemText: string | null
+  quotedQty: string | null
+  uom: string | null
+  finalAmount: string | null
+  unitPrice?: string | null
+  deliveryDate?: string | null
+  leadTimeDays?: number | null
+  leadTimeBasis?: string | null
+  deliveryRaw?: string | null
+  moq?: string | null
+  priceTerms?: string | null
+  paymentTerms?: string | null
+  validUntil?: string | null
+  fieldStatus: Record<string, { status?: string } | undefined>
+  sourceLocations: Record<string, string | { mail?: string; pdf?: string } | undefined>
+  missingFields: string[] | null
+  mismatches: Mismatch[]
+}
+
+const RELATIONS: Record<string, string> = { ORIGINAL: '최초 견적', SUPPLEMENT: '보완 견적', REVISED: '수정 견적' }
+const BASIS: Record<string, string> = { BUSINESS_DAYS: '영업일', CALENDAR_DAYS: '달력일', UNKNOWN: '영업일인지 달력일인지 확인 안 됨' }
+const MISSING: Record<string, string> = { itemMatch: '요청한 품목과 같은지', quotedQty: '수량', uom: '단위', finalAmount: '최종 금액', delivery: '납기', leadTimeBasis: '납기가 영업일인지 달력일인지' }
+
+export const titleOf = (q: Pick<Quote, 'versionNo' | 'relation'>) => `${RELATIONS[q.relation] ?? '견적'} · ${q.versionNo}번째`
+
+// 유효한 견적만 비교와 ERP 전송에 쓰임
+export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired' | 'isLatest' | 'isFirstValid' | 'missingFields'>) {
+  if (q.status === 'VALID') return !q.isLatest ? '유효한 견적이지만 최신 견적으로 정해지지 않았어요.' : `최종 금액과 납기를 확인한 유효한 견적이에요.${q.isFirstValid ? ' 이 업체의 첫 유효 견적이에요.' : ''}`
+  if (q.status === 'SUPERSEDED') return '이전 견적이에요. 새 견적으로 바뀌었어요.'
+  if (q.status === 'VERSION_CONFIRM_WAIT') return '어느 견적이 최신인지 확인이 필요해요. 확인할 때까지 비교에 넣지 않아요.'
+  if (q.convertStatus === 'BLOCKED') return '첨부가 막혀 견적을 읽지 않았어요.'
+  if (q.status === 'EXTRACT_FAILED' || q.convertStatus === 'FAILED') return '견적서를 읽지 못했어요. 첨부를 직접 확인해 주세요.'
+  if (q.sourceSelectionRequired) return 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.'
+  if (q.status === 'REVIEWING') return '벤핏이 견적 내용을 확인하고 있어요.'
+  const missing = [...new Set(q.missingFields ?? [])].map((f) => MISSING[f] ?? f)
+  return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ''}`
+}
+
+const NAMES: Record<string, string> = { rawItemText: '품목', itemMatch: '품목 일치', quotedQty: '수량', uom: '단위', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문' }
+const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
+const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
+const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
+
+// 납기일과 납기 일수는 한쪽이 날짜, 다른 쪽이 일수로 올 수 있음. 숫자나 날짜가 아니면 원문 그대로 보임
+function shown(name: string, value: string, uom: string | null) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return day(value)
+  if (name === 'leadTimeBasis') return BASIS[value] ?? value
+  if (!/^\d+(\.\d+)?$/.test(value)) return value
+  if (['finalAmount', 'unitPrice'].includes(name)) return won(value)
+  if (['quotedQty', 'moq'].includes(name)) return amount(value, uom)
+  return ['deliveryDate', 'leadTimeDays'].includes(name) ? `${Number(value)}일` : value
+}
+
+export type Row = { label: string; value: string; notes: string[] }
+
+// 견적서에 없어도 되는 값은 적혀 있지 않으면 줄을 만들지 않고, 꼭 봐야 하는 값은 확인 안 됨으로 남김
+export function rowsOf(q: Quote, today: string): Row[] {
+  const is = (name: string, status: string) => q.fieldStatus[name]?.status === status
+  const differs = (name: string) => q.mismatches.some((m) => m.name === name)
+  // 본문과 PDF가 다른 값은 어느 쪽도 고르지 않음
+  const agreed = <T>(name: string, value: T) => differs(name) ? undefined : value
+  const days = agreed('leadTimeDays', q.leadTimeDays)
+  const date = agreed('deliveryDate', q.deliveryDate)
+  const money = (name: 'finalAmount' | 'unitPrice') => { const v = agreed(name, q[name]); return v && won(v) }
+  const until = agreed('validUntil', q.validUntil)
+  const raw = agreed('deliveryRaw', q.deliveryRaw)
+  const rows: [string, string[], string | null | undefined, boolean, (string | false | null | undefined)?][] = [
+    ['품목', ['rawItemText', 'itemMatch'], agreed('rawItemText', q.rawItemText), true],
+    ['수량', ['quotedQty', 'uom'], amount(agreed('quotedQty', q.quotedQty), agreed('uom', q.uom)), true],
+    ['최종 금액', ['finalAmount'], money('finalAmount'), true],
+    ['단가', ['unitPrice'], money('unitPrice'), false],
+    ['납기', ['deliveryDate', 'leadTimeDays', 'leadTimeBasis', 'deliveryRaw'], [date && day(date), days != null && `${days}일 (${BASIS[agreed('leadTimeBasis', q.leadTimeBasis) ?? 'UNKNOWN'] ?? q.leadTimeBasis})`].filter(Boolean).join(' · '), true, raw && `원문: ${raw}`],
+    ['최소 주문', ['moq'], amount(agreed('moq', q.moq), q.uom), false],
+    ['가격 조건', ['priceTerms'], agreed('priceTerms', q.priceTerms), true],
+    ['결제 조건', ['paymentTerms'], agreed('paymentTerms', q.paymentTerms), true],
+    ['유효기한', ['validUntil'], until && day(until), false, !!until && until < today && '기한이 지났어요.'],
+    ['견적번호', ['vendorQuoteNo'], agreed('vendorQuoteNo', q.vendorQuoteNo), false],
+  ]
+  return rows.flatMap(([label, names, value, always, extra]) => {
+    const unlike = q.mismatches.filter((m) => names.includes(m.name))
+    if (!value && !always && !unlike.length && !names.some((n) => is(n, 'UNVERIFIED'))) return []
+    const at = [...new Set(names.map((n) => place(q.sourceLocations[n])).filter(Boolean))].join(', ')
+    return [{ label, value: value || (unlike.length ? '본문과 PDF가 달라요' : '확인 안 됨'), notes: [
+      ...unlike.flatMap((m) => [
+        names.length > 1 && `${NAMES[m.name]}: 본문과 PDF가 달라요`,
+        m.mailValue && `메일 본문: ${shown(m.name, m.mailValue, q.uom)}${m.mailLocation ? ` (${m.mailLocation})` : ''}`,
+        m.pdfValue && `PDF: ${shown(m.name, m.pdfValue, q.uom)}${m.pdfLocation ? ` (${m.pdfLocation})` : ''}`,
+      ]),
+      ...names.map((n) => !!value && names.length > 1 && is(n, 'UNVERIFIED') && `${NAMES[n]}: 확인 안 됨`),
+      extra,
+      names.some((n) => is(n, 'BUYER_CONFIRMED')) && '담당자가 확인한 값이에요.',
+      !!value && at && `위치: ${at}`,
+    ].filter((n) => !!n) as string[] }]
+  })
+}

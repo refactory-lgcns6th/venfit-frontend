@@ -1,0 +1,52 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, goneOf, type ApiError } from './api'
+import { seoulNow } from './mail'
+import { rowsOf, standingOf, titleOf, type Quote } from './quote'
+
+// 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
+export function QuoteView({ quoteIds, label, onGone, onSignedOut }: { quoteIds: string[]; label: string; onGone: (text: string) => void; onSignedOut: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [quotes, setQuotes] = useState<Quote[]>()
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const stop = new AbortController()
+    setQuotes(undefined)
+    setFailed(false)
+    Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => setQuotes(all.sort((a, b) => b.versionNo - a.versionNo)), (e: ApiError) => {
+      if (stop.signal.aborted) return
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const gone = goneOf(e, '그 견적을')
+      if (gone) return onGone(gone.text)
+      setFailed(true)
+    })
+    return () => stop.abort()
+  }, [open, tries])
+
+  const text = open ? '견적 내용 접기' : '견적 내용 보기'
+  return (
+    <>
+      <p><button type="button" className="link" ref={toggle} aria-label={`${label} ${text}`} onClick={() => setOpen(!open)}>{text}</button></p>
+      <div role="status">
+        {open && !quotes && !failed && <p className="note">견적을 불러오고 있어요.</p>}
+        {open && failed && <p className="err">견적을 불러오지 못했어요.</p>}
+        {open && quotes && <span className="sr">견적을 불러왔어요.</span>}
+      </div>
+      {open && failed && <button type="button" className="btn btn-sec" onClick={() => { toggle.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+      {open && quotes?.map((q) => {
+        const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
+        return (
+          <div className="reply" key={q.quoteId}>
+            <p><b>{titleOf(q)}</b></p>
+            <p>{standingOf(q)}</p>
+            {file && <p className="note">견적서: {file}</p>}
+            <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>
+          </div>
+        )
+      })}
+    </>
+  )
+}

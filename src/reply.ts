@@ -6,6 +6,7 @@ export type Reply = {
   receivedAt: string
   isLate: boolean
   afterHandoff: boolean
+  quoteIds: string[]
   attachments: Attachment[]
 }
 type Attachment = { name: string; scanStatus: string; allowed: boolean; blockedReason?: string | null }
