@@ -181,6 +181,7 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
   made.push({ basis: basis.quoteComparisonId, quoteComparisonId: `rev-${n}-${made.length + 1}`, versionNo: made.length + 1, status: 'READY', rankingBasis: 'BASE', rankingBasisReason: '최근 유효 선정 이력이 3건(10건 미만)으로 기본 순위를 적용했습니다.', isFallbackModel: false, fallbackAckAt: null, earlyDecision: why ? { reason: why } : null, basisQty: basis.basisQty, basisUom: basis.basisUom, selection: null, rows, createdAt: new Date().toISOString() })
   return made.at(-1)!
 }
+const sentToErp = new Map<string, any>() // ERP 전송 결과
 const transfers = new Map<string, { draftId: string; selectedAt: string; status: string }>() // 요청 키별로 받은 선정
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
@@ -426,7 +427,7 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => t.draftId === `erp-${n}`), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
@@ -745,7 +746,7 @@ createServer(async (req, res) => {
     return found ? json(200, { data: found }) : fail('NOT_FOUND', '최종 검토판을 찾을 수 없습니다.')
   }
 
-  // U-095, U-096, U-142. 전송 묶음은 검토판을 만들고 3초 뒤에 생김. 선정 이유에 '보류', '승인 전', '거절'을 쓰면 그 결과가 됨
+  // U-095, U-096, U-142. 전송 묶음은 검토판을 만들고 3초 뒤에 생김. 선정 이유에 '보류', '승인 전', '거절', '모름'을 쓰면 그 결과가 됨
   const selecting = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/erp-transfer(-target)?s$/)
   const checking = url.pathname.match(/^\/api\/v1\/comparisons\/rev-(\d+)-(\d+)\/fallback-review\/acknowledge$/)
   if (selecting || checking) {
@@ -785,8 +786,33 @@ createServer(async (req, res) => {
     if (!row?.rank) return fail('VENDOR_NOT_ELIGIBLE', '선정 가능한 유효 견적 업체가 아닙니다.')
     const selectedAt = new Date().toISOString()
     Object.assign(review, { status: 'CONFIRMED', selection: { rfqVendorId, quoteId: row.quoteId, reason: selectionReason, selectedBy: me.empNo, selectedAt } })
-    transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: selectionReason.includes('거절') ? 'CORRECTION_WAIT' : 'DONE' })
+    const last = selectionReason.includes('거절') ? { status: 'REJECTED', rejectReason: 'RFQ_NOT_PUBLISHED' } : selectionReason.includes('모름') ? { status: 'UNKNOWN' } : {}
+    const receipts = review.rows.filter((r: any) => r.inclusion === 'INCLUDED').map((r: any, i: number, all: unknown[]) => ({
+      handoffReceiptId: `hr-${n}-${i}`, rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, quoteId: r.quoteId, lastCheckedAt: selectedAt,
+      status: 'RECEIVED', receiptNo: `80179853${i}`, revision: 1, rejectReason: null, matched: true, ...(i === all.length - 1 && 'status' in last && { receiptNo: null, revision: null, matched: null, ...last }),
+    }))
+    const status = selectionReason.includes('거절') ? 'CORRECTION_WAIT' : selectionReason.includes('모름') ? 'PARTIAL' : 'DONE'
+    sentToErp.set(`erp-${n}`, { draftId: `erp-${n}`, status, approvedBy: me.empNo, approvedAt: selectedAt, firstExecutedAt: selectedAt, completedAt: status === 'DONE' ? selectedAt : null, receipts, excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' })) })
+    transfers.set(key, { draftId: `erp-${n}`, selectedAt, status })
     return json(202, { data: transfers.get(key) })
+  }
+
+  // U-097, U-098. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
+  const sent = url.pathname.match(/^\/api\/v1\/erp-transfers\/(erp-\d+)(\/reconcile)?$/)
+  if (sent) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const t = sentToErp.get(sent[1])
+    if (!t) return fail('NOT_FOUND', '전송 묶음을 찾을 수 없습니다.')
+    if (!sent[2]) return json(200, { data: t })
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!req.headers['idempotency-key']) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    const now = new Date().toISOString()
+    t.checks = (t.checks ?? 0) + 1
+    for (const r of t.receipts) if (r.status === 'UNKNOWN') Object.assign(r, { lastCheckedAt: now }, t.checks > 1 && { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true })
+    if (t.receipts.every((r: any) => r.matched)) Object.assign(t, { status: 'DONE', completedAt: t.completedAt ?? now })
+    return json(200, { data: { status: t.status, receipts: t.receipts } })
   }
 
   // U-128

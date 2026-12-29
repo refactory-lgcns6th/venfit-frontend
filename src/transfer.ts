@@ -1,0 +1,49 @@
+import { whenOf } from './conversations.ts'
+import type { ApiError } from './api'
+import { EXCLUDED } from './select.ts'
+
+// U-097
+export type Receipt = { handoffReceiptId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
+export type Transfer = { draftId: string; status: string; approvedAt?: string | null; completedAt?: string | null; receipts: Receipt[]; excluded: { rfqVendorId: string; vendorName: string; reason: string }[] }
+
+// 백엔드가 전송 직전에 막은 것. ERP가 거절한 것이 아님
+const NOT_SENT: Record<string, string> = {
+  BUYER_HOLD: '보류 중인 업무',
+  LINE_CLOSED: '끝난 업무',
+  PAYLOAD_HASH_MISMATCH: '승인한 내용과 보낼 내용이 다름',
+  QUOTE_VERSION_CHANGED: '승인한 뒤 견적이 바뀜',
+  REVIEW_VERSION_STALE: '앞서 접수된 내용이 바뀜',
+  UNRESOLVED_RECEIPT_EXISTS: '앞서 보낸 견적의 접수 여부를 아직 모름',
+  ALREADY_RECEIVED_SAME_QUOTE: '같은 견적이 이미 접수됨',
+}
+
+// 접수를 확인하지 못한 것을 접수나 거절로 단정하지 않음
+export function receiptOf({ status, receiptNo, revision, rejectReason, matched }: Receipt) {
+  if (status === 'RECEIVED') return [
+    matched === false ? 'ERP가 보낸 내용과 다르게 접수했어요' : matched ? 'ERP가 접수했어요' : 'ERP가 접수했지만 보낸 내용과 같은지는 확인하지 못했어요',
+    receiptNo ? `접수번호 ${receiptNo}` : '접수번호는 확인하지 못했어요',
+    revision != null && `ERP 견적 ${revision}판`,
+  ].filter(Boolean).join(' · ')
+  const why = rejectReason && (NOT_SENT[rejectReason] ?? EXCLUDED[rejectReason] ?? rejectReason)
+  if (status === 'REJECTED') return `${rejectReason && NOT_SENT[rejectReason] ? 'ERP로 보내지 않았어요' : 'ERP가 거절했어요'}${why ? ` · ${why}` : ''}`
+  if (status === 'FAILED') return rejectReason === 'MANUAL_CONFIRMED_NOT_RECEIVED' ? '담당자가 ERP에 접수되지 않은 것을 확인했어요' : `ERP에 접수되지 않았어요${why ? ` · ${why}` : ''}`
+  if (status === 'PENDING') return 'ERP의 답을 기다리고 있어요'
+  return 'ERP에 접수됐는지 확인하지 못했어요'
+}
+
+// U-098로 다시 물어볼 것이 남음
+export const openOf = ({ receipts }: Pick<Transfer, 'receipts'>) => receipts.some((r) => r.status === 'UNKNOWN' || r.status === 'PENDING' || (r.status === 'RECEIVED' && r.matched == null))
+
+const STATE: Record<string, string> = {
+  APPROVAL_WAIT: '아직 승인하지 않은 전송이에요.',
+  EXECUTING: '보낸 견적의 접수 여부를 아직 확인하지 못했어요.',
+  PARTIAL: '보낸 견적 중 일부만 접수된 것을 확인했어요.',
+  CORRECTION_WAIT: '접수되지 않았거나 보낸 내용과 다르게 접수된 견적이 있어요.',
+  REPLY_REVIEW_WAIT: '보낸 견적이 모두 접수됐어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
+  DONE: '보낸 견적이 모두 접수됐어요.',
+  CLOSED: 'ERP로 보낸 견적이 없어요.',
+}
+export const stateOf = ({ status, completedAt }: Pick<Transfer, 'status' | 'completedAt'>) => `${STATE[status] ?? status}${completedAt ? ` (${whenOf(completedAt)})` : ''}`
+
+export const recheckedOf = (t: Transfer) => openOf(t) ? 'ERP에 다시 확인했지만 아직 결과를 알 수 없는 견적이 있어요. 견적을 다시 보내지는 않았어요.' : 'ERP에 다시 확인했어요.'
+export const uncheckedOf = (e: Pick<ApiError, 'code' | 'message'>) => e.code === 'NETWORK' ? e.message : `접수 결과를 다시 확인하지 못했어요. ${e.message}`
