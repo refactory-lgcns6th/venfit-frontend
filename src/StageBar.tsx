@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { apiPage, type ApiError, type Channel } from './api'
 import { whenOf } from './conversations'
 import { receivedOf } from './reply'
-import { stagesOf, type RequestRow } from './stages'
+import { missedOf, stagesOf, type RequestRow, type StageRead } from './stages'
 
 type Props = {
   channel: Channel
@@ -12,11 +12,8 @@ type Props = {
   onSignedOut: () => void
 }
 
-type Read = { prNo: string; row?: RequestRow; failed?: boolean } // failed인데 row가 있으면 앞서 읽은 것
-const rowIn = (read: Read | undefined, prNo: string) => read?.prNo === prNo ? read.row : undefined
-
 export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props) {
-  const [read, setRead] = useState<Read>()
+  const [read, setRead] = useState<StageRead>()
   const [tries, setTries] = useState(0)
   const asked = status ? undefined : prNo
 
@@ -26,13 +23,12 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
     apiPage<RequestRow>(`/purchase-requests?${new URLSearchParams({ prNo: asked })}`, { signal: stop.signal }).then(
       ({ items, partial }) => {
         const row = items.find((r) => r.erpPrNo === asked)
-        setRead((old) => row || !partial ? { prNo: asked, row } : { prNo: asked, row: rowIn(old, asked), failed: true })
+        setRead((old) => row || !partial ? { prNo: asked, row } : missedOf(old, asked))
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        // 볼 권한이 없어졌으면 앞서 읽은 단계도 보이지 않음
-        setRead((old) => ({ prNo: asked, row: ['FORBIDDEN', 'NETWORK_NOT_ALLOWED'].includes(e.code) ? undefined : rowIn(old, asked), failed: true }))
+        setRead((old) => missedOf(old, asked, e.code))
       },
     )
     return () => stop.abort()

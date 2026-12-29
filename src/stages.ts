@@ -1,6 +1,11 @@
 import type { Channel } from './api'
 
 export type RequestRow = { erpPrNo: string; status: string; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
+export type StageRead = { prNo: string; row?: RequestRow; failed?: boolean } // failed인데 row가 있으면 앞서 읽은 것
+
+// 다시 읽지 못했을 때 같은 구매요청의 앞 결과를 남김. 볼 권한이 없어졌으면 남기지 않음
+export const missedOf = (old: StageRead | undefined, prNo: string, code?: string): StageRead =>
+  ({ prNo, row: old?.prNo === prNo && code !== 'FORBIDDEN' && code !== 'NETWORK_NOT_ALLOWED' ? old.row : undefined, failed: true })
 
 const BUYING = { RECOMMEND: '업체 추천', RFQ: '견적 요청', REPLY: '업체 회신', COMPARE: '견적 비교', ERP_TRANSFER: 'ERP 전송' }
 // 구매요청 상태마다 끝낸 단계 수
