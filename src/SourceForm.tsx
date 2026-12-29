@@ -27,7 +27,7 @@ export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; on
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'NOT_FOUND') return onChanged(goneOf({ code }, '그 견적을')!.text)
       if (code === 'VALIDATION_FAILED') return onChanged(message) // 그사이 견적이 바뀌었거나 PDF가 막힘
-      setError(lockedOf({ code, message }))
+      setError(lockedOf({ code, message }, 'PDF를'))
       setSaving(false)
     }
   }

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { seoulNow } from './mail'
+import { FixForm } from './FixForm'
 import { SourceForm } from './SourceForm'
-import { isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { fixable, isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
 
-// 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ quoteIds, label, readOnly, onChanged, onSignedOut }: { quoteIds: string[]; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }) {
+// 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다, 그리고 어느 견적이든 값을 고칠 때마다 읽음
+export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, onFixed, onChanged, onSignedOut }: { empNo: string; quoteIds: string[]; label: string; readOnly: boolean; fixes: number; onFixed: () => void; onChanged: (text: string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
+  const [saved, setSaved] = useState<string>() // 방금 고친 값의 안내
   const toggle = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -25,13 +27,14 @@ export function QuoteView({ quoteIds, label, readOnly, onChanged, onSignedOut }:
       setFailed(true)
     })
     return () => stop.abort()
-  }, [open, tries])
+  }, [open, tries, fixes])
 
   const text = open ? '견적 내용 접기' : '견적 내용 보기'
   return (
     <>
-      <p><button type="button" className="link" ref={toggle} aria-label={`${label} ${text}`} onClick={() => setOpen(!open)}>{text}</button></p>
+      <p><button type="button" className="link" ref={toggle} aria-label={`${label} ${text}`} onClick={() => { setSaved(undefined); setOpen(!open) }}>{text}</button></p>
       <div role="status">
+        {open && saved && <p>{saved}</p>}
         {open && !quotes && !failed && <p className="note">견적을 불러오고 있어요.</p>}
         {open && failed && <p className="err">견적을 불러오지 못했어요.</p>}
         {open && quotes && <span className="sr">견적을 불러왔어요.</span>}
@@ -45,6 +48,11 @@ export function QuoteView({ quoteIds, label, readOnly, onChanged, onSignedOut }:
             <p>{standingOf(q)}</p>
             {file && <p className="note">견적서: {file}</p>}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
+            {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={(text) => {
+              toggle.current?.focus() // 다시 읽는 동안 칸이 사라짐. 저장하는 동안 창을 닫았으면 없음
+              setSaved(text)
+              onFixed()
+            }} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && <SourceForm quote={q} onChanged={onChanged} onSignedOut={onSignedOut} />}
           </div>
         )
