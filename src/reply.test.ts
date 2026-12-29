@@ -32,13 +32,13 @@ test('견적요청과 종류를 모두 골라야 연결함', () => {
 })
 
 test('후보를 구매요청 번호와 품목으로 구분하고, 빠진 값도 알림', () => {
-  assert.equal(labelOf({ erpPrNo: 'PR-1', snapshot: { itemName: '육각볼트', qty: 100, uom: 'EA' } }), 'PR-1 · 육각볼트 · 100 EA')
+  assert.equal(labelOf({ erpPrNo: 'PR-1', snapshot: { itemName: '육각볼트', qty: '100.000', uom: 'EA' } }), 'PR-1 · 육각볼트 · 100 EA')
   assert.equal(labelOf({ erpPrNo: null, snapshot: null }), '구매요청 번호 없음 · 품목명 없음')
 })
 
 test('견적요청을 보냈고 끝나지 않은 품목의 업체만 연결할 수 있음', () => {
   const vendor = (rfqVendorId: string, status: string) => ({ rfqVendorId, vendorName: null, status })
-  const line = { itemName: '육각볼트', requestedQty: 100, requestedUom: 'EA' }
+  const line = { itemName: '육각볼트', requestedQty: '100.000', requestedUom: 'EA' }
   const found = sentTo({ erpPrNo: 'PR-1', lines: [
     { ...line, rfqVendorStatuses: [vendor('a', 'REPLY_WAIT'), vendor('b', 'NO_REPLY'), vendor('c', 'DRAFT_APPROVAL_WAIT'), vendor('d', 'SEND_RESULT_WAIT'), vendor('e', 'REMOVED'), vendor('g', 'SELECTED'), vendor('h', 'SEND_HOLD')] },
     { ...line, closedAt: '2026-12-28T00:00:00Z', rfqVendorStatuses: [vendor('f', 'REPLY_WAIT')] },
@@ -57,7 +57,7 @@ test('다른 번호를 찾아도 고른 업체는 목록에 남고 겹치지 않
 })
 
 test('이미 연결된 회신은 아는 업체일 때만 연결된 곳을 알림', () => {
-  const known = [{ rfqVendorId: 'rv1', vendorName: '동서볼트', item: { erpPrNo: 'PR-1', snapshot: { itemName: '볼트', qty: 3, uom: 'EA' } } }, { rfqVendorId: 'rv2', vendorName: null }]
+  const known = [{ rfqVendorId: 'rv1', vendorName: '동서볼트', item: { erpPrNo: 'PR-1', snapshot: { itemName: '볼트', qty: '3.000', uom: 'EA' } } }, { rfqVendorId: 'rv2', vendorName: null }]
   assert.match(linkedAt('rv1', known)!, /연결된 곳: 동서볼트 · PR-1 · 볼트 · 3 EA$/)
   assert.match(linkedAt('rv2', known)!, /연결된 곳: 업체명 없음$/)
   assert.deepEqual([linkedAt('rv9', known), linkedAt(null, known), linkedAt(undefined, [])], [undefined, undefined, undefined])

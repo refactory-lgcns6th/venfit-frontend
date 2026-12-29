@@ -24,14 +24,14 @@ type Props = {
 
 // U-002 item.choice를 보여 주고, 고르면 U-014로 확정함
 export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, waiting, draft, locked, versions, readDraft, onSaved, onSaving, onSignedOut }: Props) {
-  const [done, setDone] = useState<{ title: string; saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'> } | null>(null)
+  const [done, setDone] = useState<{ title: string; saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom' | 'holdReason'> } | null>(null)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
   const name = nameOf(line)
 
   const pick = async (item: Item | null) => {
     const id = purchaseRequestId!
-    const settle = (saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'>) => {
+    const settle = (saved: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom' | 'holdReason'>) => {
       setDone({ title: item ? `${[item.standardName, item.spec].filter(Boolean).join(' · ')} (${item.itemCode})` : `${name} · ERP 미등록 품목`, saved })
       setStatus(null)
     }
