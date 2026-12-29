@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { AuditPanel } from './AuditPanel'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
 import { DraftCard } from './DraftCard'
@@ -50,6 +51,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
+  const [auditing, setAuditing] = useState(false)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
@@ -303,8 +305,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {summary === null && <p className="top-note" role="status">대화 정보를 불러오지 못했어요.</p>}
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
           <StageBar channel={channel} status={asking} prNo={linked} changes={turns + holds} onSignedOut={onSignedOut} />
+          {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setAuditing(true)}>업무 기록</button>}
         </header>
       )}
+      {auditing && linked && lineId && <AuditPanel me={me} prNo={linked} lineId={lineId} onClose={() => setAuditing(false)} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
