@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, type ApiError } from './api'
 import { keyFor } from './hold'
-import { checkedOf, editOf, isSaved, noticeOf, notSent, refusedOf, sentOf, unsure, type Edit, type Mail, type Send } from './mail'
+import { checkedOf, editOf, isSaved, noticeOf, notSent, refusedOf, resolutionOf, resolvedOf, resolvePath, sentOf, unsure, type Edit, type Found, type Mail, type Send } from './mail'
+import { ResolveForm } from './ResolveForm'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
@@ -125,6 +126,24 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
     }
   }, ({ message }) => message)
 
+  // U-148
+  const resolve = (m: Mail, of: Send, found: Found) => run('저장하고 있어요.', async () => {
+    const target = resolvePath(of)
+    const body = resolutionOf(found, of)
+    let settled = true
+    try {
+      const { status, erpLookupStatus } = await api<{ status: string; erpLookupStatus: string }>('POST', target, { body, idempotencyKey: keyFor(keys, `${target} ${JSON.stringify(body)}`) })
+      if (notSent(status)) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
+      return resolvedOf(status, found.sent, erpLookupStatus)
+    } catch (e) {
+      settled = (e as ApiError).code === 'ALREADY_COMPLETED'
+      throw e
+    } finally {
+      if (settled) keepUnsent(empNo, target, '')
+      onSent()
+    }
+  }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : e.code === 'ALREADY_COMPLETED' ? '이미 결과가 정해진 메일이에요. 지금 표시된 상태를 확인해 주세요.' : e.message)
+
   // U-055, U-056
   const decide = (kind: 'reject' | 'revoke', target: string, body: { reason: string }) => run('저장하고 있어요.', async () => {
     let settled = true
@@ -219,6 +238,7 @@ export function MailPanel({ empNo, name, draftId, readOnly, onRemove, onSent, on
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
             {!readOnly && !editing && notice.rejectable && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => void decide('reject', path, { reason }), `${path}/reject`)}>거절하기</button>}
             {!readOnly && notice.waiting && last && <p className="note">ERP에서 아직 보내지 않은 메일이면 이어서 보내요. 철회를 요청했으면 보내지 않아요.</p>}
+            {!readOnly && notice.waiting && last?.status === 'UNKNOWN' && <ResolveForm key={last.executionId} empNo={empNo} send={last} locked={locked || state === 'failed'} onSave={(found) => void resolve(mail, last, found)} />}
             {notice.unsent && <p className="note">승인하기 전에는 메일이 나가지 않아요.</p>}
             {notice.unsent && !editing && onRemove && (
               <section>

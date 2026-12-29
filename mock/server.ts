@@ -22,7 +22,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -87,9 +87,9 @@ const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서
 const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING' }
-const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT' }
+const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
-type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number }
+type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
 const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
 const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
@@ -433,7 +433,7 @@ createServer(async (req, res) => {
       if (check !== 'MATCHED') return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.')
       if (runOf(n)?.isFallbackModel && !mailAcks.has(version)) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 쓴 메일입니다. 먼저 재확인해 주세요.')
       if (n === 1020 && vendorId === 2 && first) return fail('ERP_NOT_READY', 'ERP에서 구매요청이 최종 승인되지 않았습니다.')
-      const send: Send = { approvalId: randomUUID(), executionId: randomUUID(), status: 'STARTED', targetId: `dv-${version.slice(2)}`, draft: id, action: 'MAIL_SEND', checks: 0 }
+      const send: Send = { approvalId: randomUUID(), executionId: randomUUID(), status: 'STARTED', targetId: `dv-${version.slice(2)}`, draft: id, action: 'MAIL_SEND', checks: 0, externalRef: n === 1023 ? '4500012' : null, startedAt: new Date().toISOString() }
       sends.set(key, send)
       rfq.made.set(vendorId, 'SEND_RESULT_WAIT')
       await wait(1000)
@@ -475,6 +475,27 @@ createServer(async (req, res) => {
     if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
     if (send.status !== 'FAILED') return fail('ALREADY_SENT', '이미 발송을 시작한 메일입니다. 발송 결과를 확인해 주세요.')
     return json(200, { data: { approvalId: randomUUID(), decision: 'WITHDRAWN' } })
+  }
+
+  // U-148. PR-2026-1023은 무엇을 골라도 ERP에서 나가지 않은 것이 확인됨
+  const resolve = url.pathname.match(/^\/api\/v1\/mail-sends\/([^/]+)\/resolve$/)
+  if (resolve) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const request = await readJson(req) as { resolution?: string; messageId?: string; sentAt?: string; documentClosed?: boolean; evidenceNote?: string }
+    await wait(300)
+    const send = [...sends.values()].find((s) => s.executionId === resolve[1])
+    if (!send) return fail('NOT_FOUND', '발송 이력을 찾을 수 없습니다.')
+    if ((request.evidenceNote?.trim().length ?? 0) < 10) return fail('EVIDENCE_REQUIRED', '확인한 근거를 10자 이상 입력해 주세요.')
+    const sent = request.resolution === 'CONFIRMED_SENT'
+    if (sent ? !request.sentAt || new Date(request.sentAt) > new Date() : request.messageId || request.sentAt || !request.documentClosed) return fail('VALIDATION_FAILED', '입력한 값을 확인해 주세요.')
+    if (send.status !== 'UNKNOWN') return fail('ALREADY_COMPLETED', '결과를 확인할 수 없는 상태의 발송이 아닙니다.')
+    const [n, vendorId] = send.draft.split('-').slice(1).map(Number) as [number, number]
+    if (sent && !send.externalRef && !/^[1-9][0-9]*$/.test(request.messageId ?? '')) return fail('VALIDATION_FAILED', '이 메일의 번호가 아닙니다. ERP나 메일함에서 확인한 번호를 입력해 주세요.')
+    send.status = n === 1023 ? 'FAILED' : sent ? 'SUCCEEDED' : 'NOT_PROCESSED'
+    send.externalRef ??= request.messageId ?? null
+    rfqOf(n).made.set(vendorId, sentState[send.status]!)
+    return json(200, { data: { executionId: send.executionId, status: send.status, messageId: send.externalRef, erpLookupStatus: n === 1023 ? 'FAILED' : 'UNKNOWN', resolvedBy: me.empNo, resolvedAt: new Date().toISOString() } })
   }
 
   // U-117, U-058. PR-2026-1022는 두 번째 확인에서 나간 것으로, PR-2026-1023은 첫 확인에서 나가지 않은 것으로 나옴
