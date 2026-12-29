@@ -87,7 +87,7 @@ test('거래 실적은 최근부터 보여 주고 ERP가 주지 않은 값을 �
   assert.deepEqual(old, { name: '품목명 확인 안 됨', day: '2025년 3월 2일', text: '수량 5 · 단가 확인 안 됨 · 납기 확인 안 됨', note: '' })
 })
 
-test('입고 실적은 제조 근거로 보이지 않고 기준 월만 알려 줌', () => {
+test('입고 실적은 먼저 보여 주고, 제조 근거로 보이지 않게 기준 월만 알려 줌', () => {
   const { registrations, items, summaries } = vendorInfoOf({
     registrations: [{ businessRegNo: '0000001014', bizStatus: '계속사업자', bizStatusAsOf: '2025-12-01T00:00:00Z' }, { businessRegNo: '0000009014', bizStatus: null, bizStatusAsOf: null }],
     items: [
@@ -97,7 +97,7 @@ test('입고 실적은 제조 근거로 보이지 않고 기준 월만 알려 �
     supplySummaries: [{ itemName: '세라믹 핀', spec: [{ axis: '지름', value: 5, unit: 'mm' }] }],
   })
   assert.deepEqual(registrations, [{ no: '000-00-01014', status: '계속사업자 · 2025년 12월 1일 확인' }, { no: '000-00-09014', status: '영업 상태 확인 안 됨' }])
-  assert.deepEqual(items[0], { name: '리프트 핀 A', role: '제조사', specs: '재질 알루미나', note: '공개된 판매 정보 · 2025년 12월 1일 확인' })
-  assert.deepEqual(items[1], { name: '입고 핀', role: undefined, specs: '길이 120mm · 코팅 아니요', note: '우리 회사 입고 실적 · 2026년 11월 기준' })
+  assert.deepEqual(items[1], { name: '리프트 핀 A', role: '제조사', specs: '재질 알루미나', note: '공개된 판매 정보 · 2025년 12월 1일 확인' })
+  assert.deepEqual(items[0], { name: '입고 핀', role: undefined, specs: '길이 120mm · 코팅 아니요', note: '우리 회사 입고 실적 · 2026년 11월 기준' })
   assert.deepEqual(summaries, [{ name: '세라믹 핀', specs: '지름 5mm' }])
 })

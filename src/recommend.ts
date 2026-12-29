@@ -177,7 +177,8 @@ export const vendorInfoOf = ({ registrations, items, supplySummaries }: VendorIn
     no: r.businessRegNo.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3'),
     status: r.bizStatus ? `${r.bizStatus}${r.bizStatusAsOf ? ` · ${whenOf(r.bizStatusAsOf)} 확인` : ''}` : '영업 상태 확인 안 됨',
   })),
-  items: items.map((i) => ({
+  // 우리 회사 입고 품목이 접힌 목록에 묻히지 않게 앞에 둠
+  items: items.toSorted((a, b) => Number(b.collectionOrigin === 'TRANSACTION') - Number(a.collectionOrigin === 'TRANSACTION')).map((i) => ({
     name: i.rawName ?? '품목명 확인 안 됨', role: ROLE[i.supplyKind ?? ''], specs: specsOf(i.specs),
     note: i.collectionOrigin === 'TRANSACTION' ? `우리 회사 입고 실적${i.referenceDate ? ` · ${monthOf(i.referenceDate)} 기준` : ''}` : `공개된 판매 정보${i.checkedAt ? ` · ${whenOf(i.checkedAt)} 확인` : ''}`,
   })),
