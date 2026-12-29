@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -87,4 +87,12 @@ test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 만 �
   assert.equal(noticeRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
   assert.match(noticeRefusedOf({ code: 'ALREADY_SENT', message: '서버 문장' }).text, /^고른 업체 중에/)
   assert.equal(noticeRefusedOf({ code: 'REASON_REQUIRED', message: '사유를 써 주세요.' }).text, '사유를 써 주세요.')
+})
+
+test('닫힌 재문의 초안은 빼고 가장 나중 것을 엶', () => {
+  const v = vendor(1, 'QUOTED', '2026-12-20T00:00:00Z')
+  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].reinquiry?.draftId
+  assert.deepEqual([asked(), asked('CLOSED'), asked('DONE', 'APPROVAL_WAIT'), asked('DONE', 'SUPERSEDED')], [undefined, undefined, 'a1', 'a0'])
+  assert.match(reinquiryRefusedOf({ code: 'SEND_LIMIT_REACHED', message: '서버 문장' }).text, /횟수를 모두 썼어요/)
+  assert.equal(reinquiryRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
 })
