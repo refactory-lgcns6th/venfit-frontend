@@ -53,4 +53,7 @@ export const linkedAt = (rfqVendorId: string | null | undefined, known: (Pick<Ca
 
 export const unpicked = (rfqVendorIds: string[], replyType: string) => !rfqVendorIds.length ? '연결할 견적요청을 골라 주세요.' : !replyType ? '회신 종류를 골라 주세요.' : undefined
 
+// 재문의는 가장 늦게 받은 견적을 근거로 함
+export const quotedAt = (list: Reply[]) => newestFirst(list).find((r) => r.quoteIds.length)?.receivedAt
+
 export const newestFirst = (list: Reply[]) => [...list].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))

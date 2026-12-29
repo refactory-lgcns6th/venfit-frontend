@@ -4,12 +4,15 @@ import { seoulNow } from './mail'
 import { FixForm } from './FixForm'
 import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
+import { ReinquiryForm, type Reinquiry } from './ReinquiryForm'
 import { SourceForm } from './SourceForm'
 import { fixable, isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { useDownload } from './useDownload'
 
 // 같은 업체의 회신끼리 나누는 상태
 export type Shared = {
+  reinquiry?: Reinquiry // 다시 물을 수 있는 회신에만 있음
+  quotedAt?: string // 견적이 든 회신을 가장 늦게 받은 시각
   fixes: number // 늘면 펼쳐 둔 견적을 모두 다시 읽음
   unsettled: boolean // 어느 견적이 최신인지 정해야 함
   onUnsettled: () => void
@@ -18,7 +21,7 @@ export type Shared = {
 type Props = Shared & { empNo: string; quoteIds: string[]; late: boolean; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }
 
 // 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다, 그리고 어느 견적이든 값을 고칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, late, label, readOnly, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
+export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
@@ -71,6 +74,7 @@ export function QuoteView({ empNo, quoteIds, late, label, readOnly, fixes, unset
             {!readOnly && late && q.status !== 'SUPERSEDED' && <LateForm quote={q} onDone={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && unsettled && fixable(q) && <LatestForm quote={q} onDone={(text) => reread(text, true)} onGone={onChanged} onSignedOut={onSignedOut} />}
+            {!readOnly && reinquiry && q === quotes[0] && fixable(q) && <ReinquiryForm quote={q} reinquiry={reinquiry} />}
             {!readOnly && <SourceForm quote={q} onChanged={onChanged} onSignedOut={onSignedOut} />}
           </div>
         )
