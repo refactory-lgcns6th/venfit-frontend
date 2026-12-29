@@ -67,8 +67,13 @@ const STATE: Record<string, string> = {
   DONE: '보낸 견적이 모두 접수됐어요.',
   CLOSED: 'ERP로 보낸 견적이 없어요.',
 }
-// 거절된 업체를 빼고 끝낸 전송도 DONE임
-export const stateOf = ({ status, completedAt, receipts }: Pick<Transfer, 'status' | 'completedAt' | 'receipts'>) => `${status === 'DONE' && receipts.some((r) => r.status !== 'RECEIVED') ? '보내지 않기로 한 견적을 빼고 모두 접수됐어요.' : STATE[status] ?? status}${completedAt ? ` (${whenOf(completedAt)})` : ''}`
+// 접수되지 않은 업체를 빼고 다음 상태로 넘어온 전송
+const LEFT: Record<string, string> = {
+  REPLY_REVIEW_WAIT: '보내지 않기로 한 견적을 빼고 모두 접수됐어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
+  DONE: '보내지 않기로 한 견적을 빼고 모두 접수됐어요.',
+  CLOSED: '접수되지 않은 견적을 더 보내지 않고 끝낸 전송이에요.',
+}
+export const stateOf = ({ status, completedAt, receipts }: Pick<Transfer, 'status' | 'completedAt' | 'receipts'>) => `${(receipts.some((r) => r.status !== 'RECEIVED') && LEFT[status]) || (STATE[status] ?? status)}${completedAt ? ` (${whenOf(completedAt)})` : ''}`
 
 export const recheckedOf = (t: Transfer) => openOf(t) ? 'ERP에 다시 확인했지만 아직 결과를 알 수 없는 견적이 있어요. 견적을 다시 보내지는 않았어요.' : 'ERP에 다시 확인했어요.'
 export const uncheckedOf = (e: Pick<ApiError, 'code' | 'message'>) => e.code === 'NETWORK' ? e.message : `접수 결과를 다시 확인하지 못했어요. ${e.message}`
@@ -97,8 +102,8 @@ export const unsettledOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) 
   : e.code === 'ALREADY_COMPLETED' ? 'ERP에 이미 결과가 있거나 결과가 정해진 견적이라 저장하지 않았어요. 아직 결과가 보이지 않으면 "ERP에 다시 확인"을 눌러 주세요.'
     : e.code === 'ERP_UNAVAILABLE' ? 'ERP에서 접수 여부를 확인하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.' : e.message
 
-// 뺄 업체는 매번 모두 보내야 함. 백엔드가 뺀 업체는 이유가 코드라서 담당자가 뺀 업체와 구분됨
-export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) => !/^[A-Z][A-Z_]*$/.test(e.reason)).map(({ rfqVendorId, reason }) => ({ rfqVendorId, reason }))
+// 뺄 업체는 매번 모두 보내야 함. 아는 코드로 빠진 업체만 백엔드가 뺀 것으로 봄. 모르는 이유는 담당자가 뺀 것으로 봐야 몰래 다시 나가지 않음
+export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) => !(e.reason in REASON)).map(({ rfqVendorId, reason }) => ({ rfqVendorId, reason }))
 
 const RESENT: Record<string, string> = {
   DONE: '보낸 견적을 ERP가 접수했어요.',
