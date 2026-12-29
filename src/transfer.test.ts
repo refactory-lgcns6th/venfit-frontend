@@ -9,7 +9,9 @@ test('접수 결과를 구분하고, 확인하지 못한 것을 접수나 거절
   assert.match(receiptOf(of({ matched: true })), /접수번호는 확인하지 못했어요/)
   assert.match(receiptOf(of({ matched: false })), /다르게 접수/)
   assert.match(receiptOf(of({ matched: null })), /같은지는 확인하지 못했어요/)
-  assert.equal(receiptOf(of({ status: 'REJECTED', rejectReason: '견적 기간 종료' })), 'ERP가 거절했어요 · 견적 기간 종료')
+  assert.equal(receiptOf(of({ status: 'REJECTED', rejectReason: 'QUOTE_CLOSED' })), 'ERP가 거절했어요 · ERP에서 견적을 마감함')
+  assert.equal(receiptOf(of({ status: 'REJECTED', rejectReason: 'NEW_CODE' })), 'ERP가 거절했어요 · 사유 코드 NEW_CODE')
+  assert.equal(receiptOf(of({ status: 'FAILED', rejectReason: 'ERP_FORBIDDEN' })), 'ERP에 접수되지 않았어요 · ERP 권한이 없음')
   assert.equal(receiptOf(of({ status: 'REJECTED', rejectReason: 'RFQ_NOT_PUBLISHED' })), 'ERP가 거절했어요 · ERP에 견적요청이 없음')
   assert.equal(receiptOf(of({ status: 'REJECTED' })), 'ERP가 거절했어요')
   assert.match(receiptOf(of({ status: 'REJECTED', rejectReason: 'QUOTE_VERSION_CHANGED' })), /^ERP로 보내지 않았어요/)
@@ -23,6 +25,8 @@ test('결과를 모르는 견적이 남은 전송만 다시 확인하게 함', (
   const t = { draftId: 'd', status: 'EXECUTING', excluded: [], receipts: [of({ status: 'UNKNOWN' })] }
   assert.match(recheckedOf(t), /다시 보내지는 않았어요/)
   assert.doesNotMatch(stateOf(t), /모두/)
+  // 모두 접수됐고 내용만 대조하지 못했어도 PARTIAL임
+  assert.doesNotMatch(stateOf({ status: 'PARTIAL' }), /일부만|모두/)
 })
 
 test('접수번호와 내용 확인, 근거가 있어야 정하고 고른 쪽의 값만 보냄', () => {

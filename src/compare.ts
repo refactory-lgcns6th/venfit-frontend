@@ -4,6 +4,7 @@ import { BASIS, day, won } from './quote.ts'
 // U-072와 U-082에서 쓰는 값
 export type CompareRow = {
   quoteComparisonRowId: string
+  rfqVendorId: string
   vendorName: string | null
   quoteId?: string | null
   rawItemText?: string | null

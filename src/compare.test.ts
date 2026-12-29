@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { cellsOf, summaryOf, type CompareRow } from './compare.ts'
 
 const row: CompareRow = {
-  quoteComparisonRowId: 'r', vendorName: '동서볼트', quoteId: 'q', inclusion: 'INCLUDED', finalAmount: '182000.00', unitPrice: '1820.00', moq: '100.000', priceTerms: '부가세 별도', validUntil: '2026-12-29',
+  quoteComparisonRowId: 'r', rfqVendorId: 'rv', vendorName: '동서볼트', quoteId: 'q', inclusion: 'INCLUDED', finalAmount: '182000.00', unitPrice: '1820.00', moq: '100.000', priceTerms: '부가세 별도', validUntil: '2026-12-29',
   expectedArrivalDate: '2027-01-13', arrivalBasis: { kind: 'BUSINESS_DAYS', leadTimeDays: 10 }, meetsRequestedDate: true,
 }
 const cells = (more: Partial<CompareRow>, today = '2026-12-29') => cellsOf({ ...row, ...more }, 'EA', today)
@@ -24,7 +24,7 @@ test('확인하지 못한 값과 견적이 없는 업체를 구분하고 이유�
   assert.deepEqual([partial.standing, partial.amount, partial.terms[0]], ['참고만 · 최종 금액 미확인', '확인 안 됨', '최소 주문 100 (단위 확인 안 됨)'])
   const unclear = cells({ inclusion: 'HOLD', expectedArrivalDate: null, arrivalBasis: { kind: 'UNKNOWN', deliveryRaw: '협의' } })
   assert.deepEqual([unclear.arrival, unclear.basis], ['확인 안 됨', '원문: 협의'])
-  const silent = cellsOf({ quoteComparisonRowId: 'r', vendorName: null, inclusion: 'NO_REPLY' }, 'EA', '2026-12-29')
+  const silent = cellsOf({ quoteComparisonRowId: 'r', rfqVendorId: 'rv', vendorName: null, inclusion: 'NO_REPLY' }, 'EA', '2026-12-29')
   assert.deepEqual([silent.standing, silent.amount, silent.arrival, silent.terms], ['회신 없음', '-', '-', []])
 })
 

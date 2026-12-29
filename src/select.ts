@@ -39,7 +39,7 @@ export function blockedOf({ erpCondition: { ready, reason, erpStatus }, targets 
 const SENT: Record<string, string> = {
   CLOSED: '업체를 선정했어요. ERP로 보낼 견적이 없어 선정만 저장했어요.',
   DONE: '업체를 선정했고, ERP가 보낸 견적을 모두 접수했어요.',
-  PARTIAL: '업체를 선정했어요. 보낸 견적 중 일부만 ERP가 접수한 것을 확인했어요.',
+  PARTIAL: '업체를 선정했어요. ERP에 접수됐는지나 접수된 내용이 맞는지 아직 확인하지 못한 견적이 있어요.',
   CORRECTION_WAIT: '업체를 선정했어요. ERP가 접수하지 않았거나 보낸 내용과 다르게 접수한 견적이 있어 확인이 필요해요.',
   REPLY_REVIEW_WAIT: '업체를 선정했고, ERP가 보낸 견적을 모두 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
 }
