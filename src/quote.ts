@@ -54,6 +54,9 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
   return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ' 수량과 단위가 요청한 것과 같은지 확인해 주세요.'}`
 }
 
+// 기한 후 견적이 비교에 들어갔는지. 넣지 않기로 했거나 아직 정하지 않은 견적은 최신이 되지 않음
+export const comparedOf = (q: Pick<Quote, 'status' | 'isLatest'>) => q.isLatest || q.status === 'VERSION_CONFIRM_WAIT'
+
 // 견적서로 고를 수 있는 PDF. 읽지 못한 견적만 같은 PDF로도 다시 읽음
 export const pickableOf = (q: Pick<Quote, 'status' | 'sourceDocId' | 'sourceCandidates'>) =>
   q.status === 'SUPERSEDED' ? [] : q.sourceCandidates.filter((c) => c.rawDocId !== q.sourceDocId || q.status === 'EXTRACT_FAILED')
@@ -64,7 +67,7 @@ const LOCKED: Record<string, string> = {
   ALREADY_SELECTED: '업체를 이미 선정한 품목이라',
   LINE_CLOSED: '끝난 업무라',
 }
-export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을' | '최신 견적을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을' | '최신 견적을' | '반영 여부를') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
 
 // 담당자가 고칠 수 있는 항목이기도 함
 export const NAMES: Record<string, string> = {
