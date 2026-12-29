@@ -258,7 +258,7 @@ a { color: inherit; text-decoration: none; }
 .tbl-wrap tbody tr { border-top: 1px solid var(--line-soft); }
 .tbl-wrap tbody th { font-weight: 600; }
 .tbl-wrap tbody span { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }
-.tbl-wrap tbody .going { color: var(--ink-2); }
+.tbl-wrap tbody .going { color: var(--ink-2); white-space: normal; }
 .tbl-wrap tbody .rank { font-weight: 600; color: var(--accent); }
 .tbl-wrap :is(th, td):first-child { padding-left: 18px; }
 .tbl-wrap :is(th, td):last-child { padding-right: 18px; }
@@ -303,6 +303,9 @@ a { color: inherit; text-decoration: none; }
 .evidence li { padding: 14px 0; }
 .evidence li + li { border-top: 1px solid var(--line-soft); }
 .evidence li > p:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0; }
+.evidence li > p:first-child .note { margin: 0; }
+.evidence .reply { margin-top: 10px; }
+.evidence .reply .mail-text { margin-bottom: 0; }
 .evidence b { font-weight: 600; }
 .evidence section:focus { outline: none; }
 .evidence summary { padding: 14px 0; border-top: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; }
