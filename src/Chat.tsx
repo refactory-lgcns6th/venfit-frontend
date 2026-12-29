@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
 import { DraftCard } from './DraftCard'
@@ -34,6 +34,8 @@ type Props = {
   onSignedOut: () => void
 }
 
+const hiding = (code?: string) => !!code && (code === 'READING' || !!goneOf({ code }, ''))
+
 export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
@@ -55,10 +57,14 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
+  // 볼 수 없어 가린 초안은 읽힐 때까지 드러내지 않음
+  const reread = (purchaseRequestId: string) => setUnread((all) => ({ ...all, [purchaseRequestId]: hiding(all[purchaseRequestId]) ? 'READING' : undefined }))
+
   const readDraft = async (purchaseRequestId: string) => {
     const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`, { signal: AbortSignal.timeout(10_000) }) // 카드의 버튼을 계속 잠가 두지 않게 함
     versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
     setDrafts((all) => all[purchaseRequestId]?.versionNo > d.versionNo ? all : { ...all, [purchaseRequestId]: d })
+    setUnread((all) => hiding(all[purchaseRequestId]) ? { ...all, [purchaseRequestId]: undefined } : all)
     return d
   }
 
@@ -86,7 +92,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
 
   const showDraft = async (purchaseRequestId: string, until?: (d: Draft) => boolean) => {
     if (until) awaited.current.set(purchaseRequestId, until)
-    setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
+    reread(purchaseRequestId)
     setSettling((n) => n + 1)
     const got = await latest(purchaseRequestId)
     if (left.current) return
@@ -186,7 +192,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           versions.current.set(purchaseRequestId, versionNo)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
-          setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
+          reread(purchaseRequestId)
           answer((l) => ({ ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] }))
         } else if (type === 'item.choice') {
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
