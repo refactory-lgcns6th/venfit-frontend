@@ -94,7 +94,9 @@ const REFUSED: Record<string, string> = {
 }
 export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
 export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => unsure(e) ? '승인이 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.'
-  : e.code === 'ERP_NOT_READY' && e.details.includes('CLOSED') ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.' : REFUSED[e.code] ?? e.message
+  : e.code === 'ERP_NOT_READY' && e.details.includes('CLOSED') ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'
+    : e.code === 'VENDOR_NOT_ELIGIBLE' ? `메일을 보내지 않았어요. 사유: ${e.message}` // 거래 중지, 대상 해제 같은 까닭은 서버 문장으로만 구분됨
+      : REFUSED[e.code] ?? e.message
 
 export function noticeOf(m: Mail) {
   const unsent = !['EXECUTING', 'DONE', 'CLOSED', 'SUPERSEDED'].includes(m.status)

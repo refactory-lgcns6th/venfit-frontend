@@ -51,6 +51,10 @@ test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
   assert.equal(refusedOf({ code: 'NEW', message: '서버 문장', details: [] }), '서버 문장')
 })
 
+test('견적을 요청할 수 없는 업체면 보내지 않았다는 것과 사유를 함께 알림', () => {
+  assert.equal(refusedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: 'ERP에서 거래가 중지된 업체입니다.', details: [] }), '메일을 보내지 않았어요. 사유: ERP에서 거래가 중지된 업체입니다.')
+})
+
 test('ERP 승인 전이면 다시 승인하라고 하고 종결됐으면 하지 않음', () => {
   const refused = (details: unknown[]) => refusedOf({ code: 'ERP_NOT_READY', message: '', details })
   assert.match(refused([]), /다시 승인해 주세요/)
