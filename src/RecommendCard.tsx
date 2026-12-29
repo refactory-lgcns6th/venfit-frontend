@@ -274,7 +274,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setMail(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {replies && <ReplyPanel {...replies} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} readOnly={readOnly} onAnswered={() => markReplied(replies.rfqVendorId)} onClose={() => {
+      {replies && <ReplyPanel {...replies} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} readOnly={readOnly} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}

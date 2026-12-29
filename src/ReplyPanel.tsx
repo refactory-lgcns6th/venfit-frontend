@@ -1,15 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, download, type ApiError } from './api'
+import { LinkForm } from './LinkForm'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
 
-type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
+  const [linked, setLinked] = useState<string>() // 방금 연결한 결과
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -41,6 +43,16 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
     }
   }
 
+  // 연결한 회신은 표시가 바뀌거나 이 업체의 목록에서 빠짐
+  const refresh = (rfqVendorIds?: string[]) => {
+    body.current?.focus({ preventScroll: true })
+    setLinked(!rfqVendorIds ? '이미 연결됐거나 후보에서 빠진 회신이에요.' : rfqVendorIds.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
+    setAnswer({}) // 질문으로 연결하면 답변이 다시 필요해짐
+    setReplies(undefined)
+    setTries((n) => n + 1)
+    onLinked()
+  }
+
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
@@ -49,6 +61,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
       </header>
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
         <div role="status">
+          {linked && <p>{linked}</p>}
           {needsReply && !answer.done && <p>답변이 필요한 질문이 있어요. 답변은 메일에서 직접 보내 주세요.</p>}
           {answer.saving && <p className="note">저장하고 있어요.</p>}
           {answer.done && <p>답변한 것으로 표시했어요.</p>}
@@ -59,14 +72,14 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
-        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} onSignedOut={onSignedOut} />)}</ul>}
+        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060)
-function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => void }) {
+function ReplyItem({ reply, here, readOnly, onLinked, onSignedOut }: { reply: Reply; here: string; readOnly: boolean; onLinked: (rfqVendorIds?: string[]) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -75,12 +88,15 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
   const toggle = useRef<HTMLButtonElement>(null)
   const type = typeOf(reply)
   const when = receivedOf(reply.receivedAt)
+  const linkable = reply.processStatus === 'LINK_WAIT' && !readOnly
+  const label = open ? '본문 접기' : linkable ? '본문 보고 연결하기' : '본문 보기'
 
   useEffect(() => {
     if (!open || mail) return
     const stop = new AbortController()
     setFailed(false)
-    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then(setMail, (e: ApiError) => {
+    // 목록을 읽은 뒤 연결됐거나 후보에서 빠졌으면 후보가 없음. 목록을 다시 읽음
+    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length ? onLinked() : setMail(m), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       setFailed(true)
@@ -111,7 +127,7 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
         {file.index !== undefined && <p className="note">파일을 확인하고 있어요.</p>}
         {file.error && <p className="err">{file.error}</p>}
       </div>
-      <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${open ? '본문 접기' : '본문 보기'}`} onClick={() => setOpen(!open)}>{open ? '본문 접기' : '본문 보기'}</button></p>
+      <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}
         {open && failed && <p className="err">본문을 불러오지 못했어요.</p>}
@@ -126,6 +142,7 @@ function ReplyItem({ reply, onSignedOut }: { reply: Reply; onSignedOut: () => vo
           {mail.bodyText?.trim() ? <p className="mail-text">{mail.bodyText.trim()}</p> : <p className="note">본문에 쓴 글이 없어요.</p>}
         </div>
       )}
+      {open && mail && linkable && <LinkForm mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
     </li>
   )
 }

@@ -22,7 +22,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -528,6 +528,34 @@ createServer(async (req, res) => {
     return res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` }).end('%PDF-1.4\n%%EOF\n')
   }
 
+  // U-051. 회신 후보의 품목만 씀
+  const asked = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)$/)
+  if (asked && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    if (asked[1] === 'rfq-other') return json(200, { data: { rfqId: 'rfq-other', erpPrNo: 'PR-2026-0991', snapshot: { itemName: '평와셔 M8', qty: 500, uom: 'EA' }, vendors: [] } })
+    return rfqs.get(1002)?.rfqId === asked[1] ? json(200, { data: { rfqId: asked[1], erpPrNo: 'PR-2026-1002', snapshot: { itemName: '육각볼트 M8', qty: 100, uom: 'EA' }, vendors: [] } }) : fail('NOT_FOUND', '견적요청을 찾을 수 없습니다.')
+  }
+
+  // U-062
+  const linking = url.pathname.match(/^\/api\/v1\/received-messages\/([^/]+)\/links$/)
+  if (linking && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { rfqVendorIds, replyType } = await readJson(req) as { rfqVendorIds: string[]; replyType: string }
+    await wait(400)
+    const mail = received.find((r) => r.mailMessageId === linking[1])
+    if (!mail) return fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
+    if (mail.processStatus !== 'LINK_WAIT') return fail('ALREADY_ATTRIBUTED', '이미 견적요청에 연결된 회신입니다.')
+    if (!rfqVendorIds?.length || rfqVendorIds.some((id) => id !== 'rv-5' && id !== 'rv-other')) return fail('VALIDATION_FAILED', '이 회신에 연결할 수 없는 업체가 있습니다.')
+    Object.assign(mail, { processStatus: 'LINKED', replyType, rfqVendorId: rfqVendorIds.includes('rv-5') ? 'rv-5' : 'rv-other' })
+    if (rfqVendorIds.includes('rv-5')) {
+      rfqOf(1002).made.set(5, 'REPLIED_NO_QUOTE')
+      if (replyType === 'QUESTION') questionDone = undefined
+    }
+    return json(200, { data: { mailMessageId: mail.mailMessageId, rfqVendorIds, processStatus: 'LINKED' } })
+  }
+
   // U-059, U-060. PR-2026-1002의 다섯째 업체만 회신했음
   const reply = url.pathname.match(/^\/api\/v1\/(?:rfqs\/([^/]+)\/replies|received-messages\/([^/]+))$/)
   if (reply && req.method === 'GET') {
@@ -536,10 +564,11 @@ createServer(async (req, res) => {
     await wait(300)
     if (reply[1]) {
       const seen = rfqs.get(1002)?.rfqId === reply[1] && url.searchParams.get('rfqVendorId') === 'rv-5'
-      return json(200, { data: seen ? received.map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
+      return json(200, { data: seen ? received.filter((r) => r.rfqVendorId !== 'rv-other').map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
     }
     const mail = received.find((r) => r.mailMessageId === reply[2])
-    return mail ? json(200, { data: mail }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
+    const candidateBindings = mail?.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }]
+    return mail ? json(200, { data: { ...mail, candidateBindings } }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
   }
 
   // U-117, U-058. PR-2026-1022는 두 번째 확인에서 나간 것으로, PR-2026-1023은 첫 확인에서 나가지 않은 것으로 나옴
