@@ -96,6 +96,7 @@ const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+const handedOver = new Set<string>() // 담당자가 바뀐 품목. 납품 장소에 '담당'을 쓰면 그때 바뀜
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
 // 품목마다 하나인 견적요청. 업체를 처음 고를 때 생기고 회신 기한은 7일 뒤임. PR-2026-1002의 셋째는 초안이 있고 다섯째는 이미 보냄
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
@@ -140,6 +141,8 @@ createServer(async (req, res) => {
   const loggedIn = cookies.includes('VENFIT_SESSION=mock')
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
   const fail = (code: string, message: string) => json(status[code], { error: { code, message, details: [], traceId: 'mock' } })
+
+  if (handedOver.has(url.pathname.match(/\/(?:line|d)-(\d+)/)?.[1] ?? '')) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)
   if (chat) {
@@ -353,6 +356,10 @@ createServer(async (req, res) => {
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
     const accepted = { data: { rfqId: rfq.rfqId, rfqVendorIds: vendorIds.map((id) => `rv-${id}`) } }
+    if (conditions?.deliveryPlace?.includes('담당')) {
+      handedOver.add(String(n))
+      return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    }
     if (conditions?.deliveryPlace?.includes('삭제')) {
       closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
       for (const [id, state] of rfq.made) if (state === 'DRAFT_APPROVAL_WAIT') rfq.made.set(id, 'ENDED') // 보내지 않은 초안은 닫힘
