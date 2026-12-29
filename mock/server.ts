@@ -770,6 +770,23 @@ createServer(async (req, res) => {
     return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } })
   }
 
+  // U-064. 늦게 온 q-1만 정할 수 있음. 넣기로 하면 더 뒤에 온 견적이 없을 때만 최신이 됨
+  const late = req.method === 'POST' && url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/late-decision$/)?.[1]
+  if (late) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { decision, reason } = await readJson(req) as { decision: string; reason?: string }
+    await wait(400)
+    const q = quotes.get(late)
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (late !== 'q-1') return fail('NOT_LATE', '회신 기한 안에 도착한 견적입니다.')
+    const newer = [...quotes.values()].some((x) => x !== q && x.isLatest)
+    if (decision === 'DECLINED') q.isLatest = false
+    else if (q.status === 'VALID') Object.assign(q, newer ? { status: 'SUPERSEDED' } : { isLatest: true })
+    return json(200, { data: { quoteId: late, lateDecision: decision, lateDecidedBy: me.empNo } })
+  }
+
   // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄
   const fixing = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/fields$/)?.[1]
   if (req.method === 'PATCH' && fixing) {
