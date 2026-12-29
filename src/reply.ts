@@ -42,6 +42,12 @@ export const sentTo = ({ erpPrNo, lines }: Detail): Found[] => lines.filter((l) 
 // 고른 업체는 다른 번호를 찾아도 남겨 여러 구매요청에 연결할 수 있게 함
 export const mergeFound = (old: Found[], next: Found[], picked: string[]) => [...old.filter((f) => picked.includes(f.rfqVendorId) && !next.some((n) => n.rfqVendorId === f.rfqVendorId)), ...next]
 
+// 먼저 연결된 곳. 여러 곳에 연결됐거나 담당이 아닌 업체면 알 수 없음
+export const linkedAt = (rfqVendorId: string | null | undefined, known: (Pick<Candidate, 'rfqVendorId' | 'vendorName'> & { item?: Item })[]) => {
+  const at = known.find((k) => k.rfqVendorId === rfqVendorId)
+  return at && `이미 연결된 회신이에요. 연결된 곳: ${[at.vendorName ?? '업체명 없음', at.item && labelOf(at.item)].filter(Boolean).join(' · ')}`
+}
+
 export const unpicked = (rfqVendorIds: string[], replyType: string) => !rfqVendorIds.length ? '연결할 견적요청을 골라 주세요.' : !replyType ? '회신 종류를 골라 주세요.' : undefined
 
 export const newestFirst = (list: Reply[]) => [...list].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
