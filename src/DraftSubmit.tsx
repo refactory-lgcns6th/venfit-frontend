@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { whenOf } from './conversations'
 import { nameOf, type Draft } from './draft'
 import { keyFor } from './hold'
-import { cancelDraft, caughtUp, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
+import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
 import { useResult } from './useResult'
 
 type Props = {
@@ -36,7 +36,10 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
     try {
       const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys.current, String(versionNo)))
         : what === 'cancel' ? await cancelDraft(purchaseRequestId) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
-      if (what === 'cancel' && failed && !now) return setStatus({ text: `취소를 확인하지 못했어요. ${failed.message}`, error: true })
+      if (what === 'cancel' && failed && !now) {
+        if (failed.code === 'DRAFT_NOT_EDITABLE' && await onReload(closedFrom(draft))) onResult(undefined) // 앞선 결과보다 지금 초안 상태가 맞음
+        return setStatus({ text: `취소를 확인하지 못했어요. ${failed.message}`, error: true })
+      }
       if (now) onStatus(now.status, versionNo)
       if (failed) setStatus({ text: '최신 내용을 확인하고 있어요.' })
       // 이번 요청으로 등록되거나 취소된 것이 확실하지 않으면 다른 창에서 바꿨을 수 있어, 초안도 다시 읽고 그 버전에 결과를 묶음

@@ -36,6 +36,9 @@ export const caughtUp = (next: Draft, shown: Draft, now?: Submission) =>
   now?.status === 'REGISTERED' ? next.status === 'REGISTERED' || next.status === 'DELETED'
     : next.versionNo > shown.versionNo || next.status !== shown.status || (!!now && next.status !== 'CONFIRM_WAIT')
 
+// 고칠 수 없다는 답을 받은 뒤 기다릴 것. 정정 대기는 ERP 처리 결과가 불명확하면 상태가 그대로여도 거절됨
+export const closedFrom = (shown: Draft) => shown.status === 'CORRECTION_WAIT' ? undefined : (next: Draft) => caughtUp(next, shown)
+
 export type Result = Submission & { versionNo: number; failed?: ApiError; cancelling?: boolean }
 
 export const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
