@@ -47,8 +47,15 @@ test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
   assert.match(sentOf('SUCCEEDED').text, /보냈어요/)
   assert.match(sentOf('REJECTED').text, /보내지 못했어요/)
   for (const status of ['STARTED', 'UNKNOWN', 'NEW']) assert.match(sentOf(status).text, /확인하지 못했어요/)
-  assert.match(refusedOf({ code: 'NETWORK', message: '' }), /확인하지 못했어요/)
-  assert.equal(refusedOf({ code: 'ERP_NOT_READY', message: '서버 문장' }), '서버 문장')
+  assert.match(refusedOf({ code: 'NETWORK', message: '', details: [] }), /확인하지 못했어요/)
+  assert.equal(refusedOf({ code: 'NEW', message: '서버 문장', details: [] }), '서버 문장')
+})
+
+test('ERP 승인 전이면 다시 승인하라고 하고 종결됐으면 하지 않음', () => {
+  const refused = (details: unknown[]) => refusedOf({ code: 'ERP_NOT_READY', message: '', details })
+  assert.match(refused([]), /다시 승인해 주세요/)
+  assert.match(refused(['CLOSED']), /종결된/)
+  assert.doesNotMatch(refused(['CLOSED']), /다시 승인/)
 })
 
 test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않음', () => {
