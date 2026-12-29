@@ -33,6 +33,7 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'MAIL_MESSAGE' }, '회신 후보에서 업체 제외'],
     [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'NEW' }, 'ERP 전송 결과 확인'],
     [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'RECEIVED', detail: { matched: false } }, 'ERP 전송 결과 확인: 승인한 내용과 다르게 접수됨'],
+    [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'REJECTED', detail: { matched: false } }, 'ERP 전송 결과 확인: 거절됨'],
     [{ targetType: 'EXECUTION', toStatus: 'SUCCEEDED' }, '메일 발송 결과 확인: 보냄'],
     [{ targetType: 'EXECUTION', toStatus: 'NOT_PROCESSED' }, '메일 발송 결과 확인: 보내지 않음'],
     [{ targetType: 'DRAFT_VERSION', detail: { review_rating: 'RISK' } }, '법률 검토 완료: 위험'],

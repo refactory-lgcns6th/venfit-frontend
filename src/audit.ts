@@ -67,7 +67,7 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   if (d.needs_buyer_reply === false) return '업체에 답변 완료'
   if (d.code === 'RECIPIENT_NOT_ALLOWED') return '받는 사람 문제로 메일 발송 막힘'
   if (targetType === 'MAIL_MESSAGE') return '회신 후보에서 업체 제외'
-  if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', d.matched === false ? '승인한 내용과 다르게 접수됨' : RECEIPT[toStatus!])
+  if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', toStatus === 'RECEIVED' && d.matched === false ? '승인한 내용과 다르게 접수됨' : RECEIPT[toStatus!])
   if (targetType === 'EXECUTION') return withResult('메일 발송 결과 확인', SENT[toStatus!])
   if (d.review_rating) return withResult('법률 검토 완료', RATING[d.review_rating])
   if (d.legal_ack) return '법률 검토 사유 확인'
