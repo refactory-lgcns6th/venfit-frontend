@@ -120,8 +120,10 @@ const received = [
   receive('m-2', 'QUESTION', '2026-12-28T00:20:00Z', 'RE: 견적요청 문의', '도금 두께가 <b>8㎛</b> 이상이면 될까요?\n규격서: https://dongseo.example/spec', { attachments: [{ name: '도금 규격.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }),
   receive('m-3', 'QUOTE', '2026-12-28T06:40:00Z', '견적서 송부', '견적서를 첨부합니다.', { isLate: true, attachments: [{ name: '견적서_육각볼트.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }, { name: '단가표.xlsx', scanStatus: 'BLOCKED', allowed: false, blockedReason: 'PDF 파일만 사용할 수 있습니다.' }] }),
   receive('m-4', null, '2026-12-28T07:05:00Z', '', '', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'kim@mail.example' }),
+  receive('m-5', null, '2026-12-28T02:30:00Z', '견적 드립니다', '요청하신 품목 견적을 보내드립니다.\n확인 부탁드립니다.', { rfqVendorId: null, vendorName: null, processStatus: 'LINK_WAIT', sender: 'sales@vendor.example', attachments: [{ name: '견적서.pdf', scanStatus: 'ALLOWED', allowed: true, blockedReason: null }] }), // 후보를 찾지 못한 회신
 ]
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
+const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
 type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
@@ -572,6 +574,15 @@ createServer(async (req, res) => {
     return json(200, { data: { mailMessageId: mail.mailMessageId, rfqVendorIds, processStatus: 'LINKED' } })
   }
 
+  // U-135
+  if (req.method === 'GET' && url.pathname === '/api/v1/received-messages') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const waiting = received.filter((r) => r.processStatus === 'LINK_WAIT').map((r) => ({ mailMessageId: r.mailMessageId, sender: r.sender, subject: r.subject, receivedAt: r.receivedAt, processStatus: r.processStatus, candidateBindings: candidatesOf(r) }))
+    return json(200, { data: waiting, meta: { nextCursor: null } })
+  }
+
   // U-149
   const excluding = url.pathname.match(/^\/api\/v1\/received-messages\/([^/]+)\/candidate-exclusions$/)
   if (excluding && req.method === 'POST') {
@@ -595,11 +606,10 @@ createServer(async (req, res) => {
     await wait(300)
     if (reply[1]) {
       const seen = rfqs.get(1002)?.rfqId === reply[1] && url.searchParams.get('rfqVendorId') === 'rv-5'
-      return json(200, { data: seen ? received.filter((r) => r.rfqVendorId !== 'rv-other' && !(r.processStatus === 'LINK_WAIT' && excluded.has('rv-5'))).map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
+      return json(200, { data: seen ? received.filter((r) => r.rfqVendorId !== 'rv-other' && (r.processStatus !== 'LINK_WAIT' || candidatesOf(r).some((c) => c.rfqVendorId === 'rv-5'))).map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
     }
     const mail = received.find((r) => r.mailMessageId === reply[2])
-    const candidateBindings = mail?.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }]
-    return mail ? json(200, { data: { ...mail, candidateBindings: candidateBindings.filter((c) => !excluded.has(c.rfqVendorId)) } }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
+    return mail ? json(200, { data: { ...mail, candidateBindings: candidatesOf(mail) } }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
   }
 
   // U-117, U-058. PR-2026-1022는 두 번째 확인에서 나간 것으로, PR-2026-1023은 첫 확인에서 나가지 않은 것으로 나옴

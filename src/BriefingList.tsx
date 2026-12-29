@@ -85,7 +85,7 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
       ))}
       <div role="status">
         {busy && <p className="note">할 일을 불러오고 있어요.</p>}
-        {!busy && !error && data && !data.rows.length && !data.partial && <p>지금 처리할 일이 없어요.</p>}
+        {!busy && !error && data && !data.rows.length && !data.partial && <p>지금 처리할 구매요청이 없어요.</p>}
         {!busy && !error && data?.partial && <p className="note">일부를 불러오지 못했어요. 빠진 일이 있을 수 있어요.</p>}
         {error && <p className="err">할 일을 불러오지 못했어요. {error}</p>}
       </div>

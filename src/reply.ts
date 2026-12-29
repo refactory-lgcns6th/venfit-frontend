@@ -6,10 +6,12 @@ export type Reply = {
   receivedAt: string
   isLate: boolean
   afterHandoff: boolean
-  attachments: { name: string; scanStatus: string; allowed: boolean; blockedReason?: string | null }[]
+  attachments: Attachment[]
 }
+type Attachment = { name: string; scanStatus: string; allowed: boolean; blockedReason?: string | null }
 export type Candidate = { rfqId: string; rfqVendorId: string; vendorName?: string | null; clue: string; conflict?: string }
-export type ReceivedMail = { sender: string | null; subject: string | null; bodyText: string | null; candidateBindings: Candidate[] }
+export type ReceivedMail = { sender: string | null; subject: string | null; bodyText: string | null; attachments: Attachment[]; rfqVendorId?: string | null; candidateBindings: Candidate[] }
+export type Unlinked = { mailMessageId: string; sender: string | null; subject: string | null; receivedAt: string; processStatus: string; candidateBindings: Candidate[] }
 export type Item = { erpPrNo: string | null; snapshot: { itemName?: string | null; qty?: number | string | null; uom?: string | null } | null } // U-051에서 쓰는 값
 
 export const TYPES: Record<string, string> = { QUOTE: '견적', SUPPLEMENT: '보완', REVISED_QUOTE: '수정 견적', ACK: '수신 확인', QUESTION: '질문', DECLINE: '견적 거절', OTHER: '기타 회신' }
