@@ -21,7 +21,6 @@ export type CompareRow = {
 }
 export type Comparison = {
   quoteComparisonId: string
-  versionNo: number
   item: { erpItemCode: string | null; itemName: string | null; specs?: unknown }
   basisQty: string
   basisUom: string

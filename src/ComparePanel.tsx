@@ -20,12 +20,17 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
   const [locked, setLocked] = useState(frozen ? '새로 계산할 수 없는 업무라' : undefined)
   const [typed, setTyped] = useState<string>() // 없으면 비교표의 가정 발주일을 보여 줌
   const [asked, setAsked] = useState<{ date?: string; why?: string }>({}) // 처음에는 서버가 오늘로 계산함
+  const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/comparisons`
 
+  const lock = (code: string) => {
+    setLocked(FROZEN[code])
+    if (code === 'LINE_CLOSED') onGone() // 뒤의 표도 끝난 업무로 바꿈
+  }
   useEffect(() => { box.current!.showModal() }, [])
   useEffect(() => {
     const stop = new AbortController()
@@ -38,8 +43,7 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
     setError(undefined)
     void (locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
       if (signal.aborted || !FROZEN[e.code]) throw e
-      setLocked(FROZEN[e.code])
-      if (e.code === 'LINE_CLOSED') onGone() // 뒤의 표도 끝난 업무로 바꿈
+      lock(e.code)
       return last()
     })).then(
       (data) => {
@@ -131,8 +135,14 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
               </table>
             </div>
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
-            <p className="note">{found.versionNo}번째 비교표 · {whenOf(found.createdAt)}</p>
-            <ReviewSection key={found.quoteComparisonId + !!locked} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} onStale={(why) => again(found.assumedOrderDate, why)} onSignedOut={onSignedOut} />
+            <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
+            <ReviewSection key={found.quoteComparisonId + !!locked} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code) => {
+              if (FROZEN[code]) lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
+              else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, '그사이 견적이 바뀌어 비교표를 다시 계산했어요.')
+              else if (code === 'NOT_FOUND') again(found.assumedOrderDate)
+              else return false
+              return true
+            }} onSignedOut={onSignedOut} />
           </>
         )}
       </div>

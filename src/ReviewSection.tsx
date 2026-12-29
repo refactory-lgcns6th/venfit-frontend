@@ -1,20 +1,30 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, type ApiError } from './api'
 import { whenOf } from './conversations'
-import { rankedOf, rankingOf, refusedOf, STALE, unrankedOf, type Review } from './review'
+import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
-type Props = { lineId: string; comparisonId: string; locked: boolean; ready: boolean; /* 유효한 견적이 있음 */ onStale: (text?: string) => void; onSignedOut: () => void }
+type Props = {
+  lineId: string
+  comparisonId: string
+  locked: boolean
+  ready: boolean // 유효한 견적이 있음
+  waiting: boolean // 비교표를 다시 계산하는 중
+  reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
+  onReason: (text: string) => void
+  onRefused: (code: string) => boolean // 비교표도 바뀌어야 하면 true
+  onSignedOut: () => void
+}
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewSection({ lineId, comparisonId, locked, ready, onStale, onSignedOut }: Props) {
+export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, reason, onReason, onRefused, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
-  const [reason, setReason] = useState('')
   const [error, setError] = useState<string>()
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLElement>(null)
+  const making = useRef<AbortController>(undefined)
   const id = useId()
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/final-reviews`
 
@@ -35,18 +45,22 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, onStale, on
     return () => stop.abort()
   }, [path, locked, tries])
 
+  useEffect(() => () => making.current?.abort(), [waiting]) // 비교표를 다시 계산하거나 창을 닫으면 앞선 요청의 결과를 쓰지 않음
+
   const make = async () => {
+    const { signal } = (making.current = new AbortController())
     box.current!.focus({ preventScroll: true }) // 만드는 동안 누른 버튼을 쓸 수 없음
     setBusy(true)
     setError(undefined)
     try {
-      setReview(await api<Review>('POST', path, { body: { basisQuoteComparisonId: comparisonId, ...(asks && { earlyDecision: { reason: reason.trim() } }) }, idempotencyKey: crypto.randomUUID() }))
+      setReview(await api<Review>('POST', path, { body: { basisQuoteComparisonId: comparisonId, ...(asks && { earlyDecision: { reason: reason.trim() } }) }, idempotencyKey: crypto.randomUUID(), signal }))
       setBusy(false)
     } catch (e) {
       const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
       setBusy(false)
-      if (code in STALE) return onStale(STALE[code])
+      if (signal.aborted) return
+      if (code === 'AUTH_REQUIRED') return onSignedOut()
+      if (onRefused(code)) return
       if (code === 'REASON_REQUIRED' && !asks) setAsks(true)
       else setError(refusedOf({ code, message }))
     }
@@ -70,10 +84,10 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, onStale, on
           {asks && (
             <div>
               <label htmlFor={id + 'reason'}>먼저 진행하는 이유</label>
-              <input id={id + 'reason'} value={reason} required pattern=".*\S.*" title="이유를 써 주세요" maxLength={500} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
+              <input id={id + 'reason'} value={reason} required pattern=".*\S.*" title="이유를 써 주세요" maxLength={500} autoComplete="off" onChange={(e) => onReason(e.target.value)} />
             </div>
           )}
-          <button type="submit" className="btn btn-sec" disabled={busy}>{asks ? '이유 남기고 순위 보기' : '순위 보기'}</button>
+          <button type="submit" className="btn btn-sec" disabled={busy || waiting}>{asks ? '이유 남기고 순위 보기' : '순위 보기'}</button>
         </form>
       ) : <p className="note">유효한 견적이 있어야 순위를 볼 수 있어요.</p>)}
       {locked && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
@@ -93,7 +107,6 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, onStale, on
           {review.rankingBasisReason && <p className="note">순위 기준: {review.rankingBasisReason}</p>}
           {review.earlyDecision?.reason && <p className="note">회신 기한 전에 진행한 이유: {review.earlyDecision.reason}</p>}
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
-          <p className="note">{review.versionNo}번째 최종 검토판</p>
         </>
       )}
     </section>
