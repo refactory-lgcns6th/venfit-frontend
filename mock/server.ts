@@ -9,6 +9,7 @@
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
+// 업체 데이터 적용 상태는 MOCK_MIRROR=none, failed로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
 // 견적요청의 납품 장소에 '유실'을 쓰면 접수했지만 응답이 없고, '중단'은 초안 작성이 멈춤, '거절'은 업체가 바뀜. PR-2026-1022는 견적요청 상태의 첫 조회가 실패, PR-2026-1023은 만든 초안이 늦게 조회됨
 // 목록에서 품목명으로 '일부', '장애'를 찾으면 일부 조회와 조회 실패, '멈춘 업무' 대화는 이어쓰기, '삭제된 업무' 대화는 이어쓰기 거절
@@ -23,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -367,6 +368,25 @@ createServer(async (req, res) => {
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
       ] })),
       unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: 'NO_RESULT', needed: '유효한 인증서' })),
+    } })
+  }
+
+  // 첫째는 등록번호가 둘이라 하나로 정한 값이 없음. 넷째부터는 확인된 것이 없음
+  const vendorId = Number(url.pathname.match(/^\/api\/v1\/vendors\/(\d+)$/)?.[1])
+  if (vendorId && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    const vendorName = vendorNames[vendorId]
+    if (!vendorName) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    const checkedAt = '2026-12-01T00:00:00.000000Z'
+    const item = (n: number, supplyKind: string) => ({ listingItemId: n, rawName: `HEX BOLT M8X${n * 10}`, supplyKind, collectionOrigin: 'BASE', checkedAt, specs: [{ name: '재질', value: 'SUS304' }, { name: '길이', value: `${n * 10}mm` }] })
+    const received = { rawName: '육각볼트 M8X30', collectionOrigin: 'TRANSACTION', referenceDate: '2026-11-12', checkedAt, specs: [{ name: '길이', value: 30, unit: 'mm' }] }
+    const one = { businessRegNo: `00000010${String(vendorId).padStart(2, '0')}`, bizStatus: vendorId < 4 ? '계속사업자' : null, bizStatusAsOf: vendorId < 4 ? checkedAt : null }
+    return json(200, { data: {
+      vendorId, vendorName, ...(vendorId !== 1 && { businessRegNo: one.businessRegNo, ...(one.bizStatus && { bizStatus: one.bizStatus, bizStatusAsOf: checkedAt }) }), ...(vendorId < 3 && { erpVendorCode: `V0${vendorId}` }),
+      registrations: vendorId === 1 ? [one, { businessRegNo: '0000009001', bizStatus: null, bizStatusAsOf: null }] : [one],
+      items: vendorId === 1 ? [...Array.from({ length: 6 }, (_, i) => item(i + 1, 'manufacturer')), received] : vendorId < 4 ? [item(3, 'seller')] : [],
+      supplySummaries: vendorId < 3 ? [{ summaryId: `s${vendorId}`, businessNo: one.businessRegNo, itemName: '육각볼트', spec: [{ axis: '호칭', value: 'M8' }], evidence: 'goods_received' }] : [], distributionVersion: 1,
     } })
   }
 
@@ -843,6 +863,23 @@ createServer(async (req, res) => {
     return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } })
   }
 
+  // U-064. 늦게 온 q-1만 정할 수 있음. 넣기로 하면 더 뒤에 온 견적이 없을 때만 최신이 됨
+  const late = req.method === 'POST' && url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/late-decision$/)?.[1]
+  if (late) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { decision, reason } = await readJson(req) as { decision: string; reason?: string }
+    await wait(400)
+    const q = quotes.get(late)
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (late !== 'q-1') return fail('NOT_LATE', '회신 기한 안에 도착한 견적입니다.')
+    const newer = [...quotes.values()].some((x) => x !== q && x.isLatest)
+    if (decision === 'DECLINED') q.isLatest = false
+    else if (q.status === 'VALID') Object.assign(q, newer ? { status: 'SUPERSEDED' } : { isLatest: true })
+    return json(200, { data: { quoteId: late, lateDecision: decision, lateDecidedBy: me.empNo } })
+  }
+
   // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄
   const fixing = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/fields$/)?.[1]
   if (req.method === 'PATCH' && fixing) {
@@ -1065,6 +1102,14 @@ createServer(async (req, res) => {
     case 'GET /api/v1/me':
       if (process.env.MOCK_ME_ERROR) return fail(process.env.MOCK_ME_ERROR, '가짜 오류입니다.')
       return loggedIn ? json(200, { data: me }) : fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    case 'GET /api/v1/data/mirror/status': {
+      if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+      if (!me.roles.length) return fail('FORBIDDEN', '접근 권한이 없습니다.')
+      const none = process.env.MOCK_MIRROR === 'none'
+      const failed = process.env.MOCK_MIRROR === 'failed'
+      const store = (appliedVersion: number) => none ? { appliedVersion: null, appliedAt: null } : { appliedVersion, appliedAt: '2026-12-29T01:00:00Z' }
+      return json(200, { data: { distributionVersion: none ? null : 12, dataAsOf: none ? null : '2026-12-28T21:00:00Z', lastSuccessAt: none ? null : '2026-12-29T01:00:00Z', lastAttemptAt: none ? null : '2026-12-29T02:00:00Z', stores: { aurora: store(12), neo4j: store(failed ? 11 : 12), elasticsearch: store(12) }, ...(failed && { lastError: 'neo4j 적용 실패', failedSide: 'LOCAL' }) } })
+    }
     case 'POST /api/v1/auth/logout':
       if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.')

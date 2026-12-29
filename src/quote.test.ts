@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { comparedOf, fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -90,4 +90,11 @@ test('고칠 값과 근거가 모두 있어야 저장하고, 맞지 않다고 �
   assert.deepEqual(patchOf({ ...fix, status: 'MISMATCH' }), { fields: [{ name: 'finalAmount', status: 'MISMATCH', evidence: '전화로 확인' }] })
   assert.equal(patchOf({ ...fix, name: 'itemMatch', value: '' }).fields[0]!.value, true)
   assert.deepEqual(['VALID', 'INCOMPLETE', 'VERSION_CONFIRM_WAIT', 'SUPERSEDED', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => fixable({ status })), [true, true, true, false, false, false])
+})
+
+test('기한 후 견적은 최신이 됐거나 최신 확인을 기다릴 때만 비교에 넣은 것으로 봄', () => {
+  assert.equal(comparedOf(quote), true)
+  assert.equal(comparedOf({ status: 'VERSION_CONFIRM_WAIT', isLatest: false }), true)
+  assert.equal(comparedOf({ status: 'VALID', isLatest: false }), false)
+  assert.equal(comparedOf({ status: 'INCOMPLETE', isLatest: false }), false)
 })
