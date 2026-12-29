@@ -1,4 +1,5 @@
 import type { ApiError } from './api'
+import { receivedOf } from './reply.ts'
 import type { Stuck } from './useTask'
 
 // U-022의 rfq. 형식은 U-051과 같음
@@ -6,7 +7,7 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { rfqVendorId: string; needsBuyerReply: boolean; vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
+  vendors: { rfqVendorId: string; needsBuyerReply: boolean; vendorId: number; vendorName: string | null; status: string; replyDeadline?: string | null; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
 const STATUS: Record<string, string> = {
@@ -41,6 +42,8 @@ export type Typed = { deadline?: string; deliveryPlace?: string; paymentTerms?: 
 
 export const dateOf = (at: string | Date) => new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 
+export const endOf = (date: string) => `${date}T23:59:59+09:00` // 고른 날이 끝날 때까지
+
 // 고치지 않은 칸은 저장된 값. 초안을 다시 만들면 백엔드가 구매 조건을 통째로 바꾸므로 빈 값으로 덮어쓰지 않게 함
 export function valuesOf(rfq: Rfq | null, typed: Typed, now = new Date()) {
   // 업체를 고르기만 해도 백엔드가 기본 기한을 넣음. 담당자가 정한 기한만 다시 보여 줌
@@ -50,7 +53,7 @@ export function valuesOf(rfq: Rfq | null, typed: Typed, now = new Date()) {
 
 export function bodyOf(rfq: Rfq | null, vendorIds: number[], { deadline, deliveryPlace, paymentTerms }: Required<Typed>) {
   const conditions = { deliveryPlace: deliveryPlace.trim() || undefined, paymentTerms: paymentTerms.trim() || undefined }
-  return { vendorIds, replyDeadline: `${deadline}T23:59:59+09:00`, ...(!sentAny(rfq) && { conditions }) } // 고른 날이 끝날 때까지
+  return { vendorIds, replyDeadline: endOf(deadline), ...(!sentAny(rfq) && { conditions }) }
 }
 
 const REFUSED: Record<string, string> = {
@@ -62,3 +65,20 @@ const REFUSED: Record<string, string> = {
 // 시간 초과는 ApiError가 아니라 code가 문자열이 아님
 export const rejectedOf = ({ code, message }: Pick<ApiError, 'message'> & { code: unknown }): Stuck =>
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '초안 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: REFUSED[code] ?? message }
+
+// U-063. 메일을 보냈고 끝나지 않은 업체만 기한을 늘릴 수 있음
+export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors ?? []).filter((v) => v.status !== 'ENDED' && v.status !== 'REMOVED' && v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const late = !!v.replyDeadline && new Date(v.replyDeadline) <= now
+  return {
+    rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', deadline: v.replyDeadline ?? undefined,
+    text: `${STATUS[v.status] ?? '진행 중'} · ${v.replyDeadline ? `${receivedOf(v.replyDeadline)}까지${late ? ' · 기한 지남' : ''}` : '회신 기한 없음'}`,
+    overdue: late && ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 기한이 지났는데 회신이 없음
+  }
+})
+
+// 새 기한은 지금과 고른 업체의 기한보다 모두 뒤여야 함
+export function earliestDay(deadlines: (string | undefined)[], now = new Date()) {
+  const last = Math.max(now.getTime(), ...deadlines.map((d) => d ? Date.parse(d) : 0))
+  const day = dateOf(new Date(last))
+  return Date.parse(endOf(day)) > last ? day : dateOf(new Date(last + 86400_000))
+}
