@@ -5,6 +5,7 @@ export type Mismatch = { name: string; mailValue: string | null; mailLocation: s
 // U-070에서 쓰는 값
 export type Quote = {
   quoteId: string
+  rfqVendorId: string
   versionNo: number
   relation: string
   convertStatus: string
@@ -63,7 +64,7 @@ const LOCKED: Record<string, string> = {
   ALREADY_SELECTED: '업체를 이미 선정한 품목이라',
   LINE_CLOSED: '끝난 업무라',
 }
-export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: 'PDF를' | '값을' | '최신 견적을') => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
 
 // 담당자가 고칠 수 있는 항목이기도 함
 export const NAMES: Record<string, string> = {

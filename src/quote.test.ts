@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
-  quoteId: 'q', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
+  quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
   rawItemText: '육각볼트 M8', quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금',
   fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [],
 }

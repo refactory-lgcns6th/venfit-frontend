@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, download, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
-import { QuoteView } from './QuoteView'
+import { QuoteView, type Shared } from './QuoteView'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
 type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
@@ -14,6 +14,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
   const [fixes, setFixes] = useState(0) // 한 견적을 고치면 다른 견적의 상태도 바뀔 수 있음
+  const [unsettled, setUnsettled] = useState(false)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
@@ -59,6 +60,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     body.current?.focus({ preventScroll: true })
     setLinked(typeof to === 'string' ? to : !to ? '이미 연결됐거나 후보에서 빠진 회신이에요.' : to.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
     setAnswer({}) // 질문으로 연결하면 답변이 다시 필요해짐
+    setUnsettled(false)
     setReplies(undefined)
     setTries((n) => n + 1)
     onLinked()
@@ -84,14 +86,21 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
-        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} fixes={fixes} onFixed={() => { setFixes((n) => n + 1); onLinked() }} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
+        {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} shared={{
+          fixes, unsettled, onUnsettled: () => setUnsettled(true),
+          onFixed: (settled) => {
+            if (settled) setUnsettled(false)
+            setFixes((n) => n + 1)
+            onLinked()
+          },
+        }} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
-export function ReplyItem({ empNo, reply, here, readOnly, closed, fixes = 0, onFixed = () => {}, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; fixes?: number; onFixed?: () => void; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
+export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; shared?: Shared; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -148,7 +157,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, fixes = 0, onF
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
       {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
       {!unlinked && files}
-      {!unlinked && !!reply.quoteIds.length && <QuoteView empNo={empNo} quoteIds={reply.quoteIds} label={`${when} ${type}`} readOnly={readOnly || !!closed} fixes={fixes} onFixed={onFixed} onChanged={onLinked} onSignedOut={onSignedOut} />}
+      {!unlinked && shared && !!reply.quoteIds.length && <QuoteView {...shared} empNo={empNo} quoteIds={reply.quoteIds} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}
