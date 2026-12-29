@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, download, goneOf, type ApiError } from './api'
+import { api, download, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
@@ -8,23 +8,30 @@ type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; 
 // U-059
 export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOnly, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
-  const [failed, setFailed] = useState<{ gone?: string }>()
+  const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
 
   useEffect(() => { box.current!.showModal() }, [])
   useEffect(() => {
     const stop = new AbortController()
     setFailed(undefined)
-    api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then((list) => setReplies(newestFirst(list)), (e: ApiError) => {
+    api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then((list) => {
+      setReplies(newestFirst(list))
+      if (veiled.current) onLinked()
+      veiled.current = false
+    }, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       setFailed({ gone: goneOf(e, '이 회신을') })
-      if (goneOf(e, '')) onLinked() // 표도 볼 수 없게 됐을 수 있음
+      if (!goneOf(e, '')) return
+      veiled.current = true
+      onLinked() // 표도 볼 수 없게 됐을 수 있음
     })
     return () => stop.abort()
   }, [rfqId, rfqVendorId, tries])
@@ -40,8 +47,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      const gone = goneOf(e as ApiError, '이 회신을')
-      if (gone) return refresh(gone)
+      if (code === 'NOT_FOUND') return refresh(goneOf({ code }, '이 회신을')!.text)
       setAnswer({ error: message })
     }
   }
@@ -70,11 +76,11 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
           {answer.done && <p>답변한 것으로 표시했어요.</p>}
           {needsReply && answer.error && <p className="err">{answer.error}</p>}
           {!replies && !failed && <p className="note">회신을 불러오고 있어요.</p>}
-          {failed && <p className="err">{failed.gone ?? '회신을 불러오지 못했어요.'}</p>}
+          {failed && <p className="err">{failed.gone?.text ?? '회신을 불러오지 못했어요.'}</p>}
           {replies?.length === 0 && <p className="note">아직 받은 회신이 없어요.</p>}
         </div>
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
-        {failed && !failed.gone && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+        {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onLinked={refresh} onSignedOut={onSignedOut} />)}</ul>}
       </div>
     </dialog>
@@ -105,7 +111,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '그 회신을')
-      if (gone) return onLinked(linkable ? undefined : gone) // 연결 전의 회신은 다른 담당자가 연결해도 볼 수 없게 됨
+      if (gone) return onLinked(linkable && e.code === 'NOT_FOUND' ? undefined : gone.text) // 연결 전의 회신은 다른 담당자가 연결해도 볼 수 없게 됨
       setFailed(true)
     })
     return () => stop.abort()

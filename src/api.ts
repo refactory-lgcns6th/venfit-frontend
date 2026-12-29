@@ -18,8 +18,13 @@ export class ApiError extends Error {
   }
 }
 
-// 대상이 없는 것과 볼 권한이 없는 것을 구분하지 않는 코드라 까닭을 하나로 정하지 않음. 다시 조회해도 결과가 같음
-export const goneOf = ({ code }: Pick<ApiError, 'code'>, what: string) => code === 'NOT_FOUND' ? `${what} 볼 수 없어요. 없어졌거나 담당자가 바뀌었을 수 있어요.` : undefined
+export type Gone = { text: string; again?: true } // again이면 다시 조회할 수 있음
+
+// 앞서 불러온 내용도 가려야 하는 조회 실패
+export const goneOf = ({ code }: Pick<ApiError, 'code'>, what: string): Gone | undefined =>
+  code === 'NOT_FOUND' ? { text: `${what} 볼 수 없어요. 없어졌거나 담당자가 바뀌었을 수 있어요.` } // 대상이 없는 것과 담당이 아닌 것을 구분하지 않는 코드임
+    : code === 'FORBIDDEN' ? { text: `${what} 볼 권한이 없어요. 벤핏 관리자에게 권한을 확인해 주세요.` }
+      : code === 'NETWORK_NOT_ALLOWED' ? { text: `${what} 보려면 사내망이나 VPN에 연결해야 해요.`, again: true } : undefined
 
 // 어느 화면에서나 뜻이 같은 코드의 문구. 화면마다 따로 정한 문구가 먼저임.
 // 사유가 서버 문장에만 있는 VALIDATION_FAILED, VENDOR_NOT_ELIGIBLE, NOT_RESUMABLE은 넣지 않음
