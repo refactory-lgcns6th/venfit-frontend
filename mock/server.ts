@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { ALREADY_SELECTED: 409, INVALID_DUE_DATE: 422, LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -189,6 +189,7 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
   made.push({ basis: basis.quoteComparisonId, quoteComparisonId: `rev-${n}-${made.length + 1}`, versionNo: made.length + 1, status: 'READY', rankingBasis: 'BASE', rankingBasisReason: '최근 유효 선정 이력이 3건(10건 미만)으로 기본 순위를 적용했습니다.', isFallbackModel: false, fallbackAckAt: null, earlyDecision: why ? { reason: why } : null, basisQty: basis.basisQty, basisUom: basis.basisUom, selection: null, rows, createdAt: new Date().toISOString() })
   return made.at(-1)!
 }
+const transfers = new Map<string, { draftId: string; selectedAt: string; status: string }>() // 요청 키별로 받은 선정
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
@@ -824,6 +825,50 @@ createServer(async (req, res) => {
     if (reviewing[1]) return json(200, { data: made.slice(-1).map(({ quoteComparisonId, versionNo, rankingBasis, status, createdAt }) => ({ quoteComparisonId, versionNo, rankingBasis, status, createdAt })), meta: { nextCursor: null } })
     const found = made[Number(reviewing[3]) - 1]
     return found ? json(200, { data: found }) : fail('NOT_FOUND', '최종 검토판을 찾을 수 없습니다.')
+  }
+
+  // U-095, U-096, U-142. 전송 묶음은 검토판을 만들고 3초 뒤에 생김. 선정 이유에 '보류', '승인 전', '거절'을 쓰면 그 결과가 됨
+  const selecting = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/erp-transfer(-target)?s$/)
+  const checking = url.pathname.match(/^\/api\/v1\/comparisons\/rev-(\d+)-(\d+)\/fallback-review\/acknowledge$/)
+  if (selecting || checking) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    await wait(500)
+    if (checking) {
+      const review = reviews.get(Number(checking[1]))?.[Number(checking[2]) - 1]
+      if (!review) return fail('NOT_FOUND', '비교 결과를 찾을 수 없습니다.')
+      review.fallbackAckAt ??= new Date().toISOString()
+      return json(200, { data: { quoteComparisonId: review.quoteComparisonId, fallbackAckBy: me.empNo, fallbackAckAt: review.fallbackAckAt } })
+    }
+    const n = Number(selecting![1])
+    const review = reviews.get(n)?.at(-1)
+    if (selecting![2]) {
+      if (!review || Date.now() - Date.parse(review.createdAt) < 3000) return fail('NOT_FOUND', '전송 묶음 초안을 찾을 수 없습니다.')
+      const quoted = review.rows.filter((r: any) => r.inclusion === 'INCLUDED')
+      return json(200, { data: {
+        draftId: `erp-${n}`, versionNo: 1, payloadHash: `hash-${review.quoteComparisonId}`, erpCondition: { ready: true, reason: null, erpStatus: 'approved' },
+        targets: quoted.map((r: any, i: number) => ({ rfqVendorId: r.rfqVendorId, vendorId: i, vendorName: r.vendorName, erpVendorCode: `V${i}`, quoteId: r.quoteId, finalAmount: r.finalAmount, deliveryDate: r.expectedArrivalDate, leadTimeDays: null, validUntil: r.validUntil })),
+        excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, quoteId: null, reason: 'NO_VALID_QUOTE' })),
+      } })
+    }
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    if (transfers.has(key)) return json(202, { data: transfers.get(key) })
+    const { quoteComparisonId, rfqVendorId, selectionReason, approvedPayloadHash } = await readJson(req) as Record<string, string>
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+    if (review?.selection) return fail('ALREADY_SELECTED', '이미 업체 선정이 완료된 품목행입니다.')
+    if (!selectionReason?.trim()) return fail('REASON_REQUIRED', '업체 선정 사유가 필요합니다.')
+    if (review?.quoteComparisonId !== quoteComparisonId || comparisons.get(n)?.at(-1)?.quoteComparisonId !== review.basis) return fail('REVIEW_VERSION_STALE', '최신 최종 검토판이 아닙니다.')
+    if (approvedPayloadHash !== `hash-${quoteComparisonId}`) return fail('VERSION_MISMATCH', '전송 묶음 버전 또는 해시가 일치하지 않습니다.')
+    if (selectionReason.includes('보류')) return fail('BUYER_HOLD', '보류 중인 구매요청입니다.')
+    if (selectionReason.includes('승인 전')) return fail('ERP_NOT_READY', 'ERP 승인 조건이 충족되지 않았습니다.')
+    const row = review.rows.find((r: any) => r.rfqVendorId === rfqVendorId)
+    if (!row?.rank) return fail('VENDOR_NOT_ELIGIBLE', '선정 가능한 유효 견적 업체가 아닙니다.')
+    const selectedAt = new Date().toISOString()
+    Object.assign(review, { status: 'CONFIRMED', selection: { rfqVendorId, quoteId: row.quoteId, reason: selectionReason, selectedBy: me.empNo, selectedAt } })
+    transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: selectionReason.includes('거절') ? 'CORRECTION_WAIT' : 'DONE' })
+    return json(202, { data: transfers.get(key) })
   }
 
   // U-128
