@@ -4,7 +4,7 @@ import { namesOf, recordOf, type AuditRecord } from './audit.ts'
 
 const me = { empNo: 'P1', displayName: '한지산' }
 const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
-const names = namesOf({ rfq: { vendors: [vendor(1, '한빛정밀'), vendor(2, null)] }, quotes: [{ quoteId: 'q1', rfqVendorId: 'rv1' }], erpTransfers: [{ receipts: [{ handoffReceiptId: 'h1', rfqVendorId: 'rv1' }] }] })
+const names = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀'), vendor(2, null)] }, erpTransfers: [{ receipts: [{ handoffReceiptId: 'h1', rfqVendorId: 'rv1' }] }] }, [{ rfqVendorId: 'rv1', quoteIds: ['q1'] }, { rfqVendorId: 'rv1', quoteIds: ['q2'] }, { rfqVendorId: null, quoteIds: [] }])
 const read = (more: Partial<AuditRecord>) => recordOf({ createdAt: '2026-12-29T01:00:00Z', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'QUOTE', targetId: 't', ...more }, names, me)
 
 test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌', () => {
@@ -16,7 +16,8 @@ test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌',
 test('업체 번호가 없는 기록은 초안, 견적, 접수로 업체를 찾음', () => {
   assert.deepEqual(read({ kind: 'MAIL_SENT', actorKind: 'TOOL', targetType: 'MAIL_MESSAGE', detail: { draft_id: 'd1', version_no: 1 } }), { title: '메일 발송', who: '벤핏', lines: ['한빛정밀', '초안 1번째 버전'] })
   assert.deepEqual(read({ targetType: 'DRAFT', targetId: 'd1', detail: { code: 'RECIPIENT_NOT_ALLOWED', reason: 'NO_RECIPIENT' } }), { title: '받는 사람 문제로 메일 발송 막힘', who: '한지산', lines: ['한빛정밀'] })
-  assert.deepEqual(read({ kind: 'QUOTE_EXTRACTED', targetId: 'q1' }).lines, ['한빛정밀'])
+  // 업체가 견적을 다시 보내도 앞 견적의 업체를 찾음
+  for (const targetId of ['q1', 'q2']) assert.deepEqual(read({ kind: 'QUOTE_EXTRACTED', targetId }).lines, ['한빛정밀'])
   assert.deepEqual(read({ targetType: 'HANDOFF_RECEIPT', targetId: 'h1', toStatus: 'RECEIVED', detail: { receipt_no: '80', evidence_note: 'ERP 화면에서 확인함' } }), { title: 'ERP 전송 결과 확인: 접수됨', who: '한지산', lines: ['한빛정밀', '접수번호 80', '확인한 근거: ERP 화면에서 확인함'] })
 })
 
@@ -37,6 +38,7 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING' }, '협상 시작'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NO_REPLY' }, '업체 상태 변경: 미회신'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'PR_DELETED' }, 'ERP에서 삭제됨'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'LINE_DELETED' }, 'ERP에서 삭제됨'],
     [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'SEARCH_MORE' } }, '회신 마감 뒤 업체 추가'],
     [{ detail: { action: 'LATE_DECIDED', late_decision: 'DECLINED' } }, '늦은 견적 제외'],
     [{ detail: { action: 'SOURCE_SELECTED' } }, '견적 PDF 선택'],

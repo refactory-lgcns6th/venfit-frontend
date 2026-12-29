@@ -1,4 +1,4 @@
-import { receivedOf } from './reply.ts'
+import { receivedOf, type Reply } from './reply.ts'
 import { NAMES } from './quote.ts'
 import { STATUS, type Rfq } from './rfq.ts'
 
@@ -24,20 +24,19 @@ type Detail = {
 
 // U-022 중 업체를 찾는 데 쓰는 것
 export type LineVendors = {
-  rfq: Pick<Rfq, 'vendors'> | null
-  quotes?: { quoteId: string; rfqVendorId: string }[]
+  rfq: Pick<Rfq, 'rfqId' | 'vendors'> | null
   erpTransfers?: { receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
 }
 
-// 기록마다 가리키는 대상이 달라 업체, 초안, 견적, 접수의 ID를 모두 업체 이름과 이음
-export function namesOf({ rfq, quotes = [], erpTransfers = [] }: LineVendors) {
+// 기록마다 가리키는 대상이 달라 업체, 초안, 견적, 접수의 ID를 모두 업체 이름과 이음. U-022는 업체마다 견적을 하나만 줘 견적은 회신(U-059)에서 찾음
+export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<Reply, 'rfqVendorId' | 'quoteIds'>[] = []) {
   const names = new Map<string | number, string>()
   for (const { vendorName, vendorId, rfqVendorId, drafts } of rfq?.vendors ?? []) {
     if (vendorName) for (const id of [vendorId, rfqVendorId, ...drafts.map((d) => d.draftId)]) names.set(id, vendorName)
   }
-  for (const [id, rfqVendorId] of [...quotes.map((q) => [q.quoteId, q.rfqVendorId]), ...erpTransfers.flatMap((t) => t.receipts.map((r) => [r.handoffReceiptId, r.rfqVendorId]))]) {
-    const name = names.get(rfqVendorId)
-    if (name) names.set(id, name)
+  for (const [id, rfqVendorId] of [...replies.flatMap((r) => r.quoteIds.map((id) => [id, r.rfqVendorId])), ...erpTransfers.flatMap((t) => t.receipts.map((r) => [r.handoffReceiptId, r.rfqVendorId]))]) {
+    const name = names.get(rfqVendorId!)
+    if (name) names.set(id!, name)
   }
   return names
 }

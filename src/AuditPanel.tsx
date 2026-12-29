@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError, apiPage, goneOf, type Gone, type Me } from './api'
 import { namesOf, recordOf, type AuditRecord, type LineVendors } from './audit'
-import { receivedOf } from './reply'
+import { receivedOf, type Reply } from './reply'
 
 type Props = { me: Me; prNo: string; lineId: string; onClose: () => void; onSignedOut: () => void }
 
@@ -19,10 +19,16 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   const id = useId()
 
   useEffect(() => { box.current!.showModal() }, [])
-  // 기록에는 번호만 있어 업체 이름을 따로 읽음(U-022). 못 읽어도 기록은 보여 줌
+  // 기록에는 번호만 있어 업체 이름을 따로 읽음(U-022, U-059). 못 읽어도 기록은 보여 줌
   useEffect(() => {
     const stop = new AbortController()
-    api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: stop.signal }).then((line) => setNames(namesOf(line)), () => {})
+    const { signal } = stop
+    const read = async () => {
+      const line = await api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
+      setNames(namesOf(line))
+      if (line.rfq) setNames(namesOf(line, await api<Reply[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal })))
+    }
+    read().catch(() => {})
     return () => stop.abort()
   }, [lineId])
   useEffect(() => {
