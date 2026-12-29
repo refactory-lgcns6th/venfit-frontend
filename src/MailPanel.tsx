@@ -9,6 +9,7 @@ import { useResult } from './useResult'
 type Props = { empNo: string; name: string; draftId: string; readOnly: boolean; closed?: string; /* 끝난 업무면 그 이유 */ onRemove?: () => void; onSent: () => void; /* 발송 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 const keys = new Map<string, string>() // 승인의 요청 키. 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
+const renewed = new Set<string>() // 이미 새 요청 키를 쓰게 한 실패 이력. 뒤이은 승인의 응답을 못 받았을 때 또 바꾸지 않게 함
 const ended = new Set<string>() // ERP에서 종결돼 다시 승인할 수 없는 초안. 메일 조회로는 알 수 없어 닫았다 다시 열어도 남게 함
 
 // 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
@@ -51,7 +52,9 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
       api<Send[]>('GET', `/executions?${query}`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) }).then(
         ([last]) => {
           setSend(last ?? (noticeOf(m).waiting ? 'failed' : undefined))
-          if (last && notSent(last.status)) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
+          if (!last || !notSent(last.status) || renewed.has(last.executionId)) return
+          renewed.add(last.executionId)
+          keys.delete(keyOf(m)) // 다음 승인은 새 요청임
         },
         (e: ApiError) => { if (failed(e)) setSend('failed') },
       )
