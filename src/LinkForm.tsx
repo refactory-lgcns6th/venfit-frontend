@@ -64,7 +64,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     try {
       await api('POST', path, { body: { rfqVendorId: candidate.rfqVendorId, reason: reason.trim() } })
       keep(candidate, '')
-      onLinked(candidate.rfqVendorId === here ? '이 업체의 회신에서 뺐어요.' : '후보에서 뺐어요. 남은 후보를 확인해 주세요.')
+      onLinked(candidate.rfqVendorId === here ? '이 업체의 회신에서 뺐어요.' : candidates.length > 1 ? '후보에서 뺐어요. 남은 후보를 확인해 주세요.' : '후보에서 뺐어요.')
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()

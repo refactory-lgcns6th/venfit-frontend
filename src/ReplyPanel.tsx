@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, download, goneOf, type ApiError } from './api'
 import { LinkForm } from './LinkForm'
-import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
+import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
 type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
@@ -81,25 +81,27 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, readOn
   )
 }
 
-// 본문은 펼칠 때 불러옴(U-060)
-function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { empNo: string; reply: Reply; here: string; readOnly: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
+// 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
+export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [file, setFile] = useState<{ index?: number; error?: string }>({}) // 받을 수 있는지 확인하는 첨부
   const toggle = useRef<HTMLButtonElement>(null)
-  const type = typeOf(reply)
+  const unlinked = 'candidateBindings' in reply
+  const type = unlinked ? reply.subject || '제목 없음' : typeOf(reply)
+  const attachments = (unlinked ? mail?.attachments : reply.attachments) ?? []
   const when = receivedOf(reply.receivedAt)
   const linkable = reply.processStatus === 'LINK_WAIT' && !readOnly
-  const label = open ? '본문 접기' : linkable ? '본문 보고 연결하기' : '본문 보기'
+  const label = open ? '본문 접기' : linkable && !(unlinked && !reply.candidateBindings.length) ? '본문 보고 연결하기' : '본문 보기'
 
   useEffect(() => {
     if (!open || mail) return
     const stop = new AbortController()
     setFailed(false)
     // 목록을 읽은 뒤 연결됐거나 후보에서 빠졌으면 후보가 없음. 목록을 다시 읽음
-    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length ? onLinked() : setMail(m), (e: ApiError) => {
+    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length && (!unlinked || m.rfqVendorId) ? onLinked() : setMail(m), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '그 회신을')
@@ -119,19 +121,24 @@ function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { em
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setFile({ error: `${reply.attachments[index]!.name}: ${message}` })
+      setFile({ error: `${attachments[index]!.name}: ${message}` })
     }
   }
 
-  return (
-    <li>
-      <p><b>{type}</b><span className="note">{when}</span></p>
-      {notesOf(reply).map((n) => <p key={n}>{n}</p>)}
-      {reply.attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.index !== undefined} onClick={() => void take(i)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
+  const files = (
+    <>
+      {attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.index !== undefined} onClick={() => void take(i)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
       <div role="status">
         {file.index !== undefined && <p className="note">파일을 확인하고 있어요.</p>}
         {file.error && <p className="err">{file.error}</p>}
       </div>
+    </>
+  )
+  return (
+    <li>
+      <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
+      {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
+      {!unlinked && files}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}
@@ -140,14 +147,18 @@ function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut }: { em
       {open && failed && <button type="button" className="btn btn-sec" onClick={() => { toggle.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {open && mail && (
         <div className="reply">
-          <dl>
-            <div><dt>보낸 사람</dt><dd>{mail.sender || '확인 안 됨'}</dd></div>
-            <div><dt>제목</dt><dd>{mail.subject || '제목 없음'}</dd></div>
-          </dl>
+          {!unlinked && (
+            <dl>
+              <div><dt>보낸 사람</dt><dd>{mail.sender || '확인 안 됨'}</dd></div>
+              <div><dt>제목</dt><dd>{mail.subject || '제목 없음'}</dd></div>
+            </dl>
+          )}
           {mail.bodyText?.trim() ? <p className="mail-text">{mail.bodyText.trim()}</p> : <p className="note">본문에 쓴 글이 없어요.</p>}
         </div>
       )}
-      {open && mail && linkable && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
+      {open && mail && unlinked && files}
+      {open && mail && linkable && !mail.candidateBindings.length && <p>연결할 후보가 없어요.</p>}
+      {open && mail && linkable && !!mail.candidateBindings.length && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
     </li>
   )
 }
