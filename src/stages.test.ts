@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { stagesOf, statusNow } from './stages.ts'
+import { missedOf, stagesOf, statusNow, type RequestRow } from './stages.ts'
 
 test('구매 담당자는 끝난 단계의 다음이 지금 단계임', () => {
   assert.equal(stagesOf('BUYER', 'REGISTERED', null)!.done, 0)
@@ -26,4 +26,14 @@ test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 
   assert.equal(statusNow(at('RESULT_WAIT', 1), at('CORRECTION_WAIT', 1)), 'RESULT_WAIT')
   assert.equal(statusNow(undefined, at('CANCELLED', 1)), 'CANCELLED')
   assert.equal(statusNow(at('CONFIRM_WAIT', 1)), 'CONFIRM_WAIT')
+})
+
+test('다시 읽지 못하면 같은 구매요청의 앞 결과만 남기고, 권한이 없어졌으면 가림', () => {
+  const row = { erpPrNo: 'PR-1' } as RequestRow
+  const old = { prNo: 'PR-1', row }
+  assert.deepEqual(missedOf(old, 'PR-1', 'ERP_UNAVAILABLE'), { prNo: 'PR-1', row, failed: true })
+  assert.equal(missedOf(old, 'PR-1').row, row)
+  assert.equal(missedOf(old, 'PR-2', 'ERP_UNAVAILABLE').row, undefined)
+  assert.equal(missedOf(undefined, 'PR-1').row, undefined)
+  for (const code of ['FORBIDDEN', 'NETWORK_NOT_ALLOWED']) assert.equal(missedOf(old, 'PR-1', code).row, undefined)
 })
