@@ -93,8 +93,11 @@ const REFUSED: Record<string, string> = {
   ERP_NOT_READY: 'ERP에서 구매요청이 아직 승인되지 않아 메일을 보내지 않았어요. ERP 승인이 끝나면 이 메일을 다시 승인해 주세요.',
 }
 export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
+// 나가지 않은 것이 확실해 다음 승인을 새 요청으로 보내도 됨. 키가 충돌하면 앞 요청의 결과를 모르므로 키를 바꾸지 않음
+export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && e.code !== 'IDEMPOTENCY_CONFLICT'
+export const isEnded = ({ code, details }: Pick<ApiError, 'code' | 'details'>) => code === 'ERP_NOT_READY' && details.includes('CLOSED')
 export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => unsure(e) ? '승인이 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.'
-  : e.code === 'ERP_NOT_READY' && e.details.includes('CLOSED') ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'
+  : isEnded(e) ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'
     : e.code === 'VENDOR_NOT_ELIGIBLE' ? `메일을 보내지 않았어요. 사유: ${e.message}` // 거래 중지, 대상 해제 같은 까닭은 서버 문장으로만 구분됨
       : REFUSED[e.code] ?? e.message
 

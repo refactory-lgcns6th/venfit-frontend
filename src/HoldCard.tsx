@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
-import { keyFor, pathOf, type HoldAction } from './hold'
+import { endedOf, keyFor, pathOf, type HoldAction } from './hold'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
@@ -50,8 +50,9 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
       if (!ended && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (ended) {
+        const cause = await api<Parameters<typeof endedOf>[1]>('GET', path.slice(0, path.lastIndexOf('/')), { signal: AbortSignal.timeout(10_000) }).then((d) => endedOf(action.scope, d), () => undefined) // 이유를 못 읽어도 결과는 보임
         // 끝난 업무인지 보류 중이 아닌지는 서버 문장으로만 구분됨
-        setDone({ title: message, notes: [], resumable: false })
+        setDone({ title: message, notes: cause ? [cause] : [], resumable: false })
         setStatus(null)
       } else setStatus({ text: message, error: true })
     } finally {

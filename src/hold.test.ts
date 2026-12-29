@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHold, keyFor, pathOf, pressable, type HoldAction } from './hold.ts'
+import { endedOf, isHold, keyFor, pathOf, pressable, type HoldAction } from './hold.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
   assert.equal(pathOf({ type: 'HOLD', target: 'a/1', scope: 'LINE' }, 'HOLD'), '/purchase-request-lines/a%2F1/hold')
@@ -28,4 +28,11 @@ test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
   const first = keyFor(keys, '예산 확인')
   assert.notEqual(keyFor(keys, '일정 변경'), first)
   assert.equal(keyFor(keys, '예산 확인'), first)
+})
+
+test('구매요청이 삭제됐을 때만 구매요청 전체가 끝난 이유로 봄', () => {
+  const at = { closedAt: '2026-12-28T01:00:00Z' }
+  assert.match(endedOf('LINE', { closedReason: 'LINE_DELETED', ...at })!, /이 품목이 삭제돼.*삭제 시각/)
+  assert.match(endedOf('PR', { lines: [{}, { closedReason: 'PR_DELETED', ...at }] })!, /구매요청이 삭제돼.*삭제 시각/)
+  assert.deepEqual([endedOf('PR', { lines: [{ closedReason: 'LINE_DELETED', ...at }] }), endedOf('PR', {}), endedOf('LINE', {})], [undefined, undefined, undefined])
 })
