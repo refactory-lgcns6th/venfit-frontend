@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { keyFor } from './hold'
-import { excludedOf } from './select'
+import { excludedOf, type Targets } from './select'
 import { ReceiptForm } from './ReceiptForm'
-import { openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
+import { ResendForm } from './ResendForm'
+import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
@@ -15,6 +16,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
   const [error, setError] = useState<string>()
   const [said, setSaid] = useState<string>()
   const [tries, setTries] = useState(0)
+  const [round, setRound] = useState(0)
   const box = useRef<HTMLElement>(null)
   const id = useId()
 
@@ -60,6 +62,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     }
     setSaid(text ?? undefined)
     setError(failed)
+    setRound((n) => n + 1)
     setBusy(undefined)
   }
 
@@ -73,6 +76,24 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return settledOf(await api<Parameters<typeof settledOf>[0]>('POST', target, { body, idempotencyKey: keyFor(keys, target + JSON.stringify(body)) }))
   }, unsettledOf)
 
+  // U-129. 접수되지 않았거나 다르게 접수된 업체로 새 목록을 만듦. 만들기만 하고 보내지 않음
+  const prepare = (t: Transfer) => run('다시 보낼 견적을 준비하고 있어요.', t, async (path) => {
+    const { payloadHash } = await api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`)
+    await api('PATCH', path, { body: { excluded: [] }, ifMatch: payloadHash })
+    return '목록을 새로 준비했어요. 아직 보내지 않았어요.'
+  }, unsentOf)
+  const exclude = (t: Transfer, found: Targets, out: { rfqVendorId: string; reason: string }) => run('저장하고 있어요.', t, async (path) => {
+    await api('PATCH', path, { body: { excluded: [...keptOut(found), out] }, ifMatch: found.payloadHash })
+    return '보낼 목록에서 뺐어요.'
+  }, unsentOf)
+
+  // U-131
+  const send = (t: Transfer, { versionNo, payloadHash }: Targets) => run('ERP로 보내고 있어요.', t, async (path) => {
+    const body = { versionNo, approvedPayloadHash: payloadHash }
+    const { status } = await api<{ status: string }>('POST', `${path}/approve`, { body, idempotencyKey: keyFor(keys, path + JSON.stringify(body)) })
+    return resentOf(status)
+  }, unsentOf)
+
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
       <h3 id={id}>ERP 전송 결과</h3>
@@ -83,7 +104,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
       {!list && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {list?.map((t) => (
+      {list?.map((t, i) => (
         <div key={t.draftId}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>
           {!!t.receipts.length && (
@@ -98,8 +119,10 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
               ))}
             </ul>
           )}
-          {!!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
+          {t.status !== 'APPROVAL_WAIT' && !!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
           {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>}
+          {i === 0 && !openOf(t) && t.status === 'CORRECTION_WAIT' && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button>}
+          {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} round={round} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
         </div>
       ))}
     </section>

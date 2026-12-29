@@ -1,0 +1,101 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { api, type ApiError } from './api'
+import { dateOf } from './rfq'
+import { blockedOf, excludedOf, targetOf, type Targets } from './select'
+
+type Props = {
+  lineId: string
+  draftId: string
+  round: number // 바뀌면 목록을 다시 읽음
+  locked: boolean
+  onPrepare: () => void
+  onExclude: (found: Targets, out: { rfqVendorId: string; reason: string }) => void
+  onSend: (found: Targets) => void
+  onSignedOut: () => void
+}
+
+// 선정한 뒤 다시 보낼 견적을 확인하고 승인함(U-095, U-129, U-131). 보내면 되돌릴 수 없음
+export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclude, onSend, onSignedOut }: Props) {
+  const [found, setFound] = useState<Targets>()
+  const [error, setError] = useState<string>()
+  const [tries, setTries] = useState(0)
+  const [asked, setAsked] = useState<Targets['targets'][number]>() // 빼려는 업체. 없으면 전송 승인을 물어봄
+  const [reason, setReason] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  const sure = useRef<HTMLDialogElement>(null)
+  const openedAt = useRef(0)
+  const id = useId()
+
+  useEffect(() => {
+    const stop = new AbortController()
+    const { signal } = stop
+    setFound(undefined)
+    setError(undefined)
+    api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`, { signal }).then((data) => {
+      if (data.draftId === draftId) setFound(data)
+      else setError('그사이 새 전송이 생겼어요. 창을 닫았다 다시 열어 주세요.')
+    }, (e: ApiError) => {
+      if (signal.aborted) return
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      setError(`다시 보낼 견적을 불러오지 못했어요. ${e.message}`)
+    })
+    return () => stop.abort()
+  }, [lineId, draftId, round, tries])
+
+  const ask = (vendor?: Targets['targets'][number]) => {
+    setAsked(vendor)
+    setReason('')
+    openedAt.current = Date.now()
+    sure.current!.showModal()
+  }
+  const go = () => {
+    if (Date.now() - openedAt.current < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
+    sure.current!.close()
+    if (asked) onExclude(found!, { rfqVendorId: asked.rfqVendorId, reason: reason.trim() })
+    else onSend(found!)
+  }
+
+  const today = dateOf(new Date())
+  const count = found?.targets.length ?? 0
+  const blocked = found && blockedOf(found)
+  const out = found ? excludedOf(found) : []
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label="다시 보낼 견적">
+      <div role="status">
+        {!found && !error && <p className="note">다시 보낼 견적을 확인하고 있어요.</p>}
+        {error && <p className="err">{error}</p>}
+        {found && <p>{count ? `다시 보낼 견적 ${count}건. 승인해야 ERP로 보내요.` : '다시 보낼 수 있는 견적이 없어요.'}</p>}
+        {blocked && <p>{blocked}</p>}
+      </div>
+      {!!count && (
+        <ul>
+          {found!.targets.map((t) => (
+            <li key={t.rfqVendorId}>
+              <p><b>{t.vendorName}</b></p>
+              <p>{targetOf(t, today)}</p>
+              <button type="button" className="btn btn-sec" aria-label={`${t.vendorName} 보내지 않기`} disabled={locked} onClick={() => ask(t)}>보내지 않기</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!out.length && <p className="note">보내지 않는 견적: {out.join(', ')}</p>}
+      {error && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
+      {!!count && !blocked && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => ask()}>ERP로 다시 보내기</button>}
+      {found && <button type="button" className="btn btn-sec" disabled={locked} onClick={onPrepare}>목록 처음부터 다시 준비하기</button>}
+      <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
+        <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 다시 보낼까요?`}</h2>
+        <p>{asked ? '이번 목록에서만 빠져요. 남은 견적이 없으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요.'}</p>
+        <form onSubmit={(e) => { e.preventDefault(); go() }}>
+          {asked && (
+            <div>
+              <label htmlFor={id + 'reason'}>보내지 않는 이유</label>
+              <input id={id + 'reason'} value={reason} required pattern=".*\S.*" title="이유를 써 주세요" autoFocus maxLength={500} autoComplete="off" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() } /* 남은 견적이 없으면 전송이 끝나므로 버튼으로만 저장함 */} />
+            </div>
+          )}
+          <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+          <button type="submit" className="btn btn-pri">{asked ? '이 견적 빼기' : '승인하고 보내기'}</button>
+        </form>
+      </dialog>
+    </div>
+  )
+}

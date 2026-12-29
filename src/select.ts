@@ -29,10 +29,10 @@ export const targetOf = (t: Targets['targets'][number], today: string) => [
 
 // ERP에서 견적을 받을 수 없으면 그 이유. 보낼 견적이 없으면 선정만 저장하므로 삭제된 품목만 막음
 export function blockedOf({ erpCondition: { ready, reason, erpStatus }, targets }: Pick<Targets, 'erpCondition' | 'targets'>) {
-  if (reason === 'DELETED') return 'ERP에서 삭제된 품목이라 업체를 선정할 수 없어요.'
+  if (reason === 'DELETED') return 'ERP에서 삭제된 품목이라 진행할 수 없어요.'
   if (ready || !targets.length) return
   if (reason === 'CLOSED') return 'ERP에서 종결된 구매요청이라 견적을 보낼 수 없어요.'
-  if (reason === 'NOT_APPROVED') return erpStatus === 'rejected' ? 'ERP에서 반려된 구매요청이라 견적을 보낼 수 없어요.' : 'ERP에서 구매요청이 아직 승인되지 않았어요. 승인된 뒤에 업체를 선정할 수 있어요.'
+  if (reason === 'NOT_APPROVED') return erpStatus === 'rejected' ? 'ERP에서 반려된 구매요청이라 견적을 보낼 수 없어요.' : 'ERP에서 구매요청이 아직 승인되지 않았어요. 승인된 뒤에 진행할 수 있어요.'
   return 'ERP가 지금 견적을 받을 수 없는 상태예요.'
 }
 

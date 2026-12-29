@@ -1,7 +1,7 @@
 import { whenOf } from './conversations.ts'
 import type { ApiError } from './api'
 import { unsure } from './mail.ts'
-import { EXCLUDED } from './select.ts'
+import { EXCLUDED, type Targets } from './select.ts'
 
 // U-097
 export type Receipt = { handoffReceiptId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
@@ -67,7 +67,8 @@ const STATE: Record<string, string> = {
   DONE: '보낸 견적이 모두 접수됐어요.',
   CLOSED: 'ERP로 보낸 견적이 없어요.',
 }
-export const stateOf = ({ status, completedAt }: Pick<Transfer, 'status' | 'completedAt'>) => `${STATE[status] ?? status}${completedAt ? ` (${whenOf(completedAt)})` : ''}`
+// 거절된 업체를 빼고 끝낸 전송도 DONE임
+export const stateOf = ({ status, completedAt, receipts }: Pick<Transfer, 'status' | 'completedAt' | 'receipts'>) => `${status === 'DONE' && receipts.some((r) => r.status !== 'RECEIVED') ? '보내지 않기로 한 견적을 빼고 모두 접수됐어요.' : STATE[status] ?? status}${completedAt ? ` (${whenOf(completedAt)})` : ''}`
 
 export const recheckedOf = (t: Transfer) => openOf(t) ? 'ERP에 다시 확인했지만 아직 결과를 알 수 없는 견적이 있어요. 견적을 다시 보내지는 않았어요.' : 'ERP에 다시 확인했어요.'
 export const uncheckedOf = (e: Pick<ApiError, 'code' | 'message'>) => e.code === 'NETWORK' ? e.message : `접수 결과를 다시 확인하지 못했어요. ${e.message}`
@@ -95,3 +96,24 @@ export const settledOf = ({ receiptStatus, matched, erpLookupStatus }: { receipt
 export const unsettledOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요.'
   : e.code === 'ALREADY_COMPLETED' ? 'ERP에 이미 결과가 있거나 결과가 정해진 견적이라 저장하지 않았어요. 아직 결과가 보이지 않으면 "ERP에 다시 확인"을 눌러 주세요.'
     : e.code === 'ERP_UNAVAILABLE' ? 'ERP에서 접수 여부를 확인하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.' : e.message
+
+// 뺄 업체는 매번 모두 보내야 함. 백엔드가 뺀 업체는 이유가 코드라서 담당자가 뺀 업체와 구분됨
+export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) => !/^[A-Z][A-Z_]*$/.test(e.reason)).map(({ rfqVendorId, reason }) => ({ rfqVendorId, reason }))
+
+const RESENT: Record<string, string> = {
+  DONE: '다시 보낸 견적을 ERP가 접수했어요.',
+  CORRECTION_WAIT: '다시 보냈지만 접수되지 않았거나 다르게 접수된 견적이 있어요.',
+  REPLY_REVIEW_WAIT: '다시 보낸 견적을 ERP가 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
+}
+export const resentOf = (status: string) => RESENT[status] ?? '다시 보내는 것을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
+
+const UNSENT: Record<string, string> = {
+  VERSION_MISMATCH: '그사이 견적이나 보낼 목록이 바뀌어 처리하지 않았어요. 목록을 처음부터 다시 준비해 주세요.',
+  REVIEW_VERSION_STALE: '앞서 접수된 내용이 바뀌어 처리하지 않았어요. 목록을 처음부터 다시 준비해 주세요.',
+  ALREADY_COMPLETED: '이미 ERP에 접수된 견적이 있거나 끝난 전송이라 처리하지 않았어요. 지금 표시된 결과를 확인해 주세요.',
+  TRANSFER_IN_PROGRESS: '결과를 확인하지 못한 견적이 있거나 전송하는 중이라 처리하지 않았어요. 접수 결과를 먼저 확인해 주세요.',
+  BUYER_HOLD: '보류 중인 업무라 처리하지 않았어요. 재개한 뒤 다시 시도해 주세요.',
+  ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 보내지 않았어요.',
+}
+export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
+  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : UNSENT[e.code] ?? e.message
