@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, download, goneOf, type ApiError, type Gone } from './api'
 import { LinkForm } from './LinkForm'
-import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
+import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 
 type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; needsReply: boolean; readOnly: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
@@ -107,7 +107,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
     const stop = new AbortController()
     setFailed(false)
     // 목록을 읽은 뒤 연결됐거나 후보에서 빠졌으면 후보가 없음. 목록을 다시 읽음
-    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length && (!unlinked || m.rfqVendorId) ? onLinked() : setMail(m), (e: ApiError) => {
+    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length && (!unlinked || m.rfqVendorId) ? onLinked(linkedAt(m.rfqVendorId, unlinked ? reply.candidateBindings : [])) : setMail(m), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '그 회신을')
