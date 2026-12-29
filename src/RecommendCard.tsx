@@ -297,7 +297,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setReplies(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {comparing && <ComparePanel lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
+      {comparing && <ComparePanel empNo={empNo} lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
         setComparing(false)
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}

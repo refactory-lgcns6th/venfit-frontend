@@ -1,0 +1,87 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { api, type ApiError } from './api'
+import { rejectedOf, vendorsOf, type Vendor } from './nego'
+import type { Rfq } from './rfq'
+import { useTask } from './useTask'
+
+type Props = {
+  lineId: string
+  comparisonId: string
+  ready: string[] // 유효한 견적이 있는 업체
+  locked: boolean
+  waiting: boolean // 비교표를 다시 계산하는 중
+  changes: number // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
+  vendors?: Vendor[]
+  onVendors: (vendors: Vendor[]) => void
+  onOpen: (rfqVendorId: string) => void
+  onChanged: () => void
+  onSignedOut: () => void
+}
+
+// 협상할 업체를 골라 목표를 제안받음(U-075). 업체의 협상 상태는 U-022로 읽음
+export function NegotiationSection({ lineId, comparisonId, ready, locked, waiting, changes, vendors, onVendors, onOpen, onChanged, onSignedOut }: Props) {
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  const [picked, setPicked] = useState<string[]>([])
+  const box = useRef<HTMLElement>(null)
+  const id = useId()
+  const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
+
+  useEffect(() => {
+    const stop = new AbortController()
+    setFailed(false)
+    api<{ rfq: Rfq | null }>('GET', path, { signal: stop.signal }).then(({ rfq }) => onVendors(vendorsOf(rfq)), (e: ApiError) => {
+      if (stop.signal.aborted) return
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      setFailed(true)
+    })
+    return () => stop.abort()
+  }, [path, changes, tries])
+
+  // 접수되면 서버가 바로 협상 중으로 바꾸고 빈 목표를 만들어, 제안을 기다리지 않고 직접 넣을 수 있음
+  const ask = useTask<number>(`${path}/negotiation-targets`, {
+    unsure: 'AI가 목표를 다 제안했는지 확인하지 못했어요. 협상 목표에서 직접 확인해 주세요.',
+    halted: 'AI가 목표를 제안하지 못했어요. 협상 목표를 직접 넣어 주세요.',
+    refusedOf: rejectedOf,
+    onAccepted: onChanged,
+    onEnd: onChanged,
+    onSignedOut,
+  })
+  const talking = vendors?.filter((v) => v.negotiating) ?? []
+  const open = ready.flatMap((id) => vendors?.find((v) => v.rfqVendorId === id && !v.negotiating) ?? []) // 비교표와 같은 순서
+  const chosen = open.filter((v) => picked.includes(v.rfqVendorId))
+  const asking = !!ask.task && (!ask.task.taskRunId || !!talking.length) // 제안을 기다리다 협상을 모두 끝냈으면 더 알리지 않음
+  if (locked && !talking.length) return null
+  return (
+    <section ref={box} tabIndex={-1} aria-labelledby={id}>
+      <h3 id={id}>협상</h3>
+      <div role="status">
+        {!vendors && !failed && <p className="note">협상 상태를 불러오고 있어요.</p>}
+        {failed && <p className="err">협상 상태를 불러오지 못했어요.</p>}
+        {asking && !ask.stuck && <p>AI가 {ask.task!.about}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
+        {ask.stuck && <p className="err">{ask.stuck.text}</p>}
+        {!!talking.length && !locked && <p>협상이 끝나야 최종 검토를 진행할 수 있어요.</p>}
+      </div>
+      {(failed || ask.stuck?.recheck) && <button type="button" className="btn btn-sec" onClick={() => {
+        box.current!.focus({ preventScroll: true })
+        if (ask.stuck?.recheck) ask.recheck()
+        setTries((n) => n + 1)
+      }}>다시 확인</button>}
+      {!!talking.length && <ul>{talking.map((v) => <li key={v.rfqVendorId}><p><b>{v.name}</b><button type="button" className="link" aria-label={`${v.name} 협상 목표 보기`} aria-haspopup="dialog" onClick={() => onOpen(v.rfqVendorId)}>협상 목표 보기</button></p></li>)}</ul>}
+      {!locked && !!open.length && !asking && (
+        <form className="nego" onSubmit={(e) => {
+          e.preventDefault()
+          box.current!.focus({ preventScroll: true }) // 접수하는 동안 누른 버튼이 사라짐
+          setPicked([])
+          ask.start({ rfqVendorIds: chosen.map((v) => v.rfqVendorId), quoteComparisonId: comparisonId }, chosen.length)
+        }}>
+          <fieldset>
+            <legend>협상할 업체</legend>
+            {open.map((v) => <label key={v.rfqVendorId}><input type="checkbox" checked={picked.includes(v.rfqVendorId)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, v.rfqVendorId] : p.filter((x) => x !== v.rfqVendorId))} />{v.name}</label>)}
+          </fieldset>
+          <button className="btn btn-sec" disabled={waiting || !chosen.length}>협상 목표 제안받기</button>
+        </form>
+      )}
+    </section>
+  )
+}

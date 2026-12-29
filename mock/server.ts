@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { NOT_LATE: 409, LINE_CLOSED: 409, NO_VALID_QUOTE: 409, SUPERSEDED: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -184,6 +184,27 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
   return made.at(-1)!
 }
 const transfers = new Map<string, { draftId: string; selectedAt: string; status: string }>() // 요청 키별로 받은 선정
+// 협상 목표(U-136). PR-2026-1025의 업체만 씀. 제안은 4초 뒤에 나오고, 1번 업체는 납기를 제안하지 못하며 2번 업체는 대체 모델이 제안함
+type Goal = Record<string, any>
+const goals = new Map<string, Goal[]>()
+const proposing = { taskRunId: '', readyAt: 0, ids: [] as string[], key: '' }
+const addGoal = (rv: string, more: Goal) => {
+  const made = goals.get(rv) ?? []
+  for (const g of made) g.status = 'SUPERSEDED'
+  const last = { proposed: {}, edited: null, basis: [], isFallbackModel: false, ...made[0], fallbackAckAt: null, approvedBy: null, approvedAt: null, ...more } as Goal
+  const missingInputs = [!last.targetAmount && 'targetAmount', ...(!last.targetDeliveryDate && !last.targetLeadDays ? ['targetDeliveryDate', 'targetLeadDays'] : [])].filter(Boolean)
+  const versionNo = made.length + 1
+  goals.set(rv, [{ ...last, draftId: `nd-${rv}`, draftVersionId: `nt-${rv}-${versionNo}`, versionNo, payloadHash: `hash-${rv}-${versionNo}`, missingInputs, status: missingInputs.length ? 'CONDITION_WAIT' : 'APPROVAL_WAIT' }, ...made])
+  return { draftVersionId: `nt-${rv}-${versionNo}`, versionNo }
+}
+const propose = () => {
+  if (!proposing.ids.length || Date.now() < proposing.readyAt) return
+  for (const rv of proposing.ids) {
+    const proposed = { targetAmount: '171000.00', targetDeliveryDate: rv === 'rv-2' ? '2027-01-08' : null, targetLeadDays: null }
+    if (!goals.get(rv)?.[0]?.edited) addGoal(rv, { ...proposed, proposed, isFallbackModel: rv === 'rv-2', basis: [{ type: 'MIN_QUOTE', value: '176000.00', source: 'QUOTE_COMPARISON/cmp' }, { type: 'AVG_QUOTE', value: '179000.00', source: 'QUOTE_COMPARISON/cmp' }, { type: 'PAST_PRICE', value: '1750.00', source: 'ERP_TRANSACTION' }, { type: 'LEAD_TIME', value: '2027-01-12', source: 'QUOTE_COMPARISON/cmp' }] })
+  }
+  proposing.ids = []
+}
 const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
@@ -414,6 +435,10 @@ createServer(async (req, res) => {
   if ((nextPage && req.method === 'POST') || (operation && req.method === 'GET')) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     const drafting = operation && [...rfqs.values()].find((r) => r.taskRunId === operation[1])
+    if (operation?.[1] === proposing.taskRunId) {
+      propose()
+      return json(200, { data: { operationId: proposing.taskRunId, kind: 'TASK_RUN', status: proposing.ids.length ? 'RUNNING' : 'DONE', updatedAt: new Date().toISOString() } })
+    }
     if (drafting) return json(200, { data: { operationId: drafting.taskRunId, kind: 'TASK_RUN', status: Date.now() < drafting.readyAt ? 'RUNNING' : drafting.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
     if (operation) return operation[1] === more.taskRunId ? json(200, { data: { operationId: more.taskRunId, kind: 'TASK_RUN', status: moreShown() ? 'DONE' : 'RUNNING', updatedAt: new Date().toISOString() } }) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
@@ -768,6 +793,7 @@ createServer(async (req, res) => {
       const basis = comparisons.get(n)?.at(-1)
       if (basis?.quoteComparisonId !== basisQuoteComparisonId) return fail('REVIEW_VERSION_STALE', '최신 비교표가 아닙니다. 비교표를 다시 확인해 주세요.')
       const why = earlyDecision?.reason?.trim() ?? ''
+      if ([...rfqOf(n).made.values()].includes('NEGOTIATING')) return fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
       if (why.includes('협상')) return fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
       if (!why && basis!.rows.some((r: any) => !r.quoteId)) return fail('REASON_REQUIRED', '회신 기한 전 견적을 받지 못한 업체가 있어 조기 진행 사유가 필요합니다.')
       const last = made.at(-1)
@@ -820,6 +846,56 @@ createServer(async (req, res) => {
     Object.assign(review, { status: 'CONFIRMED', selection: { rfqVendorId, quoteId: row.quoteId, reason: selectionReason, selectedBy: me.empNo, selectedAt } })
     transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: selectionReason.includes('거절') ? 'CORRECTION_WAIT' : 'DONE' })
     return json(202, { data: transfers.get(key) })
+  }
+
+  // U-075, U-076, U-077, U-081, U-126, U-136
+  const goal = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(1025)\/negotiation-targets|rfq-vendors\/(rv-\d+)\/(negotiation-targets|negotiation-closure)|(?:negotiation-targets|draft-versions)\/nt-(rv-\d+)-(\d+)\/(approve|fallback-review\/acknowledge))$/)
+  if (goal) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    await wait(400)
+    propose()
+    const { made } = rfqOf(1025)
+    const stateOf = (rv: string) => made.get(Number(rv.slice(3)))
+    const body = req.method === 'POST' ? await readJson(req) as Record<string, any> : {}
+    if (goal[1]) {
+      const key = String(req.headers['idempotency-key'] ?? '')
+      if (key !== proposing.key) {
+        if (comparisons.get(1025)?.at(-1)?.quoteComparisonId !== body.quoteComparisonId) return fail('REVIEW_VERSION_STALE', '최신 비교표가 아닙니다. 비교표를 다시 확인해 주세요.')
+        if (body.rfqVendorIds.some((rv: string) => stateOf(rv) !== 'QUOTED' && stateOf(rv) !== 'NEGOTIATING')) return fail('NO_VALID_QUOTE', '최신 유효 견적이 없는 업체가 있습니다.')
+        for (const rv of body.rfqVendorIds) {
+          made.set(Number(rv.slice(3)), 'NEGOTIATING')
+          addGoal(rv, { targetAmount: null, targetDeliveryDate: null, targetLeadDays: null, proposed: {}, edited: null, basis: [], isFallbackModel: false })
+        }
+        Object.assign(proposing, { key, taskRunId: randomUUID(), readyAt: Date.now() + 4000, ids: body.rfqVendorIds })
+      }
+      return json(202, { data: { taskRunId: proposing.taskRunId } })
+    }
+    const rv = (goal[2] ?? goal[4])!
+    if (!stateOf(rv)) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    if (req.method === 'GET') return json(200, { data: { rfqVendorId: rv, vendorName: vendorNames[Number(rv.slice(3))], versions: goals.get(rv) ?? [] } })
+    if (goal[3] === 'negotiation-closure') {
+      if (!body.endReason?.trim()) return fail('REASON_REQUIRED', '협상을 끝내는 사유를 입력해 주세요.')
+      made.set(Number(rv.slice(3)), 'QUOTED')
+      for (const g of goals.get(rv) ?? []) if (g.status !== 'DONE' && g.status !== 'SUPERSEDED') g.status = 'CLOSED'
+      return json(200, { data: { rfqVendorId: rv, negoClosedAt: new Date().toISOString(), negoClosedBy: me.empNo } })
+    }
+    const now = goals.get(rv)![0]!
+    if (stateOf(rv) !== 'NEGOTIATING' || now.draftVersionId !== (body.baseDraftVersionId ?? `nt-${rv}-${goal[5]}`)) return fail('SUPERSEDED', '목표가 바뀌었거나 협상이 끝났습니다. 다시 확인해 주세요.')
+    if (goal[3]) {
+      const { targetAmount, targetDeliveryDate, targetLeadDays } = body
+      const fresh = { ...(targetAmount && { targetAmount: `${targetAmount}.00` }), ...(targetDeliveryDate && { targetDeliveryDate }), ...(targetLeadDays && { targetLeadDays }) }
+      return json(200, { data: addGoal(rv, { ...fresh, edited: { ...now.edited, ...fresh, editedBy: me.empNo } }) })
+    }
+    if (goal[6] === 'approve') {
+      if (now.missingInputs.length) return fail('VALIDATION_FAILED', '목표 금액과 납기를 입력해 주세요.')
+      if (now.isFallbackModel && !now.fallbackAckAt) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 제안한 목표입니다. 먼저 재확인해 주세요.')
+      Object.assign(now, { status: 'DONE', approvedBy: me.empNo, approvedAt: new Date().toISOString() })
+      return json(200, { data: { draftVersionId: now.draftVersionId, approvalId: randomUUID(), decision: 'APPROVED', decidedAt: now.approvedAt } })
+    }
+    now.fallbackAckAt = new Date().toISOString()
+    return json(200, { data: { draftVersionId: now.draftVersionId, fallbackAckBy: me.empNo, fallbackAckAt: now.fallbackAckAt } })
   }
 
   // U-128

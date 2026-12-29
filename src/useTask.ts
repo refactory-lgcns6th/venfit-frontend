@@ -7,6 +7,7 @@ type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
   halted: string // 끝까지 하지 못함
   refusedOf: (e: ApiError) => Stuck
+  onAccepted?: () => void // 접수됨
   onEnd: (done?: T) => void // 끝까지 했을 때만 값이 있음
   onSignedOut: () => void
 }
@@ -15,7 +16,7 @@ type Options<T> = {
 const tasks = new Map<string, Task<unknown>>()
 
 // 접수만 하고 결과는 U-116으로 확인하는 작업. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
-export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onSignedOut }: Options<T>) {
+export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut }: Options<T>) {
   const [task, setTask] = useState(() => tasks.get(path) as Task<T> | undefined)
   const [stuck, setStuck] = useState<Stuck>()
   const [checks, setChecks] = useState(0)
@@ -30,7 +31,10 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onS
       onEnd(done)
     }
     const follow = async () => {
-      task.taskRunId ??= (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
+      if (!task.taskRunId) {
+        task.taskRunId = (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
+        if (!stop.signal.aborted) onAccepted?.()
+      }
       for (;;) {
         const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(task.taskRunId)}`, { signal: signal() })
         if (status === 'DONE') return end(task.about)
