@@ -153,7 +153,8 @@ export function MailPanel({ empNo, name, draftId, readOnly, closed, onRemove, on
       if (settled) keepUnsent(empNo, target, '')
       onSent()
     }
-  }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : e.code === 'ALREADY_COMPLETED' ? '이미 결과가 정해진 메일이에요. 지금 표시된 상태를 확인해 주세요.' : e.message)
+  }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : e.code === 'ALREADY_COMPLETED' ? '이미 결과가 정해진 메일이에요. 지금 표시된 상태를 확인해 주세요.'
+    : e.code === 'MAIL_UNAVAILABLE' ? 'ERP에서 발송 결과를 확인하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.' : e.message)
 
   // U-055, U-056
   const decide = (kind: 'reject' | 'revoke', target: string, body: { reason: string }) => run('저장하고 있어요.', async () => {

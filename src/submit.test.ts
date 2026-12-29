@@ -48,7 +48,7 @@ test('등록 중이면 정한 횟수까지만 확인하고, 로그인이 끝났�
 
 test('권한이 없으면 등록 기록이 없어도 거절로 봄. 이미 등록된 것은 바꾸지 않음', async () => {
   server(no(403, 'ERP_FORBIDDEN'), no(404, 'NOT_FOUND'))
-  assert.deepEqual((await submitDraft('p', 3, 'k', 0)).now, { status: 'CORRECTION_WAIT', rejectReason: 'ERP_FORBIDDEN' })
+  assert.deepEqual((await submitDraft('p', 3, 'k', 0)).now, { status: 'CORRECTION_WAIT', rejectReason: '지금 ERP 계정에는 등록 권한이 없어요.' })
   server(no(403, 'ERP_FORBIDDEN'), ok({ status: 'REGISTERED' }))
   assert.equal((await submitDraft('p', 3, 'k', 0)).now?.status, 'REGISTERED')
 })

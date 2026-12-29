@@ -21,6 +21,32 @@ export class ApiError extends Error {
 // 대상이 없는 것과 볼 권한이 없는 것을 구분하지 않는 코드라 까닭을 하나로 정하지 않음. 다시 조회해도 결과가 같음
 export const goneOf = ({ code }: Pick<ApiError, 'code'>, what: string) => code === 'NOT_FOUND' ? `${what} 볼 수 없어요. 없어졌거나 담당자가 바뀌었을 수 있어요.` : undefined
 
+// 어느 화면에서나 뜻이 같은 코드의 문구. 화면마다 따로 정한 문구가 먼저임.
+// 사유가 서버 문장에만 있는 VALIDATION_FAILED, VENDOR_NOT_ELIGIBLE, NOT_RESUMABLE은 넣지 않음
+const TEXT: Record<string, string> = {
+  NETWORK_NOT_ALLOWED: '사내망이나 VPN에 연결한 뒤 다시 시도해 주세요.',
+  FORBIDDEN: '권한이 없거나 로그인 정보가 맞지 않아 처리하지 못했어요. 화면을 새로 고쳐도 같으면 벤핏 관리자에게 문의해 주세요.',
+  ERP_FORBIDDEN: '지금 ERP 계정으로는 할 수 없어요. ERP 담당자에게 권한을 확인해 주세요.',
+  NOT_FOUND: '대상을 볼 수 없어요. 없어졌거나 볼 권한이 없을 수 있어요.',
+  VERSION_MISMATCH: '그사이 내용이 바뀌었어요. 지금 내용을 확인해 주세요.',
+  IDEMPOTENCY_CONFLICT: '앞서 보낸 요청과 내용이 달라 이번 요청은 처리하지 않았어요. 지금 표시된 상태를 확인해 주세요.',
+  ALREADY_SENT: '이미 보냈거나 발송 결과를 확인하고 있는 메일이 있어요. 지금 표시된 상태를 확인해 주세요.',
+  LINE_CLOSED: '끝난 업무라 처리하지 않았어요.',
+  MISSING_REQUIRED: '등록에 필요한 내용이 빠졌거나 확인되지 않은 품목이 있어요. 품목마다 표시된 내용을 확인해 주세요.',
+  EVIDENCE_REQUIRED: '확인한 근거를 10자 이상 써 주세요.',
+  REASON_REQUIRED: '사유를 써 주세요.',
+  ITEM_NOT_FOUND: 'ERP에서 이 품목을 찾지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
+  ITEM_AMBIGUOUS: 'ERP에 품목코드가 같은 품목이 여러 건이라 정하지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
+  DRAFT_NOT_EDITABLE: '지금은 바꾸거나 등록할 수 없는 초안이에요.',
+  SCAN_PENDING: '첨부 파일을 아직 검사하고 있어요. 잠시 뒤 다시 받아 주세요.',
+  USAGE_LIMIT_REACHED: '정해진 사용 한도에 닿아 더 진행하지 못했어요.',
+  ERP_UNAVAILABLE: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  MAIL_UNAVAILABLE: '메일 시스템에서 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.',
+  POLICY_UNAVAILABLE: '벤핏이 지금 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  SESSION_READ_ONLY: '끝난 대화예요. 새 대화를 시작해 주세요.',
+  INVALID_QUERY: '찾는 조건을 확인해 주세요.',
+}
+
 type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal; redirect?: RequestRedirect }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
@@ -42,7 +68,7 @@ async function request(method: Method, path: string, accept: string, { body, ide
   if (res.ok || res.type === 'opaqueredirect') return res
   // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
   const error = (await res.json().catch(() => null))?.error
-  throw new ApiError(error?.code ?? 'UNKNOWN', error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.', error?.details ?? [])
+  throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.', error?.details ?? [])
 }
 
 async function json(method: Method, path: string, options: Options) {

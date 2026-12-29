@@ -28,7 +28,7 @@ export async function submitDraft(purchaseRequestId: string, confirmedVersionNo:
   if (failed?.code === 'AUTH_REQUIRED') throw failed
   const now = await submissionOf(purchaseRequestId, every)
   // 권한이 없으면 등록 기록을 만들기 전에 거절되기도 함. 다시 보내지 않게 거절로 봄
-  if (failed?.code === 'ERP_FORBIDDEN' && (!now || now.status === 'CORRECTION_WAIT')) return { failed, now: { status: 'CORRECTION_WAIT', rejectReason: failed.message } }
+  if (failed?.code === 'ERP_FORBIDDEN' && (!now || now.status === 'CORRECTION_WAIT')) return { failed, now: { status: 'CORRECTION_WAIT', rejectReason: '지금 ERP 계정에는 등록 권한이 없어요.' } }
   return { failed, now }
 }
 

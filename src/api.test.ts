@@ -27,6 +27,13 @@ test('명세 형식 오류는 코드와 문구를 그대로 전함', async () =>
   await assert.rejects(api('GET', '/me'), { code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.' })
 })
 
+test('뜻이 같은 코드는 화면 문구로 바꾸고, 사유가 서버 문장에만 있는 코드는 그대로 둠', async () => {
+  reply(503, '{"error":{"code":"ERP_UNAVAILABLE","message":"ERP 어댑터의 응답을 읽지 못했습니다."}}')
+  await assert.rejects(api('GET', '/me'), { code: 'ERP_UNAVAILABLE', message: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' })
+  reply(422, '{"error":{"code":"VALIDATION_FAILED","message":"기한이 지났습니다."}}')
+  await assert.rejects(api('GET', '/me'), { message: '기한이 지났습니다.' })
+})
+
 test('받을 수 있는 파일만 새 탭에서 받고, 새 탭이 막히면 알림', async () => {
   const opened: string[] = []
   let tab: object | null = {}
