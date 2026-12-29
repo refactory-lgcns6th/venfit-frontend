@@ -94,7 +94,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
   const attachments = (unlinked ? mail?.attachments : reply.attachments) ?? []
   const when = receivedOf(reply.receivedAt)
   const linkable = reply.processStatus === 'LINK_WAIT' && !readOnly
-  const label = open ? '본문 접기' : linkable && !(unlinked && !reply.candidateBindings.length) ? '본문 보고 연결하기' : '본문 보기'
+  const label = open ? '본문 접기' : linkable ? '본문 보고 연결하기' : '본문 보기'
 
   useEffect(() => {
     if (!open || mail) return
@@ -157,8 +157,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onLinked, onSignedOut 
         </div>
       )}
       {open && mail && unlinked && files}
-      {open && mail && linkable && !mail.candidateBindings.length && <p>연결할 후보가 없어요.</p>}
-      {open && mail && linkable && !!mail.candidateBindings.length && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
+      {open && mail && linkable && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
     </li>
   )
 }

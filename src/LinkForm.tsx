@@ -1,13 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
-import { labelOf, TYPES, unpicked, type Candidate, type Item } from './reply'
+import { FindRfq } from './FindRfq'
+import { labelOf, TYPES, unpicked, type Candidate, type Found, type Item } from './reply'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }
 
-// 어느 견적요청의 회신인지 담당자가 정함(U-062). 아닌 후보는 뺄 수 있음(U-149)
+// 어느 견적요청의 회신인지 담당자가 정함(U-062). 아닌 후보는 뺄 수 있음(U-149). 후보가 없으면 구매요청 번호로 찾아 고름
 export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onSignedOut }: Props) {
   const [items, setItems] = useState<Map<string, Item>>()
+  const [found, setFound] = useState<Found[]>([]) // 후보가 없을 때 찾은 업체
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
@@ -90,7 +92,11 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
         {removing && status}
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
-      {items && (
+      {!candidates.length && (
+        // 고른 업체는 다른 번호를 찾아도 남겨 여러 구매요청에 연결할 수 있게 함
+        <FindRfq onFound={(next) => setFound((old) => [...old.filter((f) => picked.includes(f.rfqVendorId) && !next.some((n) => n.rfqVendorId === f.rfqVendorId)), ...next])} onSignedOut={onSignedOut} />
+      )}
+      {items && !!(candidates.length || found.length) && (
         // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음
         <form className="resolve" aria-label="견적요청에 연결" onSubmit={(e) => e.preventDefault()}>
           <fieldset disabled={!!saving}>
@@ -107,6 +113,12 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
                   sure.current!.showModal()
                 }}>후보에서 빼기</button>
               </div>
+            ))}
+            {found.map((f) => (
+              <label key={f.rfqVendorId}>
+                <input type="checkbox" checked={picked.includes(f.rfqVendorId)} onChange={(e) => setPicked(e.target.checked ? [...picked, f.rfqVendorId] : picked.filter((x) => x !== f.rfqVendorId))} />
+                <span>{f.vendorName ?? '업체명 없음'}<span className="note">{labelOf(f.item)}</span></span>
+              </label>
             ))}
           </fieldset>
           <div>

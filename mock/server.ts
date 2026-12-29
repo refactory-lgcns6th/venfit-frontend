@@ -37,7 +37,9 @@ type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; it
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
 const vendors = ['한빛정밀', '대성기공']
-const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name })) }))
+// 품목마다 견적요청을 만든 업체. PR-2026-2001은 품목이 둘이고, PR-2026-2005는 아직 없음. 셋째 업체는 보내기 전임
+const sentVendors = (i: number, n: number) => i === 4 ? [] : [['한빛정밀', 'REPLY_WAIT'], ['대성기공', 'NO_REPLY'], ['새론테크', 'DRAFT_APPROVAL_WAIT']].map(([vendorName, status], v) => ({ rfqVendorId: `rv-${2001 + i}-${n}-${v}`, vendorId: v + 1, vendorName, status }))
+const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name, requestedQty: 100 * (n + 1), requestedUom: 'EA', rfqVendorStatuses: sentVendors(i, n) })) }))
 // [묶음, 종류, 구매요청 순번, 기한까지 남은 시간, 업체]. 마지막 줄은 상세를 불러오지 못하는 구매요청
 const tasks: [string, string, number, number?, string?][] = [
   ['OVERDUE', 'DEADLINE', 1, -30, vendors[0]], ['DUE_TODAY', 'APPROVAL_PENDING', 2, 0, vendors[1]], ['DUE_TODAY', 'VENDOR_QUESTION', 1, 0, vendors[1]],
@@ -565,8 +567,8 @@ createServer(async (req, res) => {
     const mail = received.find((r) => r.mailMessageId === linking[1])
     if (!mail) return fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
     if (mail.processStatus !== 'LINK_WAIT') return fail('ALREADY_ATTRIBUTED', '이미 견적요청에 연결된 회신입니다.')
-    if (!rfqVendorIds?.length || rfqVendorIds.some((id) => (id !== 'rv-5' && id !== 'rv-other') || excluded.has(id))) return fail('VALIDATION_FAILED', '이 회신에 연결할 수 없는 업체가 있습니다.')
-    Object.assign(mail, { processStatus: 'LINKED', replyType, rfqVendorId: rfqVendorIds.includes('rv-5') ? 'rv-5' : 'rv-other' })
+    if (!rfqVendorIds?.length || rfqVendorIds.some((id) => candidatesOf(mail).length ? !candidatesOf(mail).some((c) => c.rfqVendorId === id) : !/^rv-20\d\d-\d-[01]$/.test(id))) return fail('VALIDATION_FAILED', '이 회신에 연결할 수 없는 업체가 있습니다.')
+    Object.assign(mail, { processStatus: 'LINKED', replyType, rfqVendorId: rfqVendorIds.includes('rv-5') ? 'rv-5' : rfqVendorIds[0] })
     if (rfqVendorIds.includes('rv-5')) {
       rfqOf(1002).made.set(5, 'REPLIED_NO_QUOTE')
       if (replyType === 'QUESTION') questionDone = undefined
@@ -606,7 +608,7 @@ createServer(async (req, res) => {
     await wait(300)
     if (reply[1]) {
       const seen = rfqs.get(1002)?.rfqId === reply[1] && url.searchParams.get('rfqVendorId') === 'rv-5'
-      return json(200, { data: seen ? received.filter((r) => r.rfqVendorId !== 'rv-other' && (r.processStatus !== 'LINK_WAIT' || candidatesOf(r).some((c) => c.rfqVendorId === 'rv-5'))).map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
+      return json(200, { data: seen ? received.filter((r) => r.processStatus === 'LINK_WAIT' ? candidatesOf(r).some((c) => c.rfqVendorId === 'rv-5') : r.rfqVendorId === 'rv-5').map(({ sender: _, subject: __, bodyText: ___, ...r }) => r) : [] })
     }
     const mail = received.find((r) => r.mailMessageId === reply[2])
     return mail ? json(200, { data: { ...mail, candidateBindings: candidatesOf(mail) } }) : fail('NOT_FOUND', '회신을 찾을 수 없습니다.')
@@ -740,9 +742,11 @@ createServer(async (req, res) => {
     const prNo = url.searchParams.get('prNo')
     const n = Number(prNo?.slice(-4)) - 1000 // 대화 목록의 순번
     if (n === 4) return fail('ERP_UNAVAILABLE', '구매요청을 불러오지 못했습니다.')
+    const known = registered.find((r) => r.erpPrNo === prNo)
+    if (!known && !(n >= 0 && n < 25)) return json(200, { data: [], meta: { nextCursor: null, partial: false } })
     if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
-    return json(200, { data: [{ purchaseRequestId: randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    return json(200, { data: [{ purchaseRequestId: known?.purchaseRequestId ?? randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)

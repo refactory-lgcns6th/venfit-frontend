@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { labelOf, newestFirst, notesOf, receivedOf, typeOf, unpicked, type Reply } from './reply.ts'
+import { labelOf, newestFirst, notesOf, receivedOf, sentTo, typeOf, unpicked, type Reply } from './reply.ts'
 
 const linked = { replyType: 'QUOTE', processStatus: 'LINKED', isLate: false, afterHandoff: false }
 
@@ -34,4 +34,16 @@ test('견적요청과 종류를 모두 골라야 연결함', () => {
 test('후보를 구매요청 번호와 품목으로 구분하고, 빠진 값도 알림', () => {
   assert.equal(labelOf({ erpPrNo: 'PR-1', snapshot: { itemName: '육각볼트', qty: 100, uom: 'EA' } }), 'PR-1 · 육각볼트 · 100 EA')
   assert.equal(labelOf({ erpPrNo: null, snapshot: null }), '구매요청 번호 없음 · 품목명 없음')
+})
+
+test('견적요청을 보냈고 끝나지 않은 품목의 업체만 연결할 수 있음', () => {
+  const vendor = (rfqVendorId: string, status: string) => ({ rfqVendorId, vendorName: null, status })
+  const line = { itemName: '육각볼트', requestedQty: 100, requestedUom: 'EA' }
+  const found = sentTo({ erpPrNo: 'PR-1', lines: [
+    { ...line, rfqVendorStatuses: [vendor('a', 'REPLY_WAIT'), vendor('b', 'NO_REPLY'), vendor('c', 'DRAFT_APPROVAL_WAIT'), vendor('d', 'SEND_RESULT_WAIT'), vendor('e', 'REMOVED')] },
+    { ...line, closedAt: '2026-12-28T00:00:00Z', rfqVendorStatuses: [vendor('f', 'REPLY_WAIT')] },
+    line, // 요청자 응답에는 업체가 없음
+  ] })
+  assert.deepEqual(found.map((f) => f.rfqVendorId), ['a', 'b'])
+  assert.equal(labelOf(found[0]!.item), 'PR-1 · 육각볼트 · 100 EA')
 })
