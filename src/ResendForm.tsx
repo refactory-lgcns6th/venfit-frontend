@@ -7,6 +7,7 @@ type Props = {
   lineId: string
   draftId: string
   round: number // 바뀌면 목록을 다시 읽음
+  received: string[] // 앞서 ERP에 접수된 업체
   locked: boolean
   onPrepare: () => void
   onExclude: (found: Targets, out: { rfqVendorId: string; reason: string }) => void
@@ -15,7 +16,7 @@ type Props = {
 }
 
 // 선정한 뒤 다시 보낼 견적을 확인하고 승인함(U-095, U-129, U-131). 보내면 되돌릴 수 없음
-export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclude, onSend, onSignedOut }: Props) {
+export function ResendForm({ lineId, draftId, round, received, locked, onPrepare, onExclude, onSend, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [error, setError] = useState<string>()
   const [tries, setTries] = useState(0)
@@ -73,6 +74,7 @@ export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclud
             <li key={t.rfqVendorId}>
               <p><b>{t.vendorName}</b></p>
               <p>{targetOf(t, today)}</p>
+              {received.includes(t.rfqVendorId) && <p>이미 접수된 업체예요. 보내면 ERP에 접수된 견적이 이 견적으로 바뀌어요.</p>}
               <button type="button" className="btn btn-sec" aria-label={`${t.vendorName} 보내지 않기`} disabled={locked} onClick={() => ask(t)}>보내지 않기</button>
             </li>
           ))}
@@ -84,7 +86,7 @@ export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclud
       {found && <button type="button" className="btn btn-sec" disabled={locked} onClick={onPrepare}>목록 처음부터 다시 준비하기</button>}
       <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 다시 보낼까요?`}</h2>
-        <p>{asked ? '이번 목록에서만 빠져요. 남은 견적이 없으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요.'}</p>
+        <p>{asked ? received.includes(asked.rfqVendorId) ? '이번 목록에서만 빠져요. ERP에는 앞서 접수된 견적이 그대로 남아요.' : '이번 목록에서만 빠져요. 남은 견적이 없으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요.'}</p>
         <form onSubmit={(e) => { e.preventDefault(); go() }}>
           {asked && (
             <div>

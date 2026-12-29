@@ -125,7 +125,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
           {t.status !== 'APPROVAL_WAIT' && !!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
           {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>}
           {i === 0 && !openOf(t) && t.status === 'CORRECTION_WAIT' && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button>}
-          {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} round={round} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
+          {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} round={round} received={list.flatMap((t) => t.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
         </div>
       ))}
     </section>
