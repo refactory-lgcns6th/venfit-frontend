@@ -142,7 +142,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLink
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>
       {unlinked ? <p className="note">{reply.sender || '보낸 사람 확인 안 됨'} · {when}</p> : notesOf(reply).map((n) => <p key={n}>{n}</p>)}
       {!unlinked && files}
-      {!unlinked && shared && !!reply.quoteIds.length && <QuoteView {...shared} empNo={empNo} quoteIds={reply.quoteIds} late={reply.isLate} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
+      {!unlinked && shared && !!reply.quoteIds.length && <QuoteView {...shared} empNo={empNo} quoteIds={reply.quoteIds} late={reply.isLate && !reply.afterHandoff} label={`${when} ${type}`} readOnly={readOnly || !!closed} onChanged={onLinked} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="note">본문을 불러오고 있어요.</p>}
