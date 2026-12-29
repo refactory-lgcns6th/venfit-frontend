@@ -62,7 +62,7 @@ export function App() {
       () => done(),
       (error: ApiError) => {
         // 503은 벤핏 로그아웃은 끝났고 회사 로그인만 남은 상태
-        if (error.code === 'ERP_UNAVAILABLE') done(error.message)
+        if (error.code === 'ERP_UNAVAILABLE') done('벤핏에서는 로그아웃했지만 회사 로그인은 끝내지 못했어요.')
         else if (error.code === 'AUTH_REQUIRED') done()
         else {
           leaving.current = false
