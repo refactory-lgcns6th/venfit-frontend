@@ -40,7 +40,7 @@ const deletedTargets = new Set<string>()
 const vendors = ['한빛정밀', '대성기공']
 // 품목마다 견적요청을 만든 업체. PR-2026-2001은 품목이 둘이고, PR-2026-2005는 아직 없음. 셋째 업체는 보내기 전임
 const sentVendors = (i: number, n: number) => i === 4 ? [] : [['한빛정밀', 'REPLY_WAIT'], ['대성기공', 'NO_REPLY'], ['새론테크', 'DRAFT_APPROVAL_WAIT']].map(([vendorName, status], v) => ({ rfqVendorId: `rv-${2001 + i}-${n}-${v}`, vendorId: v + 1, vendorName, status }))
-const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name, requestedQty: 100 * (n + 1), requestedUom: 'EA', rfqVendorStatuses: sentVendors(i, n) })) }))
+const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼트 M8', '오링 P22', '타이밍 벨트', '리니어 가이드'].map((itemName, i) => ({ purchaseRequestId: randomUUID(), erpPrNo: `PR-2026-${2001 + i}`, status: 'REGISTERED', lines: [itemName, ...(i ? [] : ['진공 패드'])].map((name, n) => ({ purchaseRequestLineId: randomUUID(), lineNo: n + 1, itemName: name, requestedQty: `${100 * (n + 1)}.000`, requestedUom: 'EA', rfqVendorStatuses: sentVendors(i, n) })) }))
 // [묶음, 종류, 구매요청 순번, 기한까지 남은 시간, 업체]. 마지막 줄은 상세를 불러오지 못하는 구매요청
 const tasks: [string, string, number, number?, string?][] = [
   ['OVERDUE', 'DEADLINE', 1, -30, vendors[0]], ['DUE_TODAY', 'APPROVAL_PENDING', 2, 0, vendors[1]], ['DUE_TODAY', 'VENDOR_QUESTION', 1, 0, vendors[1]],
@@ -622,8 +622,8 @@ createServer(async (req, res) => {
   if (asked && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     await wait(300)
-    if (asked[1] === 'rfq-other') return json(200, { data: { rfqId: 'rfq-other', erpPrNo: 'PR-2026-0991', snapshot: { itemName: '평와셔 M8', qty: 500, uom: 'EA' }, vendors: [] } })
-    return rfqs.get(1002)?.rfqId === asked[1] ? json(200, { data: { rfqId: asked[1], erpPrNo: 'PR-2026-1002', snapshot: { itemName: '육각볼트 M8', qty: 100, uom: 'EA' }, vendors: [] } }) : fail('NOT_FOUND', '견적요청을 찾을 수 없습니다.')
+    if (asked[1] === 'rfq-other') return json(200, { data: { rfqId: 'rfq-other', erpPrNo: 'PR-2026-0991', snapshot: { itemName: '평와셔 M8', qty: '500.000', uom: 'EA' }, vendors: [] } })
+    return rfqs.get(1002)?.rfqId === asked[1] ? json(200, { data: { rfqId: asked[1], erpPrNo: 'PR-2026-1002', snapshot: { itemName: '육각볼트 M8', qty: '100.000', uom: 'EA' }, vendors: [] } }) : fail('NOT_FOUND', '견적요청을 찾을 수 없습니다.')
   }
 
   // U-062
