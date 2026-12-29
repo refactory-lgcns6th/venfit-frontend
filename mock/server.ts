@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { LINE_CLOSED: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { LINE_CLOSED: 409, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -790,6 +790,23 @@ createServer(async (req, res) => {
     for (const x of quotes.values()) if (x !== q && x.status !== 'REVIEWING') Object.assign(x, { status: 'SUPERSEDED', isLatest: false })
     Object.assign(q, { status: (q.missingFields as string[] | null)?.length ? 'INCOMPLETE' : 'VALID', isLatest: true })
     return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } })
+  }
+
+  // U-064. 늦게 온 q-1만 정할 수 있음. 넣기로 하면 더 뒤에 온 견적이 없을 때만 최신이 됨
+  const late = req.method === 'POST' && url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/late-decision$/)?.[1]
+  if (late) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { decision, reason } = await readJson(req) as { decision: string; reason?: string }
+    await wait(400)
+    const q = quotes.get(late)
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.')
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (late !== 'q-1') return fail('NOT_LATE', '회신 기한 안에 도착한 견적입니다.')
+    const newer = [...quotes.values()].some((x) => x !== q && x.isLatest)
+    if (decision === 'DECLINED') q.isLatest = false
+    else if (q.status === 'VALID') Object.assign(q, newer ? { status: 'SUPERSEDED' } : { isLatest: true })
+    return json(200, { data: { quoteId: late, lateDecision: decision, lateDecidedBy: me.empNo } })
   }
 
   // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄
