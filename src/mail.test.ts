@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, isSaved, noticeOf, refusedOf, sentOf, type Mail } from './mail.ts'
+import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, isSaved, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
 
@@ -60,6 +60,10 @@ test('ERP 승인 전이면 다시 승인하라고 하고 종결됐으면 하지 
   assert.match(refused([]), /다시 승인해 주세요/)
   assert.match(refused(['CLOSED']), /종결된/)
   assert.doesNotMatch(refused(['CLOSED']), /다시 승인/)
+})
+
+test('보냈는지 모르거나 요청 키가 충돌하면 다음 승인도 같은 키로 보냄', () => {
+  assert.deepEqual(['NETWORK', 'UNKNOWN', 'IDEMPOTENCY_CONFLICT', 'ERP_NOT_READY', 'VERSION_MISMATCH'].map((code) => renewable({ code })), [false, false, false, true, true])
 })
 
 test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않음', () => {
