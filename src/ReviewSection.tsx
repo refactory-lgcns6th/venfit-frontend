@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, type ApiError } from './api'
 import { whenOf } from './conversations'
+import { SelectForm } from './SelectForm'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
@@ -12,12 +13,14 @@ type Props = {
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
   onReason: (text: string) => void
   onRefused: (code: string) => boolean // 비교표도 바뀌어야 하면 true
+  onSending: (sending: boolean) => void
+  onSelected: (text: string) => void
   onSignedOut: () => void
 }
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, reason, onReason, onRefused, onSignedOut }: Props) {
+export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, reason, onReason, onRefused, onSending, onSelected, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -29,9 +32,13 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/final-reviews`
 
   useEffect(() => {
-    if (!locked) return
     const stop = new AbortController()
     const { signal } = stop
+    if (!locked) {
+      // 이미 선정했으면 바로 결과를 보여 줌. 읽지 못해도 순위를 요청하면 알 수 있음
+      apiPage<{ status: string }>(`${path}?latest=true`, { signal }).then(({ items }) => { if (!signal.aborted && items[0]?.status === 'CONFIRMED') onRefused('ALREADY_SELECTED') }, () => {})
+      return () => stop.abort()
+    }
     setBusy(true)
     setError(undefined)
     apiPage<{ quoteComparisonId: string }>(`${path}?latest=true`, { signal })
@@ -107,6 +114,13 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
           {review.rankingBasisReason && <p className="note">순위 기준: {review.rankingBasisReason}</p>}
           {review.earlyDecision?.reason && <p className="note">회신 기한 전에 진행한 이유: {review.earlyDecision.reason}</p>}
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
+          {!locked && !picked && !!ranked!.length && (
+            <SelectForm lineId={lineId} review={review} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
+              if (!onRefused(code)) return false
+              setReview(undefined) // 비교표가 그대로여도 검토판은 새로 받아야 함
+              return true
+            }} />
+          )}
         </>
       )}
     </section>

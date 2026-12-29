@@ -5,9 +5,11 @@ import { won } from './quote.ts'
 // U-090과 U-092에서 쓰는 값
 export type ReviewRow = Pick<CompareRow, 'quoteComparisonRowId' | 'vendorName' | 'inclusion' | 'inclusionReason' | 'finalAmount' | 'expectedArrivalDate' | 'meetsRequestedDate'> & { rfqVendorId: string; rank?: number | null; reason?: string | null }
 export type Review = {
+  quoteComparisonId: string
   rankingBasis: string
   rankingBasisReason?: string | null
   isFallbackModel: boolean
+  fallbackAckAt?: string | null
   earlyDecision?: { reason?: string } | null
   selection?: { rfqVendorId: string; reason: string | null; selectedAt: string } | null
   rows: ReviewRow[]

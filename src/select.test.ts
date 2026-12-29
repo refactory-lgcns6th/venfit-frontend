@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { blockedOf, excludedOf, selectedOf, targetOf, unselectedOf } from './select.ts'
+
+const target = { rfqVendorId: 'a', vendorName: '가', finalAmount: '182000.00' }
+
+test('ERP가 받을 수 없으면 이유를 구분하고, 보낼 견적이 없으면 선정은 막지 않음', () => {
+  const why = (reason: string | null, erpStatus: string | null = null, targets = [target]) => blockedOf({ erpCondition: { ready: false, reason, erpStatus }, targets })
+  assert.equal(new Set([why('NOT_APPROVED'), why('NOT_APPROVED', 'rejected'), why('CLOSED'), why('DELETED'), why(null)]).size, 5)
+  assert.equal(why('NOT_APPROVED', null, []), undefined)
+  assert.ok(why('DELETED', null, []))
+  assert.equal(blockedOf({ erpCondition: { ready: true }, targets: [target] }), undefined)
+})
+
+test('보낼 견적과 빠진 견적을 이유와 함께 적음', () => {
+  assert.equal(targetOf({ ...target, deliveryDate: '2027-01-12', validUntil: '2026-12-28' }, '2026-12-29'), '182,000원 · 납기 2027년 1월 12일 · 견적 유효기한이 지났어요')
+  assert.equal(targetOf({ ...target, leadTimeDays: 10, validUntil: '2026-12-29' }, '2026-12-29'), '182,000원 · 납기 10일')
+  assert.deepEqual(excludedOf({ excluded: [{ rfqVendorId: 'a', vendorName: '가', reason: 'ERP_UNREGISTERED' }, { rfqVendorId: 'b', vendorName: '나', reason: '단가 재협의' }] }), ['가 (ERP 거래처 등록 필요)', '나 (단가 재협의)'])
+})
+
+test('접수를 확인하지 못한 것과 선정 결과를 모르는 것을 완료로 말하지 않음', () => {
+  assert.match(selectedOf('EXECUTING'), /아직 확인하지 못했어요/)
+  assert.match(selectedOf('CLOSED'), /선정만 저장/)
+  assert.match(unselectedOf({ code: 'NETWORK', message: 'x' }), /두 번 보내지 않고/)
+  assert.equal(unselectedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '서버' }), '서버')
+})

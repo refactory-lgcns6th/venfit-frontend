@@ -21,6 +21,8 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
   const [typed, setTyped] = useState<string>() // 없으면 비교표의 가정 발주일을 보여 줌
   const [asked, setAsked] = useState<{ date?: string; why?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유
+  const [sending, setSending] = useState(false) // 업체를 선정하는 중
+  const [said, setSaid] = useState<string>() // 선정한 결과
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
@@ -94,7 +96,8 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
         <div role="status">
           {state === 'loading' && <p className="note">견적을 비교하고 있어요.</p>}
           {error && <p className="err">{error}</p>}
-          {state === 'done' && asked.why && <p>{asked.why}</p>}
+          {said && <p>{said}</p>}
+          {state === 'done' && asked.why && !locked && <p>{asked.why}</p>}
           {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}
           {state === 'done' && locked && <p>{locked} {found ? '마지막으로 만든 비교표를 보여 드려요.' : '비교표를 새로 만들 수 없어요. 만들어 둔 비교표도 없어요.'}</p>}
         </div>
@@ -113,7 +116,7 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
                   <label htmlFor={id + 'date'}>가정 발주일 바꾸기</label>
                   <input id={id + 'date'} type="date" required max="9999-12-31" value={typed ?? found.assumedOrderDate} onChange={(e) => setTyped(e.target.value)} />
                 </div>
-                <button type="submit" className="btn btn-sec" disabled={state === 'loading'}>다시 계산</button>
+                <button type="submit" className="btn btn-sec" disabled={state === 'loading' || sending}>다시 계산</button>
               </form>
             )}
             <div className="tbl-wrap">
@@ -137,11 +140,21 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
             <ReviewSection key={found.quoteComparisonId + !!locked} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code) => {
-              if (FROZEN[code]) lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
+              if (FROZEN[code]) {
+                body.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+                lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
+              }
               else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, '그사이 견적이 바뀌어 비교표를 다시 계산했어요.')
               else if (code === 'NOT_FOUND') again(found.assumedOrderDate)
               else return false
               return true
+            }} onSending={setSending} onSelected={(text) => {
+              onGone() // 뒤의 표와 진행 상태도 바뀜
+              if (!body.current) return // 그사이 창을 닫음
+              setSaid(text)
+              lock('ALREADY_SELECTED')
+              body.current.focus()
+              body.current.scrollTop = 0
             }} onSignedOut={onSignedOut} />
           </>
         )}
