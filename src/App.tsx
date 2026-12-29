@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
 import { ChatList } from './ChatList'
@@ -8,7 +8,7 @@ import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
-type State = { at: 'loading' } | { at: 'login'; error?: string } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
+type State = { at: 'loading' } | { at: 'login'; error?: string; ended?: boolean } | { at: 'failed'; error: ApiError } | { at: 'in'; me: Me }
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
 const openChat = () => {
@@ -23,6 +23,7 @@ export function App() {
   const [turns, setTurns] = useState(0)
   const [infos, setInfos] = useState<Record<string, ConversationSummary | null>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. null이면 불러오지 못함
   const [logoutError, setLogoutError] = useState('')
+  const leaving = useRef(false) // 로그아웃을 눌러 응답을 기다리거나 끝냄
 
   const load = useCallback(() => {
     setState({ at: 'loading' })
@@ -52,6 +53,7 @@ export function App() {
 
   const logout = () => {
     setLogoutError('')
+    leaving.current = true
     const done = (error?: string) => {
       clearUnsent() // 쓰던 글을 다음 사람이 볼 수 없게 함
       setState({ at: 'login', error })
@@ -62,13 +64,16 @@ export function App() {
         // 503은 벤핏 로그아웃은 끝났고 회사 로그인만 남은 상태
         if (error.code === 'ERP_UNAVAILABLE') done(error.message)
         else if (error.code === 'AUTH_REQUIRED') done()
-        else setLogoutError(error.message)
+        else {
+          leaving.current = false
+          setLogoutError(error.message)
+        }
       },
     )
   }
 
   if (state.at === 'loading') return <main className="login" aria-busy="true" />
-  if (state.at === 'login') return <Login error={state.error} />
+  if (state.at === 'login') return <Login error={state.error} ended={state.ended} />
   if (state.at === 'failed') {
     return state.error.code === 'NETWORK_NOT_ALLOWED'
       ? <Notice title="사내망에서만 쓸 수 있어요" body="사내망이나 VPN에 연결한 뒤 다시 시도해 주세요." action="다시 시도" onAction={load} />
@@ -80,7 +85,7 @@ export function App() {
   const { me } = state
   const signedOut = () => {
     restoreSending()
-    setState({ at: 'login' })
+    setState((s) => s.at === 'in' ? { at: 'login', ended: !leaving.current } : s) // 로그아웃한 뒤 늦게 온 응답은 무시함
   }
   // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
   const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
