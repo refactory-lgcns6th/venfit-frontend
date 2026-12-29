@@ -101,11 +101,11 @@ export const unsettledOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) 
 export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) => !/^[A-Z][A-Z_]*$/.test(e.reason)).map(({ rfqVendorId, reason }) => ({ rfqVendorId, reason }))
 
 const RESENT: Record<string, string> = {
-  DONE: '다시 보낸 견적을 ERP가 접수했어요.',
-  CORRECTION_WAIT: '다시 보냈지만 접수되지 않았거나 다르게 접수된 견적이 있어요.',
-  REPLY_REVIEW_WAIT: '다시 보낸 견적을 ERP가 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
+  DONE: '보낸 견적을 ERP가 접수했어요.',
+  CORRECTION_WAIT: '보냈지만 접수되지 않았거나 다르게 접수된 견적이 있어요.',
+  REPLY_REVIEW_WAIT: '보낸 견적을 ERP가 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
 }
-export const resentOf = (status: string) => RESENT[status] ?? '다시 보내는 것을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
+export const resentOf = (status: string) => RESENT[status] ?? '전송을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
 
 const UNSENT: Record<string, string> = {
   VERSION_MISMATCH: '그사이 견적이나 보낼 목록이 바뀌어 처리하지 않았어요. 목록을 처음부터 다시 준비해 주세요.',

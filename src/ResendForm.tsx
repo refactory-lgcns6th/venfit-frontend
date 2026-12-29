@@ -37,7 +37,7 @@ export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclud
     }, (e: ApiError) => {
       if (signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      setError(`다시 보낼 견적을 불러오지 못했어요. ${e.message}`)
+      setError(`보낼 견적을 불러오지 못했어요. ${e.message}`)
     })
     return () => stop.abort()
   }, [lineId, draftId, round, tries])
@@ -60,11 +60,11 @@ export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclud
   const blocked = found && blockedOf(found)
   const out = found ? excludedOf(found) : []
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label="다시 보낼 견적">
+    <div ref={box} tabIndex={-1} role="group" aria-label="보낼 견적">
       <div role="status">
-        {!found && !error && <p className="note">다시 보낼 견적을 확인하고 있어요.</p>}
+        {!found && !error && <p className="note">보낼 견적을 확인하고 있어요.</p>}
         {error && <p className="err">{error}</p>}
-        {found && <p>{count ? `다시 보낼 견적 ${count}건. 승인해야 ERP로 보내요.` : '다시 보낼 수 있는 견적이 없어요.'}</p>}
+        {found && <p>{count ? `보낼 견적 ${count}건. 승인해야 ERP로 보내요.` : '보낼 수 있는 견적이 없어요.'}</p>}
         {blocked && <p>{blocked}</p>}
       </div>
       {!!count && (
@@ -80,10 +80,10 @@ export function ResendForm({ lineId, draftId, round, locked, onPrepare, onExclud
       )}
       {!!out.length && <p className="note">보내지 않는 견적: {out.join(', ')}</p>}
       {error && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!count && !blocked && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => ask()}>ERP로 다시 보내기</button>}
+      {!!count && !blocked && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => ask()}>ERP로 보내기</button>}
       {found && <button type="button" className="btn btn-sec" disabled={locked} onClick={onPrepare}>목록 처음부터 다시 준비하기</button>}
       <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
-        <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 다시 보낼까요?`}</h2>
+        <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 보낼까요?`}</h2>
         <p>{asked ? '이번 목록에서만 빠져요. 남은 견적이 없으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요.'}</p>
         <form onSubmit={(e) => { e.preventDefault(); go() }}>
           {asked && (
