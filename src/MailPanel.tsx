@@ -265,7 +265,7 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
               <h3>본문</h3>
               <p className="mail-text">{mail.body}</p>
             </section>
-            {legalOf(mail).shown && <LegalSection key={mail.draftVersionId} empNo={empNo} path={path} mail={mail} writable={writable && !editing} locked={locked || state === 'failed'} onChanged={() => setTries((n) => n + 1)} onAck={(note) => void ackLegal(mail, note)} onSignedOut={onSignedOut} />}
+            {legalOf(mail).shown && <LegalSection key={mail.draftVersionId} empNo={empNo} path={path} mail={mail} writable={writable && !editing} locked={locked || state === 'failed'} onChanged={() => setTries((n) => n + 1)} onSaid={setSaid} onAck={(note) => void ackLegal(mail, note)} onSignedOut={onSignedOut} />}
             {writable && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
             {writable && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void check(last)}>발송 결과 확인</button>}

@@ -3,24 +3,32 @@ import { factsOf, legalOf, legalRefusedOf, type Mail } from './mail'
 import { keepUnsent, unsentOf } from './unsent'
 import { useTask } from './useTask'
 
-type Props = { empNo: string; path: string; mail: Mail; writable: boolean; locked: boolean; onChanged: () => void; onAck: (note: string) => void; onSignedOut: () => void }
+type Props = { empNo: string; path: string; mail: Mail; writable: boolean; locked: boolean; onChanged: () => void; onSaid: (said?: { text: string; error: true }) => void; onAck: (note: string) => void; onSignedOut: () => void }
+
+const HALTED = '법률 근거를 끝까지 검토하지 못했어요. 다시 검토해 주세요.'
 
 // U-079, U-080. 단가를 낮춰 달라는 메일의 법률 근거. 검토도 사유 확인도 발송 승인이 아님
-export function LegalSection({ empNo, path, mail, writable, locked, onChanged, onAck, onSignedOut }: Props) {
+export function LegalSection({ empNo, path, mail, writable, locked, onChanged, onSaid, onAck, onSignedOut }: Props) {
   const target = `${path}/legal-review`
   const [note, setNote] = useState(() => unsentOf(empNo, target))
   const box = useRef<HTMLElement>(null)
   const id = useId()
-  const { task, stuck, start, recheck } = useTask<true>(target, {
+  const { task, stuck: ended, start, recheck } = useTask<true>(target, {
     unsure: '법률 근거 검토가 끝났는지 확인하지 못했어요.',
-    halted: '법률 근거를 끝까지 검토하지 못했어요. 다시 검토해 주세요.',
-    refusedOf: legalRefusedOf,
+    halted: HALTED,
+    refusedOf: (e) => {
+      const refused = legalRefusedOf(e)
+      if (!refused.lost) onSaid({ text: refused.text, error: true }) // 메일을 다시 읽으면 이 영역이 새로 만들어지거나 사라짐
+      return refused
+    },
     onEnd: onChanged,
     onSignedOut,
     scope: mail.draftVersionId, // 검토하는 동안 고치면 새 판은 따로 검토함
   })
   const { review, rating, asking, elsewhere, needsAck, acked } = legalOf(mail)
+  const stuck = ended?.recheck || ended?.text === HALTED ? ended : undefined
   const act = (go: () => void) => {
+    onSaid()
     box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
     go()
   }
