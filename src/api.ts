@@ -68,11 +68,10 @@ export async function apiPart<T>(path: string, options: Options = {}): Promise<{
 export async function download(path: string) {
   const res = await request('GET', path, '*/*', { redirect: 'manual' })
   void res.body?.cancel()
-  const link = document.createElement('a')
-  link.href = `/api/v1${path}`
-  link.target = '_blank' // 저장소에서 실패해도 보던 화면이 바뀌지 않게 함. download 속성을 함께 쓰면 무시됨
-  link.rel = 'noreferrer'
-  link.click()
+  // 저장소에서 실패해도 보던 화면이 바뀌지 않게 새 탭에서 받음. 누른 지 오래됐거나 잇달아 누르면 브라우저가 막음
+  const tab = window.open(`/api/v1${path}`)
+  if (!tab) throw new ApiError('BLOCKED', '브라우저가 새 탭을 막아 파일을 받지 못했어요. 내려받기를 한 번 더 눌러 주세요.')
+  tab.opener = null
 }
 
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
