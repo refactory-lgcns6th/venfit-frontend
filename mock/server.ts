@@ -964,6 +964,19 @@ createServer(async (req, res) => {
     return json(200, { data: [{ purchaseRequestId: known?.purchaseRequestId ?? randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
+  if (/^\/api\/v1\/purchase-requests\/[^/]+\/audit-trail$/.test(url.pathname) && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(200)
+    const work = (day: number, kind: string, actorKind: string, actor: string, targetType: string, more = {}) => ({ createdAt: `2026-12-${day}T02:00:00Z`, purchaseRequestLineId: url.searchParams.get('purchaseRequestLineId'), kind, actorKind, actor, targetType, targetId: randomUUID(), ...more })
+    const older = url.searchParams.has('cursor')
+    return json(200, {
+      data: older
+        ? [work(21, 'RFQ_TARGET_CONFIRMED', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { vendor_ids: [1, 5] } }), work(20, 'PR_REGISTERED', 'USER', 'M20101', 'PURCHASE_REQUEST', { detail: { erp_pr_no: 'PR-2026-1002' } })]
+        : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
+      meta: { nextCursor: older ? null : '3' },
+    })
+  }
+
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
   if (detail && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
