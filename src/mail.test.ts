@@ -58,3 +58,12 @@ test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않�
   assert.equal(noticeOf(mail({ status: 'EXECUTING' })).waiting, true)
   assert.equal(noticeOf(mail({})).waiting, false)
 })
+
+test('거절한 판만 거절했다고 하고, 고치면 다시 승인할 수 있음', () => {
+  const approvals = [{ decision: 'REJECTED', approvedPayloadHash: 'h1' }]
+  assert.equal(noticeOf(mail({ status: 'WRITING', approvals })).rejected, true)
+  assert.equal(noticeOf(mail({ status: 'WRITING', approvals })).rejectable, false)
+  assert.equal(noticeOf(mail({ status: 'WRITING', approvals, payloadHash: 'h2' })).rejected, false)
+  assert.equal(noticeOf(mail({ status: 'APPROVAL_WAIT', approvals })).rejected, false)
+  assert.equal(noticeOf(mail({ status: 'EXECUTING' })).rejectable, false)
+})
