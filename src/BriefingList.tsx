@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { api, apiPart, type ApiError } from './api'
+import { api, apiPart, goneOf, type ApiError, type Gone } from './api'
 import { describe, GROUPS, rowsOf, type Briefing, type PurchaseRequest, type Row } from './briefing'
 import { whenOf } from './conversations'
 
@@ -12,7 +12,7 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
   const [prs, setPrs] = useState<Record<string, PurchaseRequest | null>>({}) // 없으면 읽는 중, null이면 실패
   const [all, setAll] = useState(false)
   const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Gone>()
   const running = useRef<AbortController>(undefined)
   const box = useRef<HTMLElement>(null)
 
@@ -37,7 +37,7 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
     running.current?.abort()
     const { signal } = (running.current = new AbortController())
     setBusy(true)
-    setError('')
+    setError(undefined)
     try {
       const { data: b, partial } = await apiPart<Briefing>('/briefing', { signal })
       const rows = rowsOf(b)
@@ -47,7 +47,9 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return signOut()
-      setError((e as ApiError).message)
+      const gone = goneOf(e as ApiError, '할 일을')
+      setError(gone ?? { text: `할 일을 불러오지 못했어요. ${(e as ApiError).message}`, again: true })
+      if (gone) setData(null)
       if (data) setPrs((old) => ({ ...Object.fromEntries(idsOf(data.rows).map((id) => [id, null])), ...old })) // 읽다가 멈춘 것은 실패로 바꿈
     }
     setBusy(false)
@@ -87,10 +89,10 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
         {busy && <p className="note">할 일을 불러오고 있어요.</p>}
         {!busy && !error && data && !data.rows.length && !data.partial && <p>지금 처리할 구매요청이 없어요.</p>}
         {!busy && !error && data?.partial && <p className="note">일부를 불러오지 못했어요. 빠진 일이 있을 수 있어요.</p>}
-        {error && <p className="err">할 일을 불러오지 못했어요. {error}</p>}
+        {error && <p className="err">{error.text}</p>}
       </div>
       {data && !all && data.rows.length > FIRST && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={press(showAll)}>{data.rows.length - FIRST}건 더 보기</button>}
-      {(error || data?.partial || unread) && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={press(load)}>다시 불러오기</button>}
+      {(error ? error.again : data?.partial || unread) && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={press(load)}>다시 불러오기</button>}
     </section>
   )
 }

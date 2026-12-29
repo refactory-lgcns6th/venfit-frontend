@@ -37,8 +37,8 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
   const got = asked && read?.prNo === asked ? read : undefined
   const missed = got?.failed && (
     <>
-      <p className="top-note" role="status">{got.row ? `${whenOf(got.row.asOf)} 기준 · 최신 단계를 불러오지 못했어요.` : '진행 단계를 불러오지 못했어요.'}</p>
-      <button type="button" className="btn btn-sec" onClick={(e) => { e.currentTarget.closest<HTMLElement>('.top')!.focus(); setRead(got.row && { ...got, failed: false }); setTries((n) => n + 1) }}>다시 확인</button>
+      <p className="top-note" role="status">{got.row ? `${whenOf(got.row.asOf)} 기준 · 최신 단계를 불러오지 못했어요.` : got.gone?.text ?? '진행 단계를 불러오지 못했어요.'}</p>
+      {(!got.gone || got.gone.again) && <button type="button" className="btn btn-sec" onClick={(e) => { e.currentTarget.closest<HTMLElement>('.top')!.focus(); setRead(got.row && { ...got, failed: false }); setTries((n) => n + 1) }}>다시 확인</button>}
     </>
   )
   if (missed && !got.row) return missed

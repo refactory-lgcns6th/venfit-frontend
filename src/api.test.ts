@@ -49,8 +49,11 @@ test('받을 수 있는 파일만 새 탭에서 받고, 새 탭이 막히면 알
   assert.equal(opened.length, 2)
 })
 
-test('볼 수 없는 대상을 조회 실패와 구분함', () => {
-  assert.match(goneOf({ code: 'NOT_FOUND' }, '이 메일을')!, /^이 메일을 볼 수 없어요/)
+test('볼 수 없는 대상을 조회 실패와 구분하고, 망이 막힌 때만 다시 조회하게 함', () => {
+  assert.match(goneOf({ code: 'NOT_FOUND' }, '이 메일을')!.text, /^이 메일을 볼 수 없어요/)
+  assert.match(goneOf({ code: 'FORBIDDEN' }, '이 메일을')!.text, /^이 메일을 볼 권한이 없어요/)
+  assert.match(goneOf({ code: 'NETWORK_NOT_ALLOWED' }, '이 메일을')!.text, /VPN/)
+  assert.deepEqual(['NOT_FOUND', 'FORBIDDEN', 'NETWORK_NOT_ALLOWED'].map((code) => goneOf({ code }, '')!.again), [undefined, undefined, true])
   assert.equal(goneOf({ code: 'ERP_UNAVAILABLE' }, '이 메일을'), undefined)
 })
 
