@@ -61,8 +61,18 @@ export function changesOf(t: Target, e: Edit) {
   }
 }
 
-export type Vendor = { rfqVendorId: string; name: string; negotiating: boolean }
-export const vendorsOf = (rfq: Rfq | null) => (rfq?.vendors ?? []).map((v): Vendor => ({ rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', negotiating: v.status === 'NEGOTIATING' }))
+export type Vendor = { rfqVendorId: string; name: string; negotiating: boolean; mail?: { draftId: string; status: string } }
+export const vendorsOf = (rfq: Rfq | null) => (rfq?.vendors ?? []).map((v): Vendor => ({ rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', negotiating: v.status === 'NEGOTIATING', mail: v.drafts.findLast((d) => d.kind === 'NEGOTIATION_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED') }))
+
+// 협상 메일의 상태. 목표를 고치면 보내지 않은 초안은 서버가 닫음
+export function mailOf(draft: Vendor['mail'], written?: boolean) {
+  if (!draft) return { text: '', viewable: false, creatable: true }
+  if (draft.status === 'WRITING') return written === undefined ? { text: '', viewable: false, creatable: false }
+    : written ? { text: '거절한 초안이에요. 고쳐서 다시 승인하거나 초안을 새로 만들 수 있어요.', viewable: true, creatable: true }
+      : { text: '협상 메일 초안을 아직 다 쓰지 못했어요.', viewable: false, creatable: true }
+  if (draft.status === 'DONE') return { text: '협상 메일을 보냈어요.', viewable: true, creatable: true }
+  return { text: draft.status === 'EXECUTING' ? '협상 메일의 발송 결과를 확인하고 있어요.' : '협상 메일 초안이 있어요. 내용을 확인하고 따로 승인해야 나가요.', viewable: true, creatable: false }
+}
 
 const REFUSED: Record<string, string> = {
   NO_VALID_QUOTE: '고른 업체 중에 유효한 최신 견적이 없는 곳이 있어 협상을 시작하지 않았어요. 비교표를 다시 계산해 주세요.',
@@ -70,9 +80,14 @@ const REFUSED: Record<string, string> = {
   ALREADY_SELECTED: '업체를 이미 선정한 품목이라 협상할 수 없어요.',
   LINE_CLOSED: '끝난 업무라 협상할 수 없어요.',
   SUPERSEDED: '그사이 목표가 바뀌었거나 협상이 끝났어요. 지금 표시된 내용을 확인해 주세요.',
+  TARGET_NOT_APPROVED: '승인한 최신 목표가 아니라 메일 초안을 만들지 않았어요. 지금 표시된 목표를 확인해 주세요.',
+  SEND_LIMIT_REACHED: '이 업체에 협상 메일을 보낼 수 있는 횟수를 모두 썼어요.',
+  ALREADY_SENT: '앞서 승인한 협상 메일의 발송 결과를 확인한 뒤에 만들 수 있어요.',
   SEND_IN_PROGRESS: '보내는 중이거나 발송 결과를 확인하고 있는 메일이 있어요. 결과를 확인한 뒤에 다시 해 주세요.',
 }
 export const refusedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>) => REFUSED[code] ?? message
 // 시간 초과는 ApiError가 아니라 code가 문자열이 아님
-export const rejectedOf = ({ code, message }: Pick<ApiError, 'message'> & { code: unknown }): Stuck =>
-  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '협상 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: refusedOf({ code, message }) }
+const rejected = (lost: string) => ({ code, message }: Pick<ApiError, 'message'> & { code: unknown }): Stuck =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: lost, lost: true, recheck: true } : { text: refusedOf({ code, message }) }
+export const rejectedOf = rejected('협상 요청이 전해졌는지 확인하지 못했어요.')
+export const mailRejectedOf = rejected('협상 메일 초안 요청이 전해졌는지 확인하지 못했어요.')

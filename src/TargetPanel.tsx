@@ -2,14 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
 import { basisOf, changesOf, editOf, goalOf, needsAck, refusedOf, rowsOf, standingOf, type Edit, type Target, type Targets, type Vendor } from './nego'
+import { NegotiationMail } from './NegotiationMail'
 import { dateOf } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 
-type Props = { empNo: string; vendor: Vendor; readOnly: boolean; changes: number; /* 협상 상태가 바뀌었을 수 있을 때마다 늘어남 */ onChanged: () => void; /* 협상 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; vendor: Vendor; readOnly: boolean; changes: number; /* 협상 상태가 바뀌었을 수 있을 때마다 늘어남 */ onMail: (draftId: string) => void; onChanged: () => void; /* 협상 상태가 바뀌었을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 // 한 업체의 협상 목표(U-136). 승인은 메일 발송 승인이 아님
-export function TargetPanel({ empNo, vendor, readOnly, changes, onChanged, onClose, onSignedOut }: Props) {
+export function TargetPanel({ empNo, vendor, readOnly, changes, onMail, onChanged, onClose, onSignedOut }: Props) {
   const { rfqVendorId, name } = vendor
   const path = `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/negotiation-targets`
   const closing = `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/negotiation-closure`
@@ -168,9 +169,10 @@ export function TargetPanel({ empNo, vendor, readOnly, changes, onChanged, onClo
                   : <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void approve(now)}>목표 승인</button>)}
                 <button type="button" className={now.missingInputs.length ? 'btn btn-pri' : 'btn btn-sec'} disabled={locked} onClick={() => { change(editOf(now)); setSaid(undefined); body.current!.focus({ preventScroll: true }) }}>{now.missingInputs.length ? '목표 넣기' : '목표 고치기'}</button>
                 <button type="button" className="btn btn-sec" disabled={locked} onClick={() => sure.current!.showModal()}>협상 끝내기</button>
-                <p className="note">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 해요.'}</p>
+                <p className="note">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 하고, 보내지 않은 협상 메일 초안은 닫혀요.'}</p>
               </>
             )}
+            {!editing && now.status === 'DONE' && negotiating && <NegotiationMail key={now.draftVersionId} versionId={now.draftVersionId} draft={vendor.mail} readOnly={readOnly || locked} onOpen={onMail} onChanged={onChanged} onSignedOut={onSignedOut} />}
             {!!old.length && (
               <details>
                 <summary>이전 목표 {old.length}개</summary>

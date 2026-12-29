@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basisOf, changesOf, editOf, goalOf, rejectedOf, rowsOf, standingOf, type Target } from './nego.ts'
+import { basisOf, changesOf, editOf, goalOf, mailOf, rejectedOf, rowsOf, standingOf, type Target } from './nego.ts'
 
 const target: Target = {
   draftVersionId: 'v2', versionNo: 2, payloadHash: 'h', isFallbackModel: false, status: 'APPROVAL_WAIT', targetAmount: '176000.00', targetDeliveryDate: '2027-01-08', targetLeadDays: null,
@@ -36,4 +36,15 @@ test('바꾼 값만 보냄', () => {
 test('요청이 전해졌는지 모르면 다시 확인하게 함', () => {
   assert.equal(rejectedOf({ code: 'NETWORK', message: '' }).lost, true)
   assert.equal(rejectedOf({ code: 'NO_VALID_QUOTE', message: '' }).lost, undefined)
+})
+
+test('협상 메일은 볼 글이 있을 때만 열고, 쓰는 중이거나 보내는 중이면 새로 만들지 않음', () => {
+  const of = (status?: string, written?: boolean) => { const { viewable, creatable } = mailOf(status ? { draftId: 'd', status } : undefined, written); return [viewable, creatable] }
+  assert.deepEqual(of(), [false, true])
+  assert.deepEqual(of('WRITING'), [false, false])
+  assert.deepEqual(of('WRITING', false), [false, true])
+  assert.deepEqual(of('WRITING', true), [true, true])
+  assert.deepEqual(of('APPROVAL_WAIT'), [true, false])
+  assert.deepEqual(of('EXECUTING'), [true, false])
+  assert.deepEqual(of('DONE'), [true, true])
 })

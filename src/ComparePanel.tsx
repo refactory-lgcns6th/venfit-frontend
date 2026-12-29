@@ -3,6 +3,7 @@ import { api, apiPage, goneOf, type ApiError, type Gone } from './api'
 import { cellsOf, summaryOf, type Comparison } from './compare'
 import { whenOf } from './conversations'
 import { amount, specsOf } from './draft'
+import { MailPanel } from './MailPanel'
 import type { Vendor } from './nego'
 import { NegotiationSection } from './NegotiationSection'
 import { day } from './quote'
@@ -29,6 +30,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
   const [talks, setTalks] = useState(0) // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   const [vendors, setVendors] = useState<Vendor[]>()
   const [targetId, setTargetId] = useState<string>() // 협상 목표를 보는 업체
+  const [mailId, setMailId] = useState<string>() // 보고 있는 협상 메일
   const target = vendors?.find((v) => v.rfqVendorId === targetId)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -175,10 +177,11 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
       </div>
     </dialog>
     {/* 창 안에 두면 바깥 창의 모양과 onClose를 물려받음 */}
-    {target && <TargetPanel empNo={empNo} vendor={target} readOnly={!!locked} changes={talks} onChanged={talked} onClose={() => {
+    {target && <TargetPanel empNo={empNo} vendor={target} readOnly={!!locked} changes={talks} onMail={setMailId} onChanged={talked} onClose={() => {
       setTargetId(undefined)
       if (!document.activeElement?.matches('.evidence .link')) body.current?.focus({ preventScroll: true }) // 협상이 끝나 누른 버튼이 사라짐
     }} onSignedOut={onSignedOut} />}
+    {target && mailId && <MailPanel empNo={empNo} name={target.name} draftId={mailId} readOnly={!!locked} onSent={talked} onClose={() => setMailId(undefined)} onSignedOut={onSignedOut} />}
     </>
   )
 }

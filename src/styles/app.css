@@ -317,6 +317,7 @@ a { color: inherit; text-decoration: none; }
 .evidence .resolve > [role="status"]:empty { display: none; }
 .evidence .resolve > .note { margin: 0 0 12px; }
 .evidence section > .btn { margin: 10px 0 0; }
+.evidence section > .btn + .btn { margin-left: 8px; }
 .evidence h3 { margin: 24px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .evidence-body { flex: 1; overflow-y: auto; padding: 20px 24px 28px; font-size: 14px; }
 .evidence-body:focus:not(:focus-visible) { outline: none; }
@@ -325,7 +326,7 @@ a { color: inherit; text-decoration: none; }
 .evidence-body > :is([role='status']:not(:empty), .btn) { margin: 0 0 14px; }
 .evidence-body > .btn + .btn { margin-left: 8px; }
 .evidence-body > section:has(+ .btn) { margin-bottom: 14px; }
-.evidence-body > .note + details { margin-top: 14px; }
+.evidence-body > :is(.note, section) + details { margin-top: 14px; }
 .evidence dl { margin: 0; }
 .evidence dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 4px 0; }
 .evidence dt { color: var(--muted); }
