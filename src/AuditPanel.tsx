@@ -1,15 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError, apiPage, goneOf, type Gone, type Me } from './api'
-import { recordOf, type AuditRecord } from './audit'
+import { namesOf, recordOf, type AuditRecord, type LineVendors } from './audit'
 import { receivedOf } from './reply'
-import type { Rfq } from './rfq'
 
 type Props = { me: Me; prNo: string; lineId: string; onClose: () => void; onSignedOut: () => void }
 
 // U-023. 이 대화의 품목과 구매요청 전체에 남은 기록을 최신순으로 보여 줌
 export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   const [records, setRecords] = useState<AuditRecord[]>()
-  const [vendors, setVendors] = useState<Rfq['vendors']>([])
+  const [names, setNames] = useState(new Map<string | number, string>())
   const [cursor, setCursor] = useState<string | null>(null)
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -20,10 +19,10 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   const id = useId()
 
   useEffect(() => { box.current!.showModal() }, [])
-  // 기록에는 업체 번호만 있어 이름을 따로 읽음(U-022). 못 읽어도 기록은 보여 줌
+  // 기록에는 번호만 있어 업체 이름을 따로 읽음(U-022). 못 읽어도 기록은 보여 줌
   useEffect(() => {
     const stop = new AbortController()
-    api<{ rfq: Rfq | null }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: stop.signal }).then(({ rfq }) => setVendors(rfq?.vendors ?? []), () => {})
+    api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: stop.signal }).then((line) => setNames(namesOf(line)), () => {})
     return () => stop.abort()
   }, [lineId])
   useEffect(() => {
@@ -68,7 +67,7 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
         {!!records?.length && (
           <ul>
             {records.map((r, i) => {
-              const { title, who, lines } = recordOf(r, vendors, me)
+              const { title, who, lines } = recordOf(r, names, me)
               return (
                 <li key={i}>
                   <p><b>{title}</b><span className="verdict">{receivedOf(r.createdAt)}</span></p>
