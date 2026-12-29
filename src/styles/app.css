@@ -324,6 +324,8 @@ a { color: inherit; text-decoration: none; }
 .evidence-body :is(section, dl) + p { margin-top: 20px; }
 .evidence-body > :is([role='status']:not(:empty), .btn) { margin: 0 0 14px; }
 .evidence-body > .btn + .btn { margin-left: 8px; }
+.evidence-body > section:has(+ .btn) { margin-bottom: 14px; }
+.evidence-body > .note + details { margin-top: 14px; }
 .evidence dl { margin: 0; }
 .evidence dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 4px 0; }
 .evidence dt { color: var(--muted); }
