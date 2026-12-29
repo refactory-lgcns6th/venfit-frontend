@@ -54,7 +54,8 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {items && (
-        <form className="resolve" aria-label="견적요청에 연결" onSubmit={(e) => { e.preventDefault(); void link() }}>
+        // 되돌릴 수 없어서 버튼으로만 저장함
+        <form className="resolve" aria-label="견적요청에 연결" onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }} onSubmit={(e) => { e.preventDefault(); void link() }}>
           <fieldset disabled={saving}>
             <legend>어느 견적요청의 회신인가요? 여러 개를 고를 수 있어요.</legend>
             {candidates.map((c) => (

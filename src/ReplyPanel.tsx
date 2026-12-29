@@ -46,7 +46,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, readOnly, onA
   // 연결한 회신은 표시가 바뀌거나 이 업체의 목록에서 빠짐
   const refresh = (rfqVendorIds?: string[]) => {
     body.current?.focus({ preventScroll: true })
-    setLinked(!rfqVendorIds ? '이미 연결된 회신이에요.' : rfqVendorIds.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
+    setLinked(!rfqVendorIds ? '이미 연결됐거나 후보에서 빠진 회신이에요.' : rfqVendorIds.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
     setAnswer({}) // 질문으로 연결하면 답변이 다시 필요해짐
     setReplies(undefined)
     setTries((n) => n + 1)
@@ -95,7 +95,8 @@ function ReplyItem({ reply, here, readOnly, onLinked, onSignedOut }: { reply: Re
     if (!open || mail) return
     const stop = new AbortController()
     setFailed(false)
-    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then(setMail, (e: ApiError) => {
+    // 목록을 읽은 뒤 연결됐거나 후보에서 빠졌으면 후보가 없음. 목록을 다시 읽음
+    api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(reply.mailMessageId)}`, { signal: stop.signal }).then((m) => linkable && !m.candidateBindings.length ? onLinked() : setMail(m), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       setFailed(true)
@@ -141,7 +142,7 @@ function ReplyItem({ reply, here, readOnly, onLinked, onSignedOut }: { reply: Re
           {mail.bodyText?.trim() ? <p className="mail-text">{mail.bodyText.trim()}</p> : <p className="note">본문에 쓴 글이 없어요.</p>}
         </div>
       )}
-      {open && mail && linkable && !!mail.candidateBindings.length && <LinkForm mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
+      {open && mail && linkable && <LinkForm mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onLinked} onSignedOut={onSignedOut} />}
     </li>
   )
 }
