@@ -18,6 +18,9 @@ test('고른 뒤 보류와 미등록을 등록 수량과 구분함', () => {
   assert.equal(resultOf({ lineStatus: 'NEEDS_ANSWER' }), '')
   assert.match(resultOf({ lineStatus: 'QTY_HOLD', erpQty: '2.000' }), /보류/)
   assert.match(resultOf({ lineStatus: 'ITEM_UNREGISTERED' }), /ERP에 없는 품목/)
+  const reasons = ['CONVERSION_UNKNOWN', 'UNIT_UNKNOWN', 'PRECISION_UNKNOWN', 'INEXACT_CONVERSION'].map((holdReason) => resultOf({ lineStatus: 'QTY_HOLD', holdReason }))
+  assert.equal(new Set(reasons).size, 4)
+  assert.equal(resultOf({ lineStatus: 'QTY_HOLD', holdReason: '모르는 이유' }), reasons[0])
 })
 
 test('규격은 명세의 모양이면 읽기 쉽게, 아니면 받은 그대로 보여 줌', () => {
@@ -34,14 +37,15 @@ test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르�
   assert.ok(rows.every((r) => !r.check))
   const checks = rowsOf({ ...line, erpItemCode: null, requestedDeliveryDate: null, missingFields: ['requestedUom'] }).filter((r) => r.check).map((r) => r.label)
   assert.deepEqual(checks, ['품목코드', '수량', '희망 입고일'])
+  assert.deepEqual(rowsOf({ ...line, needsReconfirm: ['specs', 'requestedUom'] }).filter((r) => r.check).map((r) => r.label), ['규격', '수량'])
 })
 
 test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래된 초안은 보여 주지 않음', () => {
-  const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'NEEDS_ANSWER', erpQty: '1.000' }
+  const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'QTY_HOLD', holdReason: 'UNIT_UNKNOWN', erpQty: '1.000' }
   const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
-  const saved = { versionNo: 3, line: { erpItemCode: 'V-1', lineStatus: 'QTY_HOLD' } }
+  const saved = { versionNo: 3, line: { erpItemCode: 'V-1', lineStatus: 'READY' } }
   const next = saveLine(draft, 2, 'a', saved)
-  assert.deepEqual([next.versionNo, next.lines[0].erpItemCode, next.lines[0].erpQty, next.lines[1]], [3, 'V-1', null, draft.lines[1]])
+  assert.deepEqual([next.versionNo, next.lines[0].erpItemCode, next.lines[0].erpQty, next.lines[0].holdReason, next.lines[1]], [3, 'V-1', null, null, draft.lines[1]])
   assert.equal(upToDate(next, 3), next)
   // 버전 2를 못 읽은 채 1을 들고 있던 경우
   assert.equal(upToDate(saveLine({ ...draft, versionNo: 1 }, 2, 'a', saved), 3), undefined)
@@ -73,6 +77,7 @@ test('되물은 항목은 아직 부족한 것만 남기고, 최신 초안을 �
   const draft: Draft = { purchaseRequestId: 'p', versionNo: 1, status: 'ANSWER_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a', missingFields: ['requestedQty'] }] }
   const asked = ['requestedQty', 'requestedDeliveryDate']
   assert.deepEqual(stillMissing(draft, 'a', asked), ['requestedQty'])
+  assert.deepEqual(stillMissing({ ...draft, lines: [{ ...draft.lines[0], missingFields: [], needsReconfirm: ['requestedQty'] }] }, 'a', asked), ['requestedQty'])
   assert.deepEqual(stillMissing(draft, '삭제한 품목', asked), [])
   assert.deepEqual(stillMissing(undefined, 'a', asked), asked)
 })

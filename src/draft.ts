@@ -3,6 +3,7 @@ export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | '
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
+  needsReconfirm?: string[]; holdReason?: string | null
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
@@ -14,16 +15,26 @@ export const nameOf = (line?: Pick<DraftLine, 'lineNo' | 'rawText' | 'itemName'>
 // 이름을 모르는 항목은 답변 문장이 묻고 있으므로 영문 필드명을 드러내지 않음
 export const missingOf = (fields: string[]) => fields.map((f) => FIELD[f]).filter(Boolean).join(', ')
 
+// 값이 없는 항목과 값은 있지만 다시 확인해야 하는 항목. 두 목록은 겹치지 않음
+const unsettled = (line: Pick<DraftLine, 'missingFields' | 'needsReconfirm'>) => [...line.missingFields ?? [], ...line.needsReconfirm ?? []]
+
 // 되물은 항목 중 아직 부족한 것. 최신 초안을 모르면 되물은 그대로 보여 줌
 export const stillMissing = (draft: Draft | undefined, lineId: string, fields: string[]) => {
   const line = draft?.lines.find((l) => l.purchaseRequestLineId === lineId)
-  return draft ? fields.filter((f) => line && (line.missingFields?.includes(f) ?? true)) : fields
+  return draft ? fields.filter((f) => line && (!line.missingFields || unsettled(line).includes(f))) : fields
+}
+
+// 수량 보류 이유(U-014)마다 요청자가 할 일
+const HOLD: Record<string, string> = {
+  UNIT_UNKNOWN: '요청한 단위가 무엇인지 알 수 없어 등록을 보류했어요. 단위를 다시 말씀해 주세요.',
+  PRECISION_UNKNOWN: 'ERP가 소수 수량을 받는지 알 수 없어 등록을 보류했어요. ERP 단위로 딱 떨어지는 수량을 말씀해 주세요.',
+  INEXACT_CONVERSION: '요청한 수량이 ERP 단위로 나누어떨어지지 않아 등록을 보류했어요. 주문할 수량을 다시 말씀해 주세요.',
 }
 
 // 고른 뒤 품목행 상태에 따라 요청자가 알아야 할 것
-export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom'>) {
+export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom' | 'holdReason'>) {
   if (line.lineStatus === 'ITEM_UNREGISTERED') return 'ERP에 없는 품목이라 구매요청을 아직 등록할 수 없어요. 사내 품목 등록을 마친 뒤 다시 찾아 주세요.'
-  if (line.lineStatus === 'QTY_HOLD') return '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
+  if (line.lineStatus === 'QTY_HOLD') return HOLD[line.holdReason ?? ''] ?? '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
 }
 
@@ -56,7 +67,7 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
     ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}` : asked, ['requestedQty', 'requestedUom']],
     ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
   ]
-  return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => !line[f] || line.missingFields?.includes(f)) }))
+  return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => !line[f] || unsettled(line).includes(f)) }))
 }
 
 // 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음
@@ -65,7 +76,7 @@ export const upToDate = (draft: Draft | undefined, versionNo: number) => draft &
 // 저장 응답(U-011, U-014)을 초안에 합침. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
 export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line?: Partial<DraftLine> }): Draft {
   if (draft.versionNo !== before) return draft
-  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, ...line } : []) }
+  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, holdReason: null, ...line } : []) }
 }
 
 export type Edit = { requestedQty: string; requestedUom: string; requestedDeliveryDate: string }
