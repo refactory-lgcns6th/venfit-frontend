@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { seoulNow } from './mail'
 import { FixForm } from './FixForm'
+import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
 import { SourceForm } from './SourceForm'
 import { fixable, isRead, rowsOf, standingOf, titleOf, type Quote } from './quote'
@@ -14,10 +15,10 @@ export type Shared = {
   onUnsettled: () => void
   onFixed: (settled?: true) => void
 }
-type Props = Shared & { empNo: string; quoteIds: string[]; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }
+type Props = Shared & { empNo: string; quoteIds: string[]; late: boolean; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }
 
 // 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다, 그리고 어느 견적이든 값을 고칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
+export function QuoteView({ empNo, quoteIds, late, label, readOnly, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
@@ -67,6 +68,7 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, fixes, unsettled, 
             <p>{standingOf(q)}</p>
             {file && <SourceFile quote={q} name={file} onSignedOut={onSignedOut} />}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
+            {!readOnly && late && q.status !== 'SUPERSEDED' && <LateForm quote={q} onDone={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && fixable(q) && <FixForm empNo={empNo} quote={q} onSaved={reread} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && unsettled && fixable(q) && <LatestForm quote={q} onDone={(text) => reread(text, true)} onGone={onChanged} onSignedOut={onSignedOut} />}
             {!readOnly && <SourceForm quote={q} onChanged={onChanged} onSignedOut={onSignedOut} />}
