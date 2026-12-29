@@ -54,8 +54,8 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {items && (
-        // 되돌릴 수 없어서 버튼으로만 저장함
-        <form className="resolve" aria-label="견적요청에 연결" onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }} onSubmit={(e) => { e.preventDefault(); void link() }}>
+        // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음
+        <form className="resolve" aria-label="견적요청에 연결" onSubmit={(e) => e.preventDefault()}>
           <fieldset disabled={saving}>
             <legend>어느 견적요청의 회신인가요? 여러 개를 고를 수 있어요.</legend>
             {candidates.map((c) => (
@@ -77,7 +77,7 @@ export function LinkForm({ mailMessageId, candidates, here, onLinked, onSignedOu
             {saving && <p className="note">연결하고 있어요.</p>}
             {error && <p className="err">{error}</p>}
           </div>
-          <button type="submit" className="btn btn-pri" disabled={!!missing} aria-disabled={saving} aria-describedby={id + 'why'}>연결하기</button>
+          <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={saving} onClick={() => void link()} aria-describedby={id + 'why'}>연결하기</button>
         </form>
       )}
     </section>
