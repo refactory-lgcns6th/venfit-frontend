@@ -52,3 +52,7 @@ test('접수됐는지 모를 때만 같은 요청으로 다시 확인함', () =>
   assert.deepEqual(rejectedOf({ code: 'VALIDATION_FAILED', message: '기한이 지남' }), { text: '기한이 지남' })
   assert.equal(rejectedOf({ code: 'LINE_CLOSED', message: '' }).lost, undefined)
 })
+
+test('회신을 확인하지 못한 업체를 회신을 기다리는 업체와 구분함', () => {
+  assert.deepEqual(underway(rfq(vendor(1, 'REPLY_CHECK_WAIT'), vendor(2, 'REPLY_WAIT'))).map((v) => v.unsure), [true, false])
+})
