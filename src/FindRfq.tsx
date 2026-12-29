@@ -32,7 +32,7 @@ export function FindRfq({ onFound, onSignedOut }: { onFound: (found: Found[]) =>
       if (signal.aborted) return
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setSaid({ text: `구매요청을 찾지 못했어요. ${message}`, bad: true })
+      setSaid({ text: `구매요청을 확인하지 못했어요. ${message}`, bad: true })
     }
     setBusy(false)
   }
