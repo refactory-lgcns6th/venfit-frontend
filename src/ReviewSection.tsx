@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { SelectForm } from './SelectForm'
+import { NOT_SELECTED } from './select'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   waiting: boolean // 비교표를 다시 계산하는 중
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
   onReason: (text: string) => void
-  onRefused: (code: string) => boolean // 비교표도 바뀌어야 하면 true
+  onRefused: (code: string, why?: string) => boolean // 비교표도 바뀌어야 하면 true. why는 다시 계산한 뒤 보여 줄 말
   onSending: (sending: boolean) => void
   onSelected: (text: string) => void
   onSignedOut: () => void
@@ -116,7 +117,7 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
           {!locked && !picked && !!ranked!.length && (
             <SelectForm lineId={lineId} review={review} waiting={waiting} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
-              if (!onRefused(code)) return false
+              if (!onRefused(code, NOT_SELECTED)) return false
               setReview(undefined) // 비교표가 그대로여도 검토판은 새로 받아야 함
               return true
             }} />

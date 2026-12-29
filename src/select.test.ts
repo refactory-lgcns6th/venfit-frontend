@@ -21,6 +21,8 @@ test('보낼 견적과 빠진 견적을 이유와 함께 적음', () => {
 test('접수를 확인하지 못한 것과 선정 결과를 모르는 것을 완료로 말하지 않음', () => {
   assert.match(selectedOf('EXECUTING'), /아직 확인하지 못했어요/)
   assert.match(selectedOf('CLOSED'), /선정만 저장/)
+  assert.match(selectedOf('CORRECTION_WAIT'), /다르게 접수/)
+  assert.match(selectedOf('REPLY_REVIEW_WAIT'), /모두 접수했어요/)
   assert.match(recoveredOf({ targets: [target] }), /ERP 전송을 승인/)
   assert.equal(recoveredOf({ targets: [] }), selectedOf('CLOSED'))
   assert.doesNotMatch(recoveredOf(undefined), /승인/)

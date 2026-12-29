@@ -40,12 +40,16 @@ const SENT: Record<string, string> = {
   CLOSED: '업체를 선정했어요. ERP로 보낼 견적이 없어 선정만 저장했어요.',
   DONE: '업체를 선정했고, ERP가 보낸 견적을 모두 접수했어요.',
   PARTIAL: '업체를 선정했어요. 보낸 견적 중 일부만 ERP가 접수한 것을 확인했어요.',
-  CORRECTION_WAIT: '업체를 선정했어요. ERP가 접수하지 않은 견적이 있어 확인이 필요해요.',
+  CORRECTION_WAIT: '업체를 선정했어요. ERP가 접수하지 않았거나 보낸 내용과 다르게 접수한 견적이 있어 확인이 필요해요.',
+  REPLY_REVIEW_WAIT: '업체를 선정했고, ERP가 보낸 견적을 모두 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
 }
 export const selectedOf = (status: string) => SENT[status] ?? '업체를 선정하고 ERP 전송을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
 
 // 응답을 못 받은 뒤 선정된 것을 확인했을 때. 보낼 견적이 없었으면 전송을 승인한 것이 아님
 export const recoveredOf = (t?: Pick<Targets, 'targets'>) => !t ? '업체가 선정됐어요. ERP 전송 결과는 확인하지 못했어요.' : selectedOf(t.targets.length ? '' : 'CLOSED')
+
+// 견적이 바뀐 것과 전송 묶음이 앞선 최종 검토판으로 만든 것임을 응답으로 구분할 수 없음
+export const NOT_SELECTED = '업체를 선정하지 않았어요. 견적이나 최종 검토 결과가 바뀌었거나, ERP로 보낼 목록을 아직 새로 준비하지 못했어요. 순위를 다시 본 뒤 선정해 주세요. 계속되면 잠시 뒤 다시 시도해 주세요.'
 
 const REFUSED: Record<string, string> = {
   BUYER_HOLD: '보류 중인 업무라 선정하지 않았어요. 재개한 뒤 다시 선정해 주세요.',

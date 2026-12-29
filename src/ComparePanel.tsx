@@ -101,7 +101,7 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
           {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}
           {state === 'done' && locked && <p>{locked} {found ? '마지막으로 만든 비교표를 보여 드려요.' : '비교표를 새로 만들 수 없어요. 만들어 둔 비교표도 없어요.'}</p>}
         </div>
-        {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" onClick={() => again(asked.date)}>다시 확인</button>}
+        {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" disabled={sending} onClick={() => again(asked.date)}>다시 확인</button>}
         {found && (
           <>
             <dl>
@@ -139,13 +139,13 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
             </div>
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
-            <ReviewSection key={found.quoteComparisonId + !!locked} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code) => {
+            <ReviewSection key={found.quoteComparisonId + !!locked} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code, why) => {
               if (FROZEN[code]) {
                 body.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
                 lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
               }
-              else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, '그사이 견적이 바뀌어 비교표를 다시 계산했어요.')
-              else if (code === 'NOT_FOUND') again(found.assumedOrderDate)
+              else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, why ?? '그사이 견적이 바뀌어 비교표를 다시 계산했어요.')
+              else if (code === 'NOT_FOUND') again(found.assumedOrderDate, why)
               else return false
               return true
             }} onSending={setSending} onSelected={(text) => {
