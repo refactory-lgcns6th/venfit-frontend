@@ -145,7 +145,7 @@ export function ComparePanel({ lineId, frozen, onGone, onClose, onSignedOut }: P
                 body.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
                 lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
               }
-              else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, why ?? '그사이 견적이 바뀌어 순위를 정하지 않았어요. 바뀐 견적을 확인한 뒤 다시 눌러 주세요.')
+              else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, why ?? '그사이 견적이 바뀌었어요. 비교표에서 바뀐 견적을 확인해 주세요.')
               else if (code === 'NOT_FOUND') again(found.assumedOrderDate, why)
               else return false
               return true
