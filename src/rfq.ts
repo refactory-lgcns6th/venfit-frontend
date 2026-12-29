@@ -1,4 +1,5 @@
 import type { ApiError } from './api'
+import { STATUS as MAIL_STATUS } from './mail.ts'
 import { receivedOf } from './reply.ts'
 import type { Stuck } from './useTask'
 
@@ -63,8 +64,10 @@ const REFUSED: Record<string, string> = {
   LINE_CLOSED: '끝난 업무라 견적요청을 만들 수 없어요.',
 }
 // 시간 초과는 ApiError가 아니라 code가 문자열이 아님
-export const rejectedOf = ({ code, message }: Pick<ApiError, 'message'> & { code: unknown }): Stuck =>
-  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '초안 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: REFUSED[code] ?? message }
+type Refused = Pick<ApiError, 'message'> & { code: unknown }
+const refusal = (texts: Record<string, string>, { code, message }: Refused): Stuck =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '초안 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: texts[code] ?? message }
+export const rejectedOf = (e: Refused) => refusal(REFUSED, e)
 
 // U-063. 메일을 보냈고 끝나지 않은 업체만 기한을 늘릴 수 있음
 export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors ?? []).filter((v) => v.status !== 'ENDED' && v.status !== 'REMOVED' && v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
@@ -82,3 +85,14 @@ export function earliestDay(deadlines: (string | undefined)[], now = new Date())
   const day = dateOf(new Date(last))
   return Date.parse(endOf(day)) > last ? day : dateOf(new Date(last + 86400_000))
 }
+
+// U-125. 견적요청을 보낸 업체와 그 업체의 통지 메일. 쓰다 멈췄거나 거절한 초안은 다시 쓸 수 있음
+export const noticesOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const draft = v.drafts.findLast((d) => d.kind === 'NOTICE_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+  return { rfqVendorId: v.rfqVendorId, vendorId: v.vendorId, name: v.vendorName ?? '업체명 없음', draftId: draft?.draftId, pickable: !draft || draft.status === 'WRITING', text: draft?.status === 'WRITING' ? '초안 미완성' : MAIL_STATUS[draft?.status ?? ''] ?? '확인 안 됨' }
+})
+const NOTICE_REFUSED: Record<string, string> = {
+  VENDOR_NOT_ELIGIBLE: '고른 업체 중에 견적요청을 보내지 않은 곳이 있어 초안을 만들지 않았어요.',
+  ALREADY_SENT: '고른 업체 중에 통지 메일의 발송 결과를 확인하고 있는 곳이 있어 초안을 만들지 않았어요.',
+}
+export const noticeRefusedOf = (e: Refused) => refusal(NOTICE_REFUSED, e)

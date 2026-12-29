@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, earliestDay, extendable, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -77,4 +77,14 @@ test('새 회신 기한은 지금과 고른 업체의 기한보다 모두 뒤인
   assert.equal(earliestDay([], now), '2026-12-28')
   assert.equal(earliestDay([undefined, '2027-01-04T14:59:59Z', '2027-01-02T14:59:59Z'], now), '2027-01-05') // 그날이 끝날 때가 기한이면 다음 날부터
   assert.equal(earliestDay(['2027-01-04T03:00:00Z'], now), '2027-01-04')
+})
+
+test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 만 초안만 다시 쓰게 함', () => {
+  const sent = '2026-12-20T00:00:00Z'
+  const notified = (vendorId: number, status: string) => { const v = vendor(vendorId, 'ENDED', sent); return { ...v, drafts: [...v.drafts, { draftId: `n${vendorId}`, kind: 'NOTICE_MAIL', status, sentAt: null }] } }
+  const list = noticesOf(rfq(vendor(1, 'ENDED', sent), vendor(2, 'ENDED'), notified(3, 'WRITING'), notified(4, 'APPROVAL_WAIT'), notified(5, 'DONE')))
+  assert.deepEqual(list.map((v) => [v.vendorId, v.draftId, v.pickable, v.draftId && v.text]), [[1, undefined, true, undefined], [3, 'n3', true, '초안 미완성'], [4, 'n4', false, '승인 대기'], [5, 'n5', false, '발송 완료']])
+  assert.equal(noticeRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
+  assert.match(noticeRefusedOf({ code: 'ALREADY_SENT', message: '서버 문장' }).text, /^고른 업체 중에/)
+  assert.equal(noticeRefusedOf({ code: 'REASON_REQUIRED', message: '사유를 써 주세요.' }).text, '사유를 써 주세요.')
 })
