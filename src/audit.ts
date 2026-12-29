@@ -50,6 +50,7 @@ const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 
 const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '회신 마감 뒤 업체 추가', REVIEW_RECEIVED: '받은 견적으로 진행' }
 const LATE: Record<string, string> = { ACCEPTED: '늦은 견적 반영', DECLINED: '늦은 견적 제외' }
 
+const VERSION: Record<string, string> = { QUOTE_COMPARISON: '비교표', QUOTE: '견적' }
 const RATING: Record<string, string> = { OK: '문제 없음', CAUTION: '주의', RISK: '위험', UNDETERMINED: '판단 불가' }
 const SENT: Record<string, string> = { SUCCEEDED: '보냄', NOT_PROCESSED: '보내지 않음', FAILED: '보내지 않음', REJECTED: '거절됨' }
 const RECEIPT: Record<string, string> = { RECEIVED: '접수됨', REJECTED: '거절됨', FAILED: '접수되지 않음' }
@@ -83,7 +84,7 @@ export function recordOf(r: AuditRecord, names: Map<string | number, string>, me
     who: r.actorKind !== 'USER' ? '벤핏' : r.actor === me.empNo ? me.displayName : r.actor ? `사번 ${r.actor}` : '담당자',
     lines: [
       vendors.filter(Boolean).join(', '),
-      d.version_no && `${r.targetType === 'QUOTE_COMPARISON' ? '비교표' : '초안'} ${d.version_no}번째 버전`,
+      d.version_no && `${VERSION[r.targetType] ?? '초안'} ${d.version_no}번째 버전`,
       d.fields && [...new Set(d.fields.map((f) => NAMES[f.name]).filter(Boolean))].join(', '),
       ...receipts,
       d.new_deadline && `새 기한 ${receivedOf(d.new_deadline)}`,

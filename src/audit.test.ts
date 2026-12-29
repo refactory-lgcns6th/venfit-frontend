@@ -17,7 +17,7 @@ test('업체 번호가 없는 기록은 초안, 견적, 접수로 업체를 찾�
   assert.deepEqual(read({ kind: 'MAIL_SENT', actorKind: 'TOOL', targetType: 'MAIL_MESSAGE', detail: { draft_id: 'd1', version_no: 1 } }), { title: '메일 발송', who: '벤핏', lines: ['한빛정밀', '초안 1번째 버전'] })
   assert.deepEqual(read({ targetType: 'DRAFT', targetId: 'd1', detail: { code: 'RECIPIENT_NOT_ALLOWED', reason: 'NO_RECIPIENT' } }), { title: '받는 사람 문제로 메일 발송 막힘', who: '한지산', lines: ['한빛정밀'] })
   // 업체가 견적을 다시 보내도 앞 견적의 업체를 찾음
-  for (const targetId of ['q1', 'q2']) assert.deepEqual(read({ kind: 'QUOTE_EXTRACTED', targetId }).lines, ['한빛정밀'])
+  for (const targetId of ['q1', 'q2']) assert.deepEqual(read({ kind: 'QUOTE_EXTRACTED', targetId, detail: { version_no: 2 } }).lines, ['한빛정밀', '견적 2번째 버전'])
   assert.deepEqual(read({ targetType: 'HANDOFF_RECEIPT', targetId: 'h1', toStatus: 'RECEIVED', detail: { receipt_no: '80', evidence_note: 'ERP 화면에서 확인함' } }), { title: 'ERP 전송 결과 확인: 접수됨', who: '한지산', lines: ['한빛정밀', '접수번호 80', '확인한 근거: ERP 화면에서 확인함'] })
 })
 
