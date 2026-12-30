@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basisOf, changesOf, editOf, goalOf, mailOf, rejectedOf, rowsOf, standingOf, vendorsOf, type Target } from './nego.ts'
+import { basisOf, changesOf, editOf, goalOf, mailOf, olderOf, rejectedOf, rowsOf, standingOf, vendorsOf, type Target } from './nego.ts'
 
 const target: Target = {
   draftVersionId: 'v2', versionNo: 2, payloadHash: 'h', isFallbackModel: false, status: 'APPROVAL_WAIT', targetAmount: '176000.00', targetDeliveryDate: '2027-01-08', targetLeadDays: null,
@@ -11,6 +11,13 @@ test('AI 제안과 담당자가 고친 값을 나눠 보임', () => {
   assert.deepEqual(rowsOf(target), [{ label: '목표 금액', proposed: '171,000원', edited: '176,000원' }, { label: '목표 납기', proposed: '제안 없음', edited: '2027년 1월 8일' }])
   assert.equal(rowsOf({ ...target, edited: null })[0]!.edited, '-')
   assert.equal(goalOf({ targetLeadDays: 7 }), '금액 없음 · 7일 안에')
+})
+
+test('협상을 시작할 때 만든 빈 판은 이전 목표로 세지 않음', () => {
+  const empty = { ...target, draftVersionId: 'v1', targetAmount: null, targetDeliveryDate: null }
+  assert.deepEqual(olderOf([target, empty]), [])
+  assert.deepEqual(olderOf([target, { ...target, draftVersionId: 'v2' }, { ...empty, targetLeadDays: 7 }, empty]).length, 2)
+  assert.deepEqual(olderOf(), [])
 })
 
 test('산정 근거를 우리말로 보임', () => {

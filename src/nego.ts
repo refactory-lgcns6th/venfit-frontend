@@ -25,6 +25,9 @@ const BASIS: Record<string, string> = { MIN_QUOTE: '최저 견적', AVG_QUOTE: '
 const dueOf = (v?: Values | null) => [v?.targetDeliveryDate && day(v.targetDeliveryDate), v?.targetLeadDays != null && `${v.targetLeadDays}일 안에`].filter(Boolean).join(' · ')
 export const goalOf = (v: Values) => [v.targetAmount ? won(v.targetAmount) : '금액 없음', dueOf(v) || '납기 없음'].join(' · ')
 
+// 협상을 시작할 때 만들어 두는 빈 판은 정했던 목표가 아니라 뺌
+export const olderOf = (versions: Target[] = []) => versions.slice(1).filter((t) => t.targetAmount || dueOf(t))
+
 // AI가 제안한 값과 담당자가 고친 값을 섞지 않음
 export const rowsOf = ({ proposed, edited }: Pick<Target, 'proposed' | 'edited'>) => [
   { label: '목표 금액', proposed: proposed.targetAmount ? won(proposed.targetAmount) : '제안 없음', edited: edited?.targetAmount ? won(edited.targetAmount) : '-' },

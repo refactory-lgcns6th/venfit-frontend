@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
-import { basisOf, changesOf, editOf, goalOf, needsAck, refusedOf, rowsOf, standingOf, type Edit, type Sync, type Target, type Targets, type Vendor } from './nego'
+import { basisOf, changesOf, editOf, goalOf, needsAck, olderOf, refusedOf, rowsOf, standingOf, type Edit, type Sync, type Target, type Targets, type Vendor } from './nego'
 import { NegotiationMail } from './NegotiationMail'
 import { dateOf } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
@@ -92,7 +92,8 @@ export function TargetPanel({ empNo, vendor, sync, readOnly, changes, onMail, on
     return '협상을 끝냈어요.'
   })
 
-  const [now, ...old] = versions ?? []
+  const now = versions?.[0]
+  const old = olderOf(versions)
   const negotiating = vendor.negotiating && now?.status !== 'CLOSED' // 다른 곳에서 끝낸 협상은 목표가 닫혀 있음
   const writable = !readOnly && negotiating && !!now
   const editing = writable ? edit : undefined
