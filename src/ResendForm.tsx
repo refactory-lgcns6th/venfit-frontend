@@ -74,6 +74,7 @@ export function ResendForm({ lineId, draftId, round, received, locked, onPrepare
             <li key={t.rfqVendorId}>
               <p><b>{t.vendorName}</b></p>
               <p>{targetOf(t, today)}</p>
+              {/* 접수된 뒤 다시 보냈다가 거절된 업체는 U-097이 마지막 거절만 주어 여기서 알 수 없음. 그래서 확인 창에서 늘 알림 */}
               {received.includes(t.rfqVendorId) && <p>이미 접수된 업체예요. 보내면 ERP에 접수된 견적이 이 견적으로 바뀌어요.</p>}
               <button type="button" className="btn btn-sec" aria-label={`${t.vendorName} 보내지 않기`} disabled={locked} onClick={() => ask(t)}>보내지 않기</button>
             </li>
@@ -86,7 +87,7 @@ export function ResendForm({ lineId, draftId, round, received, locked, onPrepare
       {found && <button type="button" className="btn btn-sec" disabled={locked} onClick={onPrepare}>목록 처음부터 다시 준비하기</button>}
       <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 다시 보낼까요?`}</h2>
-        <p>{asked ? received.includes(asked.rfqVendorId) ? '이번 목록에서만 빠져요. ERP에는 앞서 접수된 견적이 그대로 남아요.' : '이번 목록에서만 빠져요. 남은 견적이 없으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요.'}</p>
+        <p>{asked ? received.includes(asked.rfqVendorId) ? '이번 목록에서만 빠져요. ERP에는 앞서 접수된 견적이 그대로 남아요.' : '이번 목록에서만 빠져요. 앞서 ERP에 접수된 견적이 있으면 그대로 남아요. 보낼 견적이 남지 않으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요. 앞서 ERP에 접수된 견적이 있는 업체는 이번에 보내는 견적으로 바뀌어요.'}</p>
         <form onSubmit={(e) => { e.preventDefault(); go() }}>
           {asked && (
             <div>
