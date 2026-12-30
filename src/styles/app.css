@@ -260,6 +260,9 @@ a { color: inherit; text-decoration: none; }
 .recommend:focus { outline: none; }
 .recommend > p > span { margin-left: 4px; font-size: 13px; color: var(--muted); }
 .recommend .err { color: var(--risk); }
+.recommend > details { margin-top: 14px; }
+.recommend > details > ul > li { padding: 4px 0; overflow-wrap: anywhere; }
+.recommend > details .btn + .btn { margin-left: 8px; }
 :is(.recommend, .evidence) form { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 14px; }
 :is(.recommend, .evidence) form div { flex: 1 1 160px; min-width: 0; }
 :is(.recommend, .evidence) form label { font-size: 13px; color: var(--muted); }
@@ -302,12 +305,12 @@ a { color: inherit; text-decoration: none; }
 .evidence-body .mail-text { margin-bottom: 20px; white-space: pre-wrap; }
 .evidence form { margin-top: 0; }
 .evidence form div { flex: 1 0 100%; margin-bottom: 12px; }
-.evidence form textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; line-height: 1.6; resize: vertical; }
-.evidence form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.evidence form fieldset { flex: 1 0 100%; margin: 0 0 12px; padding: 0; border: 0; }
+:is(.recommend, .evidence) form textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; line-height: 1.6; resize: vertical; }
+:is(.recommend, .evidence) form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+:is(.recommend, .evidence) form fieldset { flex: 1 0 100%; margin: 0 0 12px; padding: 0; border: 0; }
 .evidence form legend { padding: 0; font-size: 13px; color: var(--muted); }
-.evidence form fieldset label { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--ink); }
-.evidence form fieldset input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+:is(.recommend, .evidence) form fieldset label { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--ink); }
+:is(.recommend, .evidence) form fieldset input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
 .evidence form select { display: block; width: 100%; height: 36px; margin-top: 4px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px; }
 .evidence form select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .evidence .find-rfq { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; margin-top: 8px; }
@@ -337,7 +340,7 @@ a { color: inherit; text-decoration: none; }
 .evidence dt { color: var(--muted); }
 .evidence dd { margin: 0; overflow-wrap: anywhere; }
 .evidence dd span { display: block; font-size: 13px; color: var(--muted); }
-.evidence ul { margin: 0; padding: 0; list-style: none; }
+:is(.recommend, .evidence) ul { margin: 0; padding: 0; list-style: none; }
 .evidence li { padding: 14px 0; }
 .evidence li + li { border-top: 1px solid var(--line-soft); }
 .evidence li > p:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0; }
@@ -348,7 +351,7 @@ a { color: inherit; text-decoration: none; }
 .evidence .reply + .reply { margin-top: 20px; }
 .evidence b { font-weight: 600; }
 .evidence section:focus { outline: none; }
-.evidence summary { padding: 14px 0; border-top: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; }
+:is(.recommend, .evidence) summary { padding: 14px 0; border-top: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; }
 .verdict { flex: none; }
 .verdict.UNKNOWN { font-weight: 600; }
 .verdict:is(.UNMET, .MISMATCH) { color: var(--risk); }

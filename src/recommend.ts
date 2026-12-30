@@ -29,7 +29,7 @@ export type Evidence = {
 export type Run = {
   evalRunId: string
   trigger: string
-  criteria: { criterionKey: string; metaCode?: string | null }[]
+  criteria: { criterionKey: string; criterionSource: string; isRequired: boolean; text?: string; metaCode?: string | null; isAmbiguous?: boolean }[]
   status: string
   result: 'RECOMMENDED' | 'NONE' | 'LOOKUP_FAILED' | null
   noneReason: string | null
@@ -38,7 +38,7 @@ export type Run = {
   isFallbackModel: boolean
   fallbackAckAt: string | null
   vendors: Vendor[]
-  digging?: 'running' | 'stopped' // 이 결과를 두고 근거를 더 조사하는 중이거나 끝까지 하지 못함
+  next?: { by: string; stopped: boolean } // 이 결과를 두고 새로 평가하는 중이거나 끝까지 하지 못함
 }
 
 const NONE: Record<string, string> = {
@@ -53,28 +53,35 @@ const EXCLUDED: Record<string, string> = {
 }
 const SPEC = { VERIFIED: '모두 일치', PARTIAL: '일부 일치', NOT_MATCHED: '불일치', PENDING: '스펙 검증 보류' }
 
-const DIG = 'EVIDENCE_REQUEST'
-export const DIG_HALTED = '확인 안 된 조건을 끝까지 조사하지 못했어요.'
+export const DIG = 'EVIDENCE_REQUEST'
+export const RERUN = 'ADDED_CONDITION'
+// 담당자가 요청해 새로 평가하는 일
+export const WORK: Record<string, { running: string; halted: string; done: string }> = {
+  [DIG]: { running: '확인 안 된 조건을 조사하고 있어요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.', done: '조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.' },
+  [RERUN]: { running: '바꾼 조건으로 다시 추천하고 있어요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.', done: '바꾼 조건으로 다시 추천했어요. 바뀐 추천 결과를 확인해 주세요.' },
+}
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
-// 조사를 마친 결과를 보고 있음
-export const dugUp = (run: Run) => run.trigger === DIG && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && !run.digging
+// 새로 평가한 결과를 보고 있음
+export const renewed = (run: Run) => run.trigger in WORK && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && !run.next
 
-// 근거 조사는 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
+// 근거 조사와 재추천은 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
 export function shownOf(runs: Run[], now?: Run | null): Run | null {
   const latest = runs[0] ?? null
-  if (latest?.trigger !== DIG || dugUp(latest)) return latest
+  if (!latest || !(latest.trigger in WORK) || renewed(latest)) return latest
   const before = runs.slice(1).find((r) => r.status === 'DONE') ?? (now?.status === 'DONE' ? now : undefined)
-  return before ? { ...before, digging: ended(latest) ? 'stopped' : 'running' } : latest
+  return before ? { ...before, next: { by: latest.trigger, stopped: ended(latest) } } : latest
 }
 
 // 추천이 0곳이어도 조사할 수 있음. 후보가 아예 없으면 조사할 업체가 없음
-export const diggable = (run: Run) => run.digging !== 'running' && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
+export const diggable = (run: Run) => run.next?.stopped !== false && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
+// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
+export const rerunnable = (run: Run) => run.next?.stopped !== false && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && run.criteria.some((c) => c.text)
 
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
 export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
-  if (run.trigger === DIG && run.status !== 'DONE') return ended(run) ? { text: DIG_HALTED } : { text: '확인 안 된 조건을 조사하고 있어요.', wait: true }
+  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger].running, wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
@@ -124,21 +131,21 @@ export function judgedOf({ judgments }: Vendor) {
 export const ERP: Record<string, string> = { TRADABLE: '거래 가능', RESTRICTED: '거래 제한', UNREGISTERED: 'ERP 미등록', LOOKUP_FAILED: '조회 실패' }
 export const SPEC_RESULT = { MATCH: '일치', MISMATCH: '불일치', UNKNOWN: '미확인' }
 const VERDICT = { MET: '충족', UNMET: '미충족', UNKNOWN: '미확인' }
-const SOURCE: Record<string, string> = { BASE: '기본 조건', CUSTOMER_ITEM: '회사 관리 조건', PR_EXTRA: '이번 요청 조건', BUYER_ADDED: '담당자가 추가한 조건' }
+export const SOURCE: Record<string, string> = { BASE: '기본 조건', CUSTOMER_ITEM: '회사 관리 조건', PR_EXTRA: '이번 요청 조건', BUYER_ADDED: '담당자가 추가한 조건' }
 const UNKNOWN: Record<string, string> = {
   NOT_TRIED: '아직 찾아보지 않음', NO_RESULT: '찾아봤지만 자료가 없음', ACCESS_BLOCKED: '자료에 접근할 수 없음', AMBIGUOUS: '자료만으로 판단하기 어려움',
   SEARCH_ERROR: '찾는 중 오류가 남', CONFLICT: '자료끼리 내용이 다름', LIMIT_REACHED: '정해진 탐색 한도에 닿음', GRAPH_UNAVAILABLE: '스펙을 대조하지 못함',
 }
 
-// 조건 이름은 응답에 없어 조건을 넣은 곳과 판정 문장으로 구분함. 필수인지는 표를 만든 U-040에만 있음
-export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor) {
+// 조건 문구와 필수인지는 표를 만든 U-040에만 있음. 문구가 없으면 조건을 넣은 곳으로 구분함
+export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor, criteria: Run['criteria']) {
   const known = new Set(judgments.map((j) => j.criterionKey))
   const rest = unknownItems.filter((u) => !known.has(u.criterionKey)).map((u) => ({ criterionKey: u.criterionKey, criterionSource: '', verdict: 'UNKNOWN' as const, reason: null, appliesTo: null, validUntil: null, evidences: [] }))
   return [...judgments, ...rest].map((j) => {
     const unknown = unknownItems.find((u) => u.criterionKey === j.criterionKey)
     return {
       criterionKey: j.criterionKey,
-      label: (SOURCE[j.criterionSource] ?? '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
+      label: (criteria.find((c) => c.criterionKey === j.criterionKey)?.text || SOURCE[j.criterionSource] || '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
       verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
       missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, unknown.needed && `필요한 것: ${unknown.needed}`].filter(Boolean).join(' · '),
     }
@@ -181,6 +188,29 @@ export const DIG_LIMIT = '이 품목은 조사 횟수를 모두 써서 더 조�
 export const digRefusedOf = ({ code, message }: { code: unknown; message: string }): { text: string; lost?: true; recheck?: true } =>
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '조사 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
     : { text: code === 'METADATA_LIMIT_REACHED' ? DIG_LIMIT : message }
+
+// 다시 추천해 달라고 하지 못한 이유
+export const rerunRefusedOf = (e: { code: unknown; message: string }) => {
+  const why = findingOf(e)
+  return why.lost ? { ...why, text: '다시 추천해 달라는 요청이 전해졌는지 확인하지 못했어요.' } : why
+}
+
+export type Conditions = { rows: { text: string; isRequired: boolean }[]; removes: string[] }
+
+// U-044의 본문. 바꾼 것이 없으면 보내지 않음
+export function rerunBodyOf({ rows, removes }: Conditions) {
+  const conditions = rows.map((r) => ({ ...r, text: r.text.trim() })).filter((r) => r.text)
+  return conditions.length || removes.length ? { conditions, removeCriterionKeys: removes } : undefined
+}
+
+// 남겨 둔 것 가운데 이미 반영된 조건은 다시 보내지 않게 뺌
+export function unsentConditions(saved: string, criteria: Run['criteria']): Conditions {
+  const { rows, removes }: Conditions = saved ? JSON.parse(saved) : { rows: [], removes: [] }
+  return {
+    rows: rows.filter((r) => r.text.trim() && !criteria.some((c) => c.criterionSource === 'BUYER_ADDED' && c.text === r.text.trim() && c.isRequired === r.isRequired)),
+    removes: removes.filter((key) => criteria.some((c) => c.criterionKey === key)),
+  }
+}
 
 export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
 

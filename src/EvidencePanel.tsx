@@ -46,7 +46,7 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, bu
     return () => stop.abort()
   }, [lineId, evalRunId, vendor.vendorId, tries])
 
-  const judgments = found && judgmentsOf(found, vendor)
+  const judgments = found && judgmentsOf(found, vendor, criteria)
   const unknowns = judgments ? unknownsOf(judgments, criteria) : []
   const chosen = picked.filter((code) => unknowns.some((u) => u.metaCode === code)) // 다시 읽는 사이 확인된 조건은 뺌
   return (

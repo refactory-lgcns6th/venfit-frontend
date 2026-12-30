@@ -22,7 +22,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
   const [task, setTask] = useState(() => tasks.get(name) as Task<T> | undefined)
   const [stuck, setStuck] = useState<Stuck & { about: T }>() // 어느 대상의 작업이었는지 끝난 뒤에도 앎
   const [checks, setChecks] = useState(0)
-  const [callsLeft, setCallsLeft] = useState(task?.callsLeft) // 접수할 때 남은 조사 횟수. U-045만 줌
+  const [callsLeft, setCallsLeft] = useState(task?.callsLeft) // 접수할 때 남은 조사 횟수. U-044와 U-045만 줌
 
   useEffect(() => {
     if (!task) return

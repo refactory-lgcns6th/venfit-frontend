@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { ComparePanel } from './ComparePanel'
+import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, DIG_HALTED, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, dugUp, excludedOf, findingOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -29,7 +30,7 @@ const nameOf = (v: Target) => v.vendorName ?? '업체명 없음'
 
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
-// 품목마다 마지막으로 본 추천. 근거를 조사하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
+// 품목마다 마지막으로 본 추천. 새로 평가하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
 const seen = new Map<string, Run>()
 
 export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
@@ -48,7 +49,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const [extending, setExtending] = useState(false)
   const [asked, setAsked] = useState<string>() // 방금 재문의 초안을 만든 업체
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
-  const [dug, setDug] = useState(false) // 방금 근거 조사를 끝까지 함
+  const [fresh, setFresh] = useState<string>() // 방금 끝까지 한 일. 근거 조사나 재추천
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
   const [rfqBusy, setRfqBusy] = useState(true)
@@ -181,9 +182,18 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   // U-045
   const dig = useTask<true>(`${path}/evidence-requests`, {
     unsure: '조사를 마쳤는지 확인하지 못했어요.',
-    halted: DIG_HALTED,
+    halted: WORK[DIG].halted,
     refusedOf: digRefusedOf,
-    onEnd: (done) => { setDug(!!done); reload() },
+    onEnd: (done) => { setFresh(done && DIG); reload() },
+    onSignedOut,
+  })
+  // U-044
+  const rerunPath = `${path}/recommendation/rerun`
+  const rerun = useTask<true>(rerunPath, {
+    unsure: '다시 추천했는지 확인하지 못했어요.',
+    halted: WORK[RERUN].halted,
+    refusedOf: rerunRefusedOf,
+    onEnd: (done) => { setFresh(done && RERUN); reload() },
     onSignedOut,
   })
   // U-050
@@ -213,22 +223,29 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const findMore = ({ evalRunId, vendors }: Run) => {
     begin()
     setFound(undefined)
-    setDug(false)
+    setFresh(undefined)
     more.start({ evalRunId }, { evalRunId, before: vendors.length })
   }
   const digMore = (targets: { vendorId: number; metaCodes: string[] }[]) => {
     begin()
     setFound(undefined)
-    setDug(false)
+    setFresh(undefined)
     dig.start({ targets }, true)
+  }
+  const recommendAgain = (body: unknown) => {
+    begin()
+    setFound(undefined)
+    setFresh(undefined)
+    rerun.start(body, true)
   }
   const recheck = () => {
     begin()
     setFound(undefined)
-    setDug(false)
+    setFresh(undefined)
     setDrafted(undefined) // 다시 읽은 뒤에는 서버가 알려 준 상태를 따름
     more.recheck()
     dig.recheck()
+    rerun.recheck()
     draft.recheck()
     reinquiry.recheck()
     setTries((n) => n + 1)
@@ -243,8 +260,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const unseen = made?.length === 0 // 초안을 만들었는데 조회 결과가 늦음
   const chosen = selected.filter((id) => !drafting.includes(id) && !sent.some((v) => v.vendorId === id)) // 아직 초안을 요청하지 않은 업체
   const pickable = !!run && choosable(run) && !readOnly && !closed
-  const digging = !!dig.task || run?.digging === 'running'
-  const canDig = !!run && diggable(run) && !readOnly && !closed && !dig.task && !more.task && dig.stuck?.text !== DIG_LIMIT
+  const working = dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
+  const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
+  const canDig = !!run && diggable(run) && !readOnly && !closed && !working && !more.task && dig.stuck?.text !== DIG_LIMIT
+  const canRerun = !!run && rerunnable(run) && !readOnly && !closed && !working && !more.task && !failed // 다시 추천한 결과를 못 읽었으면 같은 조건을 또 보내지 않게 함
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
@@ -253,7 +272,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const askLink = ({ vendorId, name, followUps }: (typeof sent)[number]) => followUps.map((f) => <span key={f.what}> <button type="button" className="link" aria-label={`${name} ${f.what} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId: f.draftId, what: f.what })}>{f.what} 메일 보기</button></span>)
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined)
-  const state = (closed && outcome?.wait) || (dig.task && outcome?.text === DIG_HALTED) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 조사하면 앞 실패는 알리지 않음
+  const state = (closed && outcome?.wait) || (asking && outcome && !outcome.wait && run?.status !== 'DONE') ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
@@ -264,6 +283,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {failed && !hidden && <p className="err">{run === undefined ? '추천 결과를 불러오지 못했어요.' : '최신 추천 결과를 불러오지 못했어요.'}</p>}
         {closed && !hidden && <p>{closed}</p>}
         {state && <p>{state.text}</p>}
+        {run?.criteria.filter((c) => c.isAmbiguous && c.text).map((c) => <p key={c.criterionKey}>“{c.text}”: 이 조건은 모든 업체에서 판단하지 못했어요.{!readOnly && !closed && ' 더 구체적으로 써 주세요.'}</p>)}
       </div>
       {!!run?.vendors.length && (
         <div className="tbl-wrap">
@@ -331,20 +351,22 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !hidden && <p className="err">{more.stuck.text}</p>}
-        {digging && !dig.stuck && !state?.wait && !hidden && <p>확인 안 된 조건을 조사하고 있어요.{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && !(working === DIG ? dig : rerun).stuck && !state?.wait && !hidden && <p>{WORK[working].running}{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
-        {dug && run && dugUp(run) && !busy && !failed && <p>조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.</p>}
-        {run?.digging === 'stopped' && !dig.task && !hidden && <p>{DIG_HALTED} 앞에서 추천한 결과를 보여 드려요.</p>}
-        {dig.stuck && !hidden && (dig.stuck.text !== DIG_HALTED || run?.digging === 'running') && <p className="err">{dig.stuck.text}</p>}
+        {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
+        {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}
+        {run?.next?.stopped && !asking && !hidden && <p>{WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.</p>}
+        {[{ by: DIG, stuck: dig.stuck }, { by: RERUN, stuck: rerun.stuck }].map(({ by, stuck }) => stuck && !hidden && (stuck.text !== WORK[by].halted || working === by) && <p className="err" key={by}>{stuck.text}</p>)}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
-      {run && choosable(run) && run.hasMore && !readOnly && !closed && !digging && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
+      {run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {canDig && <>
         <p className="note">{DIG_NOTE}</p>
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
       </>}
+      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onSubmit={canRerun ? recommendAgain : undefined} />}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || dig.stuck?.recheck || (run?.digging === 'running' && !dig.task) || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
+      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || dig.stuck?.recheck || rerun.stuck?.recheck || (working && !asking) || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
