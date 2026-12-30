@@ -367,8 +367,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         <p className="note">{DIG_NOTE}</p>
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
       </>}
-      {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} />}
-      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onSubmit={canRerun ? recommendAgain : undefined} />}
+      {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} onStay={onStay} />}
+      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || dig.stuck?.recheck || rerun.stuck?.recheck || (working && !asking) || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
