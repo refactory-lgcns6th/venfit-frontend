@@ -9,6 +9,7 @@ import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
 import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
+import { RunCompare } from './RunCompare'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
 
@@ -35,6 +36,7 @@ const seen = new Map<string, Run>()
 
 export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
+  const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
   const [busy, setBusy] = useState(true)
@@ -85,6 +87,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
           const next = shownOf(runs, now ?? seen.get(lineId))
           return next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next
         })
+        setPrior(runs[0] && renewed(runs[0]) ? runs[1] : undefined)
         if (!old) setSelected(selectedVendorIds)
         setFailed(false)
         setHidden(undefined)
@@ -364,7 +367,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         <p className="note">{DIG_NOTE}</p>
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
       </>}
-      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onSubmit={canRerun ? recommendAgain : undefined} />}
+      {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} onStay={onStay} />}
+      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || dig.stuck?.recheck || rerun.stuck?.recheck || (working && !asking) || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {

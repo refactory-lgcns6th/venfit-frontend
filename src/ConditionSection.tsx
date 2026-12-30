@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom'
 import { rerunBodyOf, SOURCE, unsentConditions, type Conditions, type Run } from './recommend'
 import { keepUnsent, unsentOf } from './unsent'
 
-type Props = { empNo: string; target: string; run: Run; busy: boolean; onSubmit?: (body: unknown) => void /* 지금 다시 추천받을 수 있을 때만 있음 */ }
+type Props = { empNo: string; target: string; run: Run; busy: boolean; onStay: () => void /* 펼쳐도 누른 줄이 밀리지 않게 함 */; onSubmit?: (body: unknown) => void /* 지금 다시 추천받을 수 있을 때만 있음 */ }
 
 const BLANK = { text: '', isRequired: false }
 
 // U-040의 조건 목록과 U-044에 보낼 새 조건. 보낼 때까지 쓰던 것을 남겨 둠
-export function ConditionSection({ empNo, target, run: { criteria }, busy, onSubmit }: Props) {
+export function ConditionSection({ empNo, target, run: { criteria }, busy, onStay, onSubmit }: Props) {
   const [draft, setDraft] = useState(() => unsentConditions(unsentOf(empNo, target), criteria))
   const [opened] = useState(() => !!rerunBodyOf(draft))
   const id = useId()
@@ -22,7 +22,7 @@ export function ConditionSection({ empNo, target, run: { criteria }, busy, onSub
   const listed = criteria.filter((c) => c.text)
   return (
     <details open={opened}>
-      <summary>추천 조건 {listed.length}개{onSubmit && ' 보기·바꾸기'}</summary>
+      <summary onClick={onStay}>추천 조건 {listed.length}개{onSubmit && ' 보기·바꾸기'}</summary>
       <ul>
         {listed.map((c) => {
           const out = draft.removes.includes(c.criterionKey)

@@ -78,6 +78,14 @@ export const diggable = (run: Run) => run.next?.stopped !== false && (run.status
 // 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
 export const rerunnable = (run: Run) => run.next?.stopped !== false && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && run.criteria.some((c) => c.text)
 
+// 앞선 추천과 달라진 조건과 업체. 지금 표의 순서대로 놓고, 지금 없는 업체는 뒤에 둠
+export function changesOf(before: Run, now: Run) {
+  const only = (a: Run, b: Run) => a.criteria.filter((c) => c.text && !b.criteria.some((x) => x.criterionKey === c.criterionKey))
+  const find = (run: Run, id: number) => run.vendors.find((v) => v.vendorId === id)
+  const all = [...now.vendors, ...before.vendors.filter((v) => !find(now, v.vendorId))]
+  return { added: only(now, before), removed: only(before, now), vendors: all.map(({ vendorId, vendorName }) => ({ vendorId, vendorName, before: find(before, vendorId), now: find(now, vendorId) })) }
+}
+
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
 export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
