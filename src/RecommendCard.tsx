@@ -6,7 +6,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -260,7 +260,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       )}
       {pickable && (
         <div role="status">
-          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
+          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
           {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
         </div>
       )}
@@ -313,10 +313,12 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       }} onSignedOut={onSignedOut} />}
       {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
+        reload() // 그사이 온 회신과 견적이 표에도 나오게 함
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {comparing && <ComparePanel empNo={empNo} lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
         setComparing(false)
+        reload()
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {

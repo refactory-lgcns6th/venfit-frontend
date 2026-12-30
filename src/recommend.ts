@@ -69,6 +69,8 @@ export const closedOf = ({ closedReason, closedAt }: Closed) =>
 
 // 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음
 export const choosable = (run: Run) => run.status === 'DONE' && run.result === 'RECOMMENDED'
+// 표의 업체에 모두 요청했고 더 찾을 후보도 없음
+export const usedUp = (run: Run, asked: { vendorId: number }[]) => !run.hasMore && run.vendors.every((v) => asked.some((x) => x.vendorId === v.vendorId))
 export const needsAck = (run: Run) => run.isFallbackModel && !run.fallbackAckAt
 
 const REFUSED: Record<string, string> = {

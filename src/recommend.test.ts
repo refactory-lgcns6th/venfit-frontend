@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -47,6 +47,14 @@ test('끝난 추천에서만 고르고, 대체 모델 결과는 재확인이 필
   assert.equal(needsAck(run()), false)
   assert.ok(needsAck(run({ isFallbackModel: true })))
   assert.equal(needsAck(run({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })), false)
+})
+
+test('표의 업체에 모두 요청했고 더 찾을 후보도 없을 때만 고를 업체가 없다고 봄', () => {
+  const two = run({ vendors: [vendor, { ...vendor, vendorId: 2 }] })
+  assert.equal(usedUp(two, []), false)
+  assert.equal(usedUp(two, [{ vendorId: 1 }]), false)
+  assert.ok(usedUp(two, [{ vendorId: 1 }, { vendorId: 2 }, { vendorId: 9 }]))
+  assert.equal(usedUp({ ...two, hasMore: true }, [{ vendorId: 1 }, { vendorId: 2 }]), false)
 })
 
 test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 확인하라고 보여 줌', () => {
