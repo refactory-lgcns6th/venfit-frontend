@@ -57,10 +57,13 @@ const DIG = 'EVIDENCE_REQUEST'
 export const DIG_HALTED = '확인 안 된 조건을 끝까지 조사하지 못했어요.'
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
+// 조사를 마친 결과를 보고 있음
+export const dugUp = (run: Run) => run.trigger === DIG && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && !run.digging
+
 // 근거 조사는 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
 export function shownOf(runs: Run[], now?: Run | null): Run | null {
   const latest = runs[0] ?? null
-  if (latest?.trigger !== DIG || (latest.status === 'DONE' && latest.result !== 'LOOKUP_FAILED')) return latest
+  if (latest?.trigger !== DIG || dugUp(latest)) return latest
   const before = runs.slice(1).find((r) => r.status === 'DONE') ?? (now?.status === 'DONE' ? now : undefined)
   return before ? { ...before, digging: ended(latest) ? 'stopped' : 'running' } : latest
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, diggable, digRefusedOf, dugUp, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -121,6 +121,8 @@ test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 
   assert.match(stateOf(shownOf([dig({ status: 'COLLECTING' })])!)!.text, /조사하고 있어요/) // 새로고침해 앞 추천을 모름
   assert.deepEqual(stateOf(dig({ status: 'FAILED' })), { text: '확인 안 된 조건을 끝까지 조사하지 못했어요.' })
   assert.equal(shownOf([]), null)
+  const done = dig({ status: 'DONE', result: 'RECOMMENDED' })
+  assert.deepEqual([done, dig({ status: 'DONE', result: 'LOOKUP_FAILED' }), { ...done, digging: 'stopped' as const }, run()].map(dugUp), [true, false, false, false])
 })
 
 test('추천이 0곳이어도 조사할 수 있고, 후보가 없거나 조사 중이면 할 수 없음', () => {

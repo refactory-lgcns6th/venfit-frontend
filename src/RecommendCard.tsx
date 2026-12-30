@@ -6,7 +6,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, DIG_HALTED, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, DIG_HALTED, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, dugUp, excludedOf, findingOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -333,9 +333,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {more.stuck && !hidden && <p className="err">{more.stuck.text}</p>}
         {digging && !dig.stuck && !state?.wait && !hidden && <p>확인 안 된 조건을 조사하고 있어요.{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
-        {dug && run?.digging === undefined && !busy && !failed && <p>조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.</p>}
+        {dug && run && dugUp(run) && !busy && !failed && <p>조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.</p>}
         {run?.digging === 'stopped' && !dig.task && !hidden && <p>{DIG_HALTED} 앞에서 추천한 결과를 보여 드려요.</p>}
-        {dig.stuck && !hidden && !(dig.stuck.text === DIG_HALTED && (run?.digging === 'stopped' || state?.text === DIG_HALTED)) && <p className="err">{dig.stuck.text}</p>}
+        {dig.stuck && !hidden && (dig.stuck.text !== DIG_HALTED || run?.digging === 'running') && <p className="err">{dig.stuck.text}</p>}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {run && choosable(run) && run.hasMore && !readOnly && !closed && !digging && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
