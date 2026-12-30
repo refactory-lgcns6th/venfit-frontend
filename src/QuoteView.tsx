@@ -20,6 +20,10 @@ export type Shared = {
 }
 type Props = Shared & { empNo: string; quoteIds: string[]; late: boolean; label: string; readOnly: boolean; onChanged: (text: string) => void; onSignedOut: () => void }
 
+const REREAD = 5000
+// 읽는 중인 견적. PDF를 고르기를 기다리는 것은 아님
+const isReading = (q: Quote) => q.status === 'REVIEWING' && !q.sourceSelectionRequired
+
 // 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다, 그리고 어느 견적이든 값을 고칠 때마다 읽음
 export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
@@ -32,19 +36,25 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, f
   useEffect(() => {
     if (!open) return
     const stop = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
     setQuotes(undefined)
     setFailed(false)
-    Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
-      setQuotes(all.sort((a, b) => b.versionNo - a.versionNo))
-      if (all.some((q) => q.status === 'VERSION_CONFIRM_WAIT')) onUnsettled()
-    }, (e: ApiError) => {
-      if (stop.signal.aborted) return
-      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      const gone = goneOf(e, '그 견적을')
-      if (gone) return onChanged(gone.text)
-      setFailed(true)
-    })
-    return () => stop.abort()
+    const read = (again?: true) => {
+      Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
+        setQuotes(all.sort((a, b) => b.versionNo - a.versionNo))
+        if (all.some((q) => q.status === 'VERSION_CONFIRM_WAIT')) onUnsettled()
+        if (all.some(isReading)) timer = setTimeout(read, REREAD, true)
+      }, (e: ApiError) => {
+        if (stop.signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        const gone = goneOf(e, '그 견적을')
+        if (gone) return onChanged(gone.text)
+        if (again) timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인
+        else setFailed(true)
+      })
+    }
+    read()
+    return () => { stop.abort(); clearTimeout(timer) }
   }, [open, tries, fixes])
 
   const reread = (text: string, settled?: true) => {
@@ -60,7 +70,7 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, f
         {open && saved && <p>{saved}</p>}
         {open && !quotes && !failed && <p className="note">견적을 불러오고 있어요.</p>}
         {open && failed && <p className="err">견적을 불러오지 못했어요.</p>}
-        {open && quotes && <span className="sr">견적을 불러왔어요.</span>}
+        {open && quotes && <span className="sr">{quotes.some(isReading) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
       </div>
       {open && failed && <button type="button" className="btn btn-sec" onClick={() => { toggle.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {open && quotes?.map((q) => {
@@ -69,6 +79,7 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, f
           <div className="reply" key={q.quoteId}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
+            {isReading(q) && <p className="note">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 창을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onSignedOut={onSignedOut} />}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
             {!readOnly && late && q.status !== 'SUPERSEDED' && <LateForm quote={q} onDone={reread} onGone={onChanged} onSignedOut={onSignedOut} />}

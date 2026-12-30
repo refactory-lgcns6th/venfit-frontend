@@ -21,7 +21,7 @@ export function SourceForm({ quote, onChanged, onSignedOut }: { quote: Quote; on
     setError(undefined)
     try {
       await api('PUT', `/quotes/${encodeURIComponent(quote.quoteId)}/source-selection`, { body: { rawDocId: picked } })
-      onChanged('고른 PDF로 견적을 읽기 시작했어요. 잠시 뒤 견적 내용을 다시 펼쳐 주세요.')
+      onChanged('고른 PDF로 견적을 읽기 시작했어요. 견적 내용을 펼치면 결과를 볼 수 있어요.')
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
