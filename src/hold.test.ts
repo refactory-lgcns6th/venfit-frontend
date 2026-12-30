@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedOf, isHold, keyFor, pathOf, pressable, type HoldAction } from './hold.ts'
+import { endedOf, isHold, keyFor, pathOf, pressable, reasonFrom, type HoldAction } from './hold.ts'
+import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
   assert.equal(pathOf({ type: 'HOLD', target: 'a/1', scope: 'LINE' }, 'HOLD'), '/purchase-request-lines/a%2F1/hold')
@@ -35,4 +36,10 @@ test('구매요청이 삭제됐을 때만 구매요청 전체가 끝난 이유�
   assert.match(endedOf('LINE', { closedReason: 'LINE_DELETED', ...at })!, /이 품목이 삭제돼.*삭제 시각/)
   assert.match(endedOf('PR', { lines: [{}, { closedReason: 'PR_DELETED', ...at }] })!, /구매요청이 삭제돼.*삭제 시각/)
   assert.deepEqual([endedOf('PR', { lines: [{ closedReason: 'LINE_DELETED', ...at }] }), endedOf('PR', {}), endedOf('LINE', {})], [undefined, undefined, undefined])
+})
+
+test('보류한 사유는 통지 메일이 아닌 초안에서 읽음', () => {
+  const rfq = (...kinds: string[]) => ({ vendors: [{ drafts: [] }, { drafts: kinds.map((kind) => ({ draftId: `d-${kind}`, kind, status: 'DONE' })) }] }) as unknown as Rfq
+  assert.equal(reasonFrom(rfq('NOTICE_MAIL', 'RFQ_MAIL')), 'd-RFQ_MAIL')
+  assert.deepEqual([reasonFrom(rfq('NOTICE_MAIL')), reasonFrom(null)], [undefined, undefined])
 })

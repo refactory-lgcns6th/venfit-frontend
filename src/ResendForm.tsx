@@ -6,6 +6,7 @@ import { blockedOf, excludedOf, targetOf, type Targets } from './select'
 type Props = {
   lineId: string
   draftId: string
+  held: boolean // 보류 중. 목록은 고칠 수 있고 승인만 막힘
   round: number // 바뀌면 목록을 다시 읽음
   received: string[] // 앞서 ERP에 접수된 업체
   locked: boolean
@@ -16,7 +17,7 @@ type Props = {
 }
 
 // 선정한 뒤 다시 보낼 견적을 확인하고 승인함(U-095, U-129, U-131). 보내면 되돌릴 수 없음
-export function ResendForm({ lineId, draftId, round, received, locked, onPrepare, onExclude, onSend, onSignedOut }: Props) {
+export function ResendForm({ lineId, draftId, held, round, received, locked, onPrepare, onExclude, onSend, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [error, setError] = useState<string>()
   const [tries, setTries] = useState(0)
@@ -66,6 +67,7 @@ export function ResendForm({ lineId, draftId, round, received, locked, onPrepare
         {!found && !error && <p className="note">보낼 견적을 확인하고 있어요.</p>}
         {error && <p className="err">{error}</p>}
         {found && <p>{count ? `보낼 견적 ${count}건. 승인해야 ERP로 보내요.` : '보낼 수 있는 견적이 없어요.'}</p>}
+        {held && !!count && <p>보류 중이라 ERP로 보낼 수 없어요. 재개한 뒤 승인해 주세요.</p>}
         {blocked && <p>{blocked}</p>}
       </div>
       {!!count && (
@@ -83,7 +85,7 @@ export function ResendForm({ lineId, draftId, round, received, locked, onPrepare
       )}
       {!!out.length && <p className="note">보내지 않는 견적: {out.join(', ')}</p>}
       {error && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!count && !blocked && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => ask()}>ERP로 보내기</button>}
+      {!!count && !blocked && !held && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => ask()}>ERP로 보내기</button>}
       {found && <button type="button" className="btn btn-sec" disabled={locked} onClick={onPrepare}>목록 처음부터 다시 준비하기</button>}
       <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 보낼까요?`}</h2>

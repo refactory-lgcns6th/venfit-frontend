@@ -4,10 +4,10 @@ import { noticeOf, type Mail } from './mail'
 import { mailOf, mailRejectedOf, type Sync, type Vendor, type Written } from './nego'
 import { useTask } from './useTask'
 
-type Props = { versionId: string; draft: Vendor['mail']; sync: Sync; readOnly: boolean; onOpen: (draftId: string) => void; onChanged: () => void; onSignedOut: () => void }
+type Props = { versionId: string; draft: Vendor['mail']; sync: Sync; held: boolean; readOnly: boolean; onOpen: (draftId: string) => void; onChanged: () => void; onSignedOut: () => void }
 
 // 승인한 목표로 협상 메일 초안을 쓰게 함(U-078). 메일은 메일 창에서 따로 승인해야 나감
-export function NegotiationMail({ versionId, draft, sync, readOnly, onOpen, onChanged, onSignedOut }: Props) {
+export function NegotiationMail({ versionId, draft, sync, held, readOnly, onOpen, onChanged, onSignedOut }: Props) {
   const [written, setWritten] = useState<Written>()
   const [opened, setOpened] = useState<string>() // 메일 창에서 본 초안
   const [failed, setFailed] = useState(false)
@@ -45,7 +45,7 @@ export function NegotiationMail({ versionId, draft, sync, readOnly, onOpen, onCh
     <section ref={box} tabIndex={-1} aria-label="협상 메일">
       <h3>협상 메일</h3>
       <div role="status">
-        {writing.task && !writing.stuck && <p>협상 메일 초안을 쓰고 있어요.</p>}
+        {writing.task && !writing.stuck && <p>{held ? '보류 중이라 협상 메일 초안을 쓰지 않고 있어요. 재개하면 써요.' : '협상 메일 초안을 쓰고 있어요.'}</p>}
         {writing.stuck && <p className="err">{writing.stuck.text}</p>}
         {broken && <p className="err">협상 메일 초안을 확인하지 못했어요.</p>}
         {!writing.task && !writing.stuck && !broken && (text ? <p>{text}</p> : (checking || sync === 'reading') && <p className="note">협상 메일 초안을 확인하고 있어요.</p>)}
