@@ -25,7 +25,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { VENDOR_NOT_REGISTERED: 409, NOT_POST_HANDOFF: 409, TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { VENDOR_NOT_REGISTERED: 409, NOT_POST_HANDOFF: 409, TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, METADATA_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -81,7 +81,7 @@ const runOf = (n: number) => {
     ['미래하이텍', false, 'UNREGISTERED', 'PENDING', null, judge(3, 0, 2), '규격 대조를 마치지 못해 나머지 조건으로 평가함'],
     ['동서볼트', true, 'TRADABLE', 'NOT_MATCHED', 0, judge(2, 2, 1), '대체 규격만 취급해 확인이 필요함'],
   ].map(([vendorName, isExistingSupplier, erpTradingStatus, specMatch, matchedSpecCount, judgments, reason], i) => ({ evalCandidateId: `c${i}`, vendorId: i + 1, vendorName, isExistingSupplier, erpTradingStatus, status: 'RECOMMENDABLE', rank: i + 1, shownRound: 1, reason, specMatch, matchedSpecCount, totalSpecCount: 4, judgments }))
-  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: [], exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: acked.get(n) ?? null, vendors: all.slice(0, 3) }
+  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: judge(5, 0, 0).map((j, i) => ({ criterionKey: j.criterionKey, criterionSource: j.criterionSource, isRequired: j.isRequired, value: null, ...(i !== 3 && { metaCode: `M${i}` }) })), exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: acked.get(n) ?? null, vendors: all.slice(0, 3) }
   const none = { result: 'NONE', vendors: [] }
   if (n === 1002) return { ...run, shownRounds: moreShown() ? 2 : 1, hasMore: !moreShown(), vendors: moreShown() ? [...all, ...['가온정공', '다온테크'].map((vendorName, i) => ({ ...all[2], evalCandidateId: `m${i}`, vendorId: 11 + i, vendorName, rank: 6 + i, shownRound: 2, reason: '같은 조건에서 다음 순위로 평가됨' }))] : all }
   if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
@@ -90,6 +90,17 @@ const runOf = (n: number) => {
   if (n === 1011) return { ...run, ...none, result: 'LOOKUP_FAILED', exclusions: [] }
   if (n === 1014) return { ...run, ...none, status: 'STOPPED', result: null, exclusions: [] }
   return n === 1013 ? undefined : run
+}
+// U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
+type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[] }
+const digs = new Map<number, Dig[]>()
+const dugOf = (n: number) => {
+  const run = runOf(n)
+  const done = (digs.get(n) ?? []).filter((d) => !d.stopped && Date.now() >= d.readyAt)
+  if (!run || !done.length) return run
+  const found = (vendorId: number, i: number) => done.some((d) => !d.targets.length || d.targets.some((t) => t.vendorId === vendorId && t.metaCodes.includes(`M${i}`)))
+  const vendors = (run.vendors.length ? run : runOf(1000)!).vendors.map((v) => ({ ...v, judgments: (v.judgments as ReturnType<typeof judge>).map((j, i) => j.verdict === 'UNKNOWN' && i !== 3 && found(v.vendorId as number, i) ? { ...j, verdict: 'MET' } : j) }))
+  return { ...run, evalRunId: `run-${n}-${done.length}`, trigger: 'EVIDENCE_REQUEST', result: 'RECOMMENDED', vendors }
 }
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 5초 걸림
 const moreShown = () => Date.now() >= more.readyAt
@@ -423,7 +434,9 @@ createServer(async (req, res) => {
     await wait(300)
     const n = Number(recommendation[1])
     if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
-    const run = runOf(n)
+    const last = digs.get(n)?.at(-1)
+    const digging = last && (last.stopped || Date.now() < last.readyAt)
+    const run = digging ? { ...runOf(n), evalRunId: last.taskRunId, trigger: 'EVIDENCE_REQUEST', status: Date.now() < last.readyAt ? 'COLLECTING' : 'FAILED', result: null, noneReason: null, exclusions: [], hasMore: false, vendors: [] } : dugOf(n) // 실제 백엔드처럼 가장 최근 실행만 줌
     rfqOf(n)
     return json(200, { data: { runs: run ? [run] : [], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
@@ -434,8 +447,8 @@ createServer(async (req, res) => {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(300)
-    const v = runOf(Number(evidence[1]))?.vendors.find((x) => x.vendorId === Number(evidence[2]))
-    if (!v || url.searchParams.get('evalRunId') !== `run-${evidence[1]}`) return fail('NOT_FOUND', '추천 업체를 찾을 수 없습니다.')
+    const v = dugOf(Number(evidence[1]))?.vendors.find((x) => x.vendorId === Number(evidence[2]))
+    if (!v || !url.searchParams.get('evalRunId')?.startsWith(`run-${evidence[1]}`)) return fail('NOT_FOUND', '추천 업체를 찾을 수 없습니다.')
     const first = !viewed.has(evidence[0])
     viewed.add(evidence[0])
     if (v.vendorId === 4 && first) return fail('ERP_UNAVAILABLE', '근거를 불러오지 못했습니다.')
@@ -480,7 +493,7 @@ createServer(async (req, res) => {
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(700)
     const id = Number(trade[2])
-    if (!runOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
+    if (!dugOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
     if (id === 11) return fail('ERP_FORBIDDEN', 'ERP 조회 권한이 없습니다.')
     if (id === 4 && !viewed.has(trade[0])) {
       viewed.add(trade[0])
@@ -491,6 +504,26 @@ createServer(async (req, res) => {
       return i ? { date, itemCode: 'MAT-100110', itemName: '육각볼트 M8X30', qty: `${i * 600}.000`, unitPrice: '85.50', leadTimeDays: 10 + i, appliedAt: date } : { date, itemCode: null, itemName: '미확인', qty: '40.000', unitPrice: null, leadTimeDays: null, appliedAt: date }
     })
     return json(200, { data: { status: id === 5 ? 'LOOKUP_FAILED' : id === 12 ? 'RESTRICTED' : records.length ? 'FOUND' : 'NONE', records } })
+  }
+
+  const digPath = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/evidence-requests$/)
+  if (digPath && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    const { targets } = await readJson(req) as { targets: Dig['targets'] }
+    await wait(300)
+    const n = Number(digPath[1])
+    const list = digs.get(n) ?? []
+    let i = list.findIndex((d) => d.key === key)
+    if (i < 0) {
+      if (list.length >= 2) return fail('METADATA_LIMIT_REACHED', '품목행의 근거 수집 횟수를 모두 사용했습니다.')
+      i = list.push({ key, taskRunId: randomUUID(), readyAt: Date.now() + 5000, stopped: targets.length === 1 && targets[0].vendorId === 3, targets }) - 1
+      digs.set(n, list)
+    }
+    return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - i } })
   }
 
   const nextPage = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/next-page$/)
@@ -504,6 +537,8 @@ createServer(async (req, res) => {
       propose()
       return json(200, { data: { operationId: proposing.taskRunId, kind: 'TASK_RUN', status: proposing.ids.length ? 'RUNNING' : 'DONE', updatedAt: new Date().toISOString() } })
     }
+    const digTask = operation && [...digs.values()].flat().find((d) => d.taskRunId === operation[1])
+    if (digTask) return json(200, { data: { operationId: digTask.taskRunId, kind: 'TASK_RUN', status: Date.now() < digTask.readyAt ? 'RUNNING' : digTask.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
     if (drafting) return json(200, { data: { operationId: drafting.taskRunId, kind: 'TASK_RUN', status: Date.now() < drafting.readyAt ? 'RUNNING' : drafting.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
     const reviewing = operation && [...legals.values()].find((r) => r.taskRunId === operation[1])
     if (reviewing) return json(200, { data: { operationId: reviewing.taskRunId, kind: 'TASK_RUN', status: Date.now() < reviewing.readyAt ? 'RUNNING' : reviewing.rating ? 'DONE' : 'FAILED', updatedAt: new Date().toISOString() } })
