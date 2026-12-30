@@ -8,6 +8,8 @@ import { keepUnsent, unsentOf } from './unsent'
 type Action = 'EXTEND' | 'REVIEW_RECEIVED' | 'SEARCH_MORE'
 type Props = { empNo: string; rfq: Rfq; frozen: boolean; busy: boolean; onChanged: () => void; onSearchMore?: () => void; onClose: () => void; onSignedOut: () => void }
 
+const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 저장되게 화면 밖에 둠
+
 const REFUSED: Record<string, string> = {
   INVALID_DUE_DATE: '새 회신 기한은 지금과 고른 업체의 기한보다 뒤여야 해요. 지금 기한을 확인해 주세요.',
   VENDOR_NOT_ELIGIBLE: '고른 업체 중에 이미 끝난 곳이 있어 기한을 바꾸지 않았어요. 업체별 상태를 확인해 주세요.',
@@ -33,7 +35,6 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
   const [reason, setReason] = useState(() => unsentOf(empNo, path))
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<{ text: string; error?: true }>()
-  const keys = useRef(new Map<string, string>())
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -49,11 +50,13 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
   }
   const save = async () => {
     const request = { action, rfqVendorIds: chosen.map((v) => v.rfqVendorId), ...(extending && { newDeadlineAt: endOf(day) }), reason: reason.trim() }
+    const about = path + JSON.stringify(request)
     setSaving(true)
     setResult(undefined)
     body.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
     try {
-      await api('POST', path, { body: request, idempotencyKey: keyFor(keys.current, JSON.stringify(request)) })
+      await api('POST', path, { body: request, idempotencyKey: keyFor(keys, about) })
+      keys.delete(about) // 다음 결정은 새 요청임
       write('')
       if (action === 'SEARCH_MORE') {
         box.current?.close() // 저장하는 동안 창을 닫았을 수 있음
