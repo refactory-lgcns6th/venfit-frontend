@@ -14,7 +14,7 @@ export type AfterQuote = {
 
 export function changesOf({ prevQuoteId, changes }: Pick<AfterQuote, 'prevQuoteId' | 'changes'>) {
   if (!prevQuoteId) return ['이 업체에서 처음 받은 견적이에요.']
-  if (!changes.length) return ['앞선 견적과 달라진 값이 아직 확인되지 않았어요. 회신에서 견적 내용을 확인해 주세요.']
+  if (!changes.length) return ['앞선 견적과 달라진 값이 없거나 아직 확인되지 않았어요. 회신에서 견적 내용을 확인해 주세요.']
   const say = (name: string, v: string | number | null) => v == null || v === '' ? '없음' : shown(name, String(v), null)
   return changes.map((c) => `${NAMES[c.name] ?? c.name}: ${say(c.name, c.previousValue)} → ${say(c.name, c.value)}`)
 }

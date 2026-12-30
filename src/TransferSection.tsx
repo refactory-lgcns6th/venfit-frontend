@@ -15,6 +15,7 @@ const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 
 export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
   const [busy, setBusy] = useState<string>()
+  const [stale, setStale] = useState(false) // 목록을 새로 읽지 못함
   const [error, setError] = useState<string>()
   const [said, setSaid] = useState<string>()
   const [tries, setTries] = useState(0)
@@ -30,10 +31,10 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
       .then(({ erpTransfers }) => Promise.all(erpTransfers.map((t) => api<Transfer>('GET', `/erp-transfers/${encodeURIComponent(t.draftId)}`, { signal }))))
       .then((data) => { // 오래된 전송부터 옴
-         setList(data.reverse()); setBusy(undefined) }, (e: ApiError) => {
+         setList(data.reverse()); setStale(false); setBusy(undefined) }, (e: ApiError) => {
         if (signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        setError('ERP 접수 결과를 불러오지 못했어요.')
+        setStale(true)
         setBusy(undefined)
       })
     return () => stop.abort()
@@ -116,12 +117,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
       <h3 id={id}>ERP 전송 결과</h3>
       <div role="status">
         {busy && <p className="note">{busy}</p>}
+        {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
         {said && <p>{said}</p>}
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
-      {!list && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!list?.length && <AfterQuotes lineId={lineId} round={round} active={active} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
+      {stale && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
+      {!!list?.length && <AfterQuotes lineId={lineId} latest={list[0].draftId} round={round} active={active} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
       {!!addable.length && (
         <div>
           <p>ERP 거래처로 등록되지 않아 보내지 않은 업체가 있어요. 그사이 등록됐으면 추가로 보낼 수 있어요.</p>
