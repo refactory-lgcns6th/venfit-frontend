@@ -26,6 +26,13 @@ test('구매요청을 불러오지 못하면 묻는 문장을 만들지 않음',
   assert.equal(describe({ ...task, purchaseRequestLineId: 'x' }, pr).ask, undefined)
 })
 
+test('추천 실패와 중단, 최종 업체 선정 대기를 구분하고, 묻는 문장은 보여 달라고만 함', () => {
+  const of = (type: string) => { const { label, ask } = describe({ ...task, type, vendorName: undefined }, pr); return [label, ask] }
+  assert.deepEqual(of('RECOMMENDATION_FAILED'), ['추천 실패', 'PR-1 베어링 업체 추천이 왜 실패했는지 알려 주세요'])
+  assert.deepEqual(of('RECOMMENDATION_STOPPED'), ['추천 중단', 'PR-1 베어링 업체 추천이 왜 중단됐는지 알려 주세요'])
+  assert.deepEqual(of('VENDOR_SELECTION_PENDING'), ['최종 업체 선정 대기', 'PR-1 베어링 견적 비교 결과를 보여 주세요'])
+})
+
 test('모르는 종류도 보여 줌', () => {
   assert.equal(describe({ ...task, type: 'NEW_KIND' }, pr).label, '확인할 일')
 })

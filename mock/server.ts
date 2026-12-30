@@ -48,6 +48,7 @@ const registered = ['글라스 리프트 핀', '볼베어링 6204', '육각볼�
 const tasks: [string, string, number, number?, string?][] = [
   ['OVERDUE', 'DEADLINE', 1, -30, vendors[0]], ['DUE_TODAY', 'APPROVAL_PENDING', 2, 0, vendors[1]], ['DUE_TODAY', 'VENDOR_QUESTION', 1, 0, vendors[1]],
   ['UPCOMING', 'REPLY_ARRIVED', 3, 50, vendors[0]], ['UPCOMING', 'RECOMMENDATION_DONE', 4, 80], ['NO_DUE', 'NEW_PR', 0], ['NO_DUE', 'RECOMMENDATION_IN_PROGRESS', 5], ['NO_DUE', 'HANDOFF_RESULT', 6],
+  ['NO_DUE', 'RECOMMENDATION_FAILED', 4], ['NO_DUE', 'RECOMMENDATION_STOPPED', 5], ['NO_DUE', 'VENDOR_SELECTION_PENDING', 3],
 ]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
 const consents = new Map<string, { includedLines: { rawText: string; itemName: string; requestedQty: string | null; requestedUom: string | null }[]; text: string; consent?: string }>() // 대화와 턴마다 용역 제외 동의
@@ -1554,7 +1555,7 @@ createServer(async (req, res) => {
     const groups: Record<string, unknown[]> = { OVERDUE: [], DUE_TODAY: [], UPCOMING: [], NO_DUE: [] }
     for (const [group, type, i, hours, vendorName] of mode ? [] : tasks) {
       const r = registered[i]
-      groups[group].push({ type, purchaseRequestId: r?.purchaseRequestId ?? 'missing', ...(type !== 'NEW_PR' && { purchaseRequestLineId: r?.lines[0].purchaseRequestLineId ?? 'missing' }), ...(vendorName && { vendorId: '1', vendorName }), ...(hours !== undefined && { dueAt: new Date(Date.now() + hours * 3600_000).toISOString() }), nextAction: type, onHold: type === 'REPLY_ARRIVED' })
+      groups[group].push({ type, purchaseRequestId: r?.purchaseRequestId ?? 'missing', ...(type !== 'NEW_PR' && { purchaseRequestLineId: r?.lines[0].purchaseRequestLineId ?? 'missing' }), ...(vendorName && { vendorId: '1', vendorName }), ...(hours !== undefined && { dueAt: new Date(Date.now() + hours * 3600_000).toISOString() }), nextAction: null, onHold: type === 'REPLY_ARRIVED' })
     }
     return json(200, { data: { groups, asOf }, meta: { partial: mode === 'partial', failedSources: mode === 'partial' ? ['mail_message'] : [] } })
   }
