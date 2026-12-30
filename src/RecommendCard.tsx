@@ -29,6 +29,8 @@ const nameOf = (v: Target) => v.vendorName ?? '업체명 없음'
 
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
+// 품목마다 마지막으로 본 추천. 근거를 조사하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
+const seen = new Map<string, Run>()
 
 export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
@@ -79,8 +81,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         inside.current = !!box.current?.contains(document.activeElement)
         const old = edits.current !== before // 조회하는 동안 고르거나 재확인함
         setRun((now) => {
-          const next = shownOf(runs, now)
-          return old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next
+          const next = shownOf(runs, now ?? seen.get(lineId))
+          return next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next
         })
         if (!old) setSelected(selectedVendorIds)
         setFailed(false)
@@ -116,6 +118,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     return () => stop.abort()
   }, [lineId, changes, tries])
   useEffect(() => { if (tries) onReread() }, [tries])
+  useEffect(() => { if (run?.status === 'DONE') seen.set(lineId, run) }, [run])
   // 다시 읽은 뒤 초점이 있던 버튼이나 칸이 사라졌으면 카드로 옮김. 무엇이 바뀌어 사라졌는지 가리지 않게 그릴 때마다 봄
   useLayoutEffect(() => {
     if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
