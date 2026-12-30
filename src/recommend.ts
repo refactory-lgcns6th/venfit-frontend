@@ -28,6 +28,8 @@ export type Evidence = {
 }
 export type Run = {
   evalRunId: string
+  trigger: string
+  criteria: { criterionKey: string; metaCode?: string | null }[]
   status: string
   result: 'RECOMMENDED' | 'NONE' | 'LOOKUP_FAILED' | null
   noneReason: string | null
@@ -36,6 +38,7 @@ export type Run = {
   isFallbackModel: boolean
   fallbackAckAt: string | null
   vendors: Vendor[]
+  digging?: 'running' | 'stopped' // 이 결과를 두고 근거를 더 조사하는 중이거나 끝까지 하지 못함
 }
 
 const NONE: Record<string, string> = {
@@ -50,9 +53,24 @@ const EXCLUDED: Record<string, string> = {
 }
 const SPEC = { VERIFIED: '모두 일치', PARTIAL: '일부 일치', NOT_MATCHED: '불일치', PENDING: '스펙 검증 보류' }
 
+const DIG = 'EVIDENCE_REQUEST'
+const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
+
+// 근거 조사는 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
+export function shownOf(runs: Run[], now?: Run | null): Run | null {
+  const latest = runs[0] ?? null
+  if (latest?.trigger !== DIG || (latest.status === 'DONE' && latest.result !== 'LOOKUP_FAILED')) return latest
+  const before = runs.slice(1).find((r) => r.status === 'DONE') ?? (now?.status === 'DONE' ? now : undefined)
+  return before ? { ...before, digging: ended(latest) ? 'stopped' : 'running' } : latest
+}
+
+// 추천이 0곳이어도 조사할 수 있음. 후보가 아예 없으면 조사할 업체가 없음
+export const diggable = (run: Run) => run.digging !== 'running' && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
+
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
 export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
+  if (run.trigger === DIG && run.status !== 'DONE') return ended(run) ? { text: '확인 안 된 조건을 끝까지 조사하지 못했어요. 다시 조사해 달라고 할 수 있어요.' } : { text: '확인 안 된 조건을 조사하고 있어요.', wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
@@ -115,11 +133,19 @@ export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendo
   return [...judgments, ...rest].map((j) => {
     const unknown = unknownItems.find((u) => u.criterionKey === j.criterionKey)
     return {
+      criterionKey: j.criterionKey,
       label: (SOURCE[j.criterionSource] ?? '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
       verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
       missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, unknown.needed && `필요한 것: ${unknown.needed}`].filter(Boolean).join(' · '),
     }
   })
+}
+
+// 더 조사해 달라고 할 수 있는 조건. 같은 자료를 보는 조건은 하나로 묶고, 영업 상태는 조사 대상이 아님
+export function unknownsOf(judgments: ReturnType<typeof judgmentsOf>, criteria: Run['criteria']) {
+  const rows = judgments.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ metaCode: criteria.find((c) => c.criterionKey === j.criterionKey)?.metaCode ?? '', label: j.label, text: j.reason ?? j.missing }))
+  const codes = new Set(rows.map((r) => r.metaCode).filter((code) => code && code !== 'business_status'))
+  return [...codes].map((metaCode) => ({ metaCode, items: rows.filter((r) => r.metaCode === metaCode) }))
 }
 
 // 날짜만 있는 값은 오늘이어도 시각으로 바꾸지 않음
@@ -144,6 +170,13 @@ export const findingOf = ({ code, message }: { code: unknown; message: string })
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '추가 후보 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
     : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천 업체를 찾고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
     : { text: message }
+
+export const DIG_NOTE = '품목마다 3번까지 조사할 수 있고, 벤핏이 추천하면서 스스로 조사한 횟수도 포함돼요.'
+export const DIG_LIMIT = '이 품목은 조사 횟수를 모두 써서 더 조사할 수 없어요. 지금까지 확인한 근거로 판단해 주세요.'
+// 조사를 요청하지 못한 이유
+export const digRefusedOf = ({ code, message }: { code: unknown; message: string }): { text: string; lost?: true; recheck?: true } =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '조사 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
+    : { text: code === 'METADATA_LIMIT_REACHED' ? DIG_LIMIT : message }
 
 export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
 

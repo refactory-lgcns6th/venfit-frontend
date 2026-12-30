@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, specOf, stateOf, tradesOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
-const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
+const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
 
 test('삭제된 것이 품목인지 구매요청인지와 시각을 알려 줌', () => {
   const closedAt = '2026-12-29T01:20:00Z'
@@ -108,4 +108,33 @@ test('입고 실적은 먼저 보여 주고, 제조 근거로 보이지 않게 �
   assert.deepEqual(items[1], { name: '리프트 핀 A', role: '제조사', specs: '재질 알루미나', note: '공개된 판매 정보 · 2025년 12월 1일 확인' })
   assert.deepEqual(items[0], { name: '입고 핀', role: undefined, specs: '길이 120mm · 코팅 아니요', note: '우리 회사 입고 실적 · 2026년 11월 기준' })
   assert.deepEqual(summaries, [{ name: '세라믹 핀', specs: '지름 5mm' }])
+})
+
+test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 보여 줌', () => {
+  const dig = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger: 'EVIDENCE_REQUEST', result: null, vendors: [], ...change })
+  const shown = (runs: Run[], now?: Run) => { const r = shownOf(runs, now)!; return [r.evalRunId, r.digging] }
+  assert.deepEqual(shown([dig({ status: 'COLLECTING' })], run()), ['r1', 'running'])
+  assert.deepEqual(shown([dig({ status: 'FAILED' }), run()]), ['r1', 'stopped'])
+  assert.deepEqual(shown([dig({ status: 'DONE', result: 'LOOKUP_FAILED' })], run()), ['r1', 'stopped'])
+  assert.deepEqual(shown([dig({ status: 'DONE', result: 'NONE' })], run({ digging: 'running' })), ['r2', undefined])
+  assert.deepEqual(shown([run({ evalRunId: 'r3', status: 'EVALUATING' })], run()), ['r3', undefined]) // 조사가 아니면 새 실행을 따름
+  assert.match(stateOf(shownOf([dig({ status: 'COLLECTING' })])!)!.text, /조사하고 있어요/) // 새로고침해 앞 추천을 모름
+  assert.equal(shownOf([]), null)
+})
+
+test('추천이 0곳이어도 조사할 수 있고, 후보가 없거나 조사 중이면 할 수 없음', () => {
+  assert.deepEqual([run(), run({ result: 'NONE', vendors: [] }), run({ trigger: 'EVIDENCE_REQUEST', status: 'FAILED' }), run({ digging: 'stopped' })].map(diggable), [true, true, true, true])
+  assert.deepEqual([run({ result: 'NONE', noneReason: 'NO_CANDIDATE' }), run({ digging: 'running' }), run({ status: 'EVALUATING' }), run({ result: 'LOOKUP_FAILED' })].map(diggable), [false, false, false, false])
+})
+
+test('자료로 확인할 수 있는 미확인 조건만 묶어서 조사할 수 있고, 영업 상태는 뺌', () => {
+  const judged = (criterionKey: string, verdict: 'MET' | 'UNKNOWN') => ({ criterionKey, criterionSource: 'BASE', verdict, reason: criterionKey, evidences: [] })
+  const found = { judgments: [judged('A', 'UNKNOWN'), judged('B', 'UNKNOWN'), judged('C', 'MET'), judged('D', 'UNKNOWN'), judged('E', 'UNKNOWN')], unknownItems: [] } as unknown as Evidence
+  const criteria = [{ criterionKey: 'A', metaCode: 'cert' }, { criterionKey: 'B', metaCode: 'cert' }, { criterionKey: 'C', metaCode: 'moq' }, { criterionKey: 'D', metaCode: 'business_status' }, { criterionKey: 'E' }]
+  assert.deepEqual(unknownsOf(judgmentsOf(found, vendor), criteria).map((u) => [u.metaCode, u.items.map((i) => i.text)]), [['cert', ['A', 'B']]])
+})
+
+test('조사 횟수를 다 쓰면 이유를 알리고, 응답을 못 받으면 다시 확인하게 함', () => {
+  assert.match(digRefusedOf({ code: 'METADATA_LIMIT_REACHED', message: '' }).text, /모두 써서/)
+  assert.ok(digRefusedOf({ code: 'NETWORK', message: '' }).lost)
 })

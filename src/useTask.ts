@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type ApiError } from './api'
 
-type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string }
+type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string; callsLeft?: number }
 export type Stuck = { text: string; recheck?: true; lost?: true } // lost면 이미 접수됐을 수도 있음
 type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
@@ -22,6 +22,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
   const [task, setTask] = useState(() => tasks.get(name) as Task<T> | undefined)
   const [stuck, setStuck] = useState<Stuck & { about: T }>() // 어느 대상의 작업이었는지 끝난 뒤에도 앎
   const [checks, setChecks] = useState(0)
+  const [callsLeft, setCallsLeft] = useState(task?.callsLeft) // 접수할 때 남은 조사 횟수. U-045만 줌
 
   useEffect(() => {
     if (!task) return
@@ -34,8 +35,13 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
     }
     const follow = async () => {
       if (!task.taskRunId) {
-        task.taskRunId = (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
-        if (!stop.signal.aborted) onAccepted?.(task.about)
+        const accepted = await api<{ taskRunId: string; metadataCallsRemaining?: number }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })
+        task.taskRunId = accepted.taskRunId
+        task.callsLeft = accepted.metadataCallsRemaining
+        if (!stop.signal.aborted) {
+          setCallsLeft(task.callsLeft)
+          onAccepted?.(task.about)
+        }
       }
       for (;;) {
         const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(task.taskRunId)}`, { signal: signal() })
@@ -59,11 +65,12 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
   }, [task, checks])
 
   return {
-    task, stuck,
+    task, stuck, callsLeft,
     start: (body: unknown, about: T) => {
       const next = { body, about, key: crypto.randomUUID() }
       tasks.set(name, next)
       setStuck(undefined)
+      setCallsLeft(undefined)
       setTask(next)
     },
     recheck: () => {
