@@ -15,6 +15,12 @@ test('해당 품목의 이름으로 묻는 문장을 만듦', () => {
   assert.equal(describe({ ...task, type: 'NEW_PR', purchaseRequestLineId: undefined, vendorName: undefined }, pr).title, '볼트 외 1개')
 })
 
+test('구매요청 전체의 할 일에서는 삭제된 품목을 빼고, 그 품목의 할 일이면 이름을 보여 줌', () => {
+  const some = { ...pr, lines: [{ ...pr.lines[0]!, closedAt: '2026-12-30T00:00:00Z' }, pr.lines[1]!] }
+  assert.equal(describe({ ...task, type: 'NEW_PR', purchaseRequestLineId: undefined, vendorName: undefined }, some).ask, 'PR-1 베어링 구매요청 내용을 보여 주세요')
+  assert.equal(describe({ ...task, purchaseRequestLineId: 'a' }, some).title, '볼트 · 한빛정밀')
+})
+
 test('구매요청을 불러오지 못하면 묻는 문장을 만들지 않음', () => {
   assert.equal(describe(task, null).ask, null)
   assert.equal(describe({ ...task, purchaseRequestLineId: 'x' }, pr).ask, undefined)
