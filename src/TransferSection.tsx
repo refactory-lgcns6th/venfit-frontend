@@ -7,7 +7,7 @@ import { unsure } from './mail'
 import { excludedOf, type Targets } from './select'
 import { ReceiptForm } from './ReceiptForm'
 import { ResendForm } from './ResendForm'
-import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
+import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
@@ -82,15 +82,26 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
   }, unsettledOf)
 
   // U-129. 접수되지 않았거나 다르게 접수된 업체, 그사이 새 견적을 보낸 업체로 새 목록을 만듦. 만들기만 하고 보내지 않음
-  const prepare = (t: Transfer) => run('다시 보낼 견적을 준비하고 있어요.', t, async (path) => {
+  const prepare = (t: Transfer) => run('보낼 견적을 준비하고 있어요.', t, async (path) => {
     const found = await api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`)
     const { targets } = await api<Pick<Targets, 'targets'>>('PATCH', path, { body: { excluded: t.status === 'REPLY_REVIEW_WAIT' ? keptOut(found) : [] }, ifMatch: found.payloadHash }) // 새 회신만 기다리는 전송은 앞서 뺀 업체를 되돌리지 않음
-    return targets.length ? '목록을 새로 준비했어요. 아직 보내지 않았어요.' : '다시 보낼 수 있는 견적이 없어요. 업체가 새로 보낸 견적이 있으면 회신에서 금액과 납기를 먼저 확인해 주세요.'
+    return targets.length ? '목록을 새로 준비했어요. 아직 보내지 않았어요.' : '보낼 수 있는 견적이 없어요. 업체가 새로 보낸 견적이 있으면 회신에서 금액과 납기를 먼저 확인해 주세요.'
   }, unsentOf)
   const exclude = (t: Transfer, found: Targets, out: { rfqVendorId: string; reason: string }) => run('저장하고 있어요.', t, async (path) => {
     await api('PATCH', path, { body: { excluded: [...keptOut(found), out] }, ifMatch: found.payloadHash })
     return '보낼 목록에서 뺐어요.'
   }, unsentOf)
+
+  // U-130. 목록만 만들고 보내지 않음. 앞선 전송은 그대로 두고 새 전송이 생겨 전부 다시 읽음
+  const add = (rfqVendorId: string) => run('추가로 보낼 목록을 만들고 있어요.', list![0], async () => {
+    const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-drafts`
+    try {
+      await api('POST', path, { body: { rfqVendorIds: [rfqVendorId] }, idempotencyKey: keyFor(keys, path + rfqVendorId + list!.length) })
+    } finally {
+      setTries((n) => n + 1)
+    }
+    return '추가로 보낼 목록을 만들었어요. 아직 보내지 않았어요.'
+  }, unaddedOf)
 
   // U-131
   const send = (t: Transfer, { versionNo, payloadHash }: Targets) => run('ERP로 보내고 있어요.', t, async (path) => {
@@ -99,6 +110,8 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return resentOf(status)
   }, unsentOf)
 
+  const active = list?.some((t) => !['DONE', 'CLOSED'].includes(t.status)) ?? false
+  const addable = active || !list ? [] : addableOf(list)
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
       <h3 id={id}>ERP 전송 결과</h3>
@@ -110,7 +123,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
       {stale && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
-      {!!list?.length && <AfterQuotes lineId={lineId} latest={list[0].draftId} round={round} active={list.some((t) => !['DONE', 'CLOSED'].includes(t.status))} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
+      {!!list?.length && <AfterQuotes lineId={lineId} latest={list[0].draftId} round={round} active={active} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
+      {!!addable.length && (
+        <div>
+          <p>ERP 거래처로 등록되지 않아 보내지 않은 업체가 있어요. 그사이 등록됐으면 추가로 보낼 수 있어요.</p>
+          {addable.map((v) => <p key={v.rfqVendorId}><button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void add(v.rfqVendorId)}>{v.vendorName} 추가로 보낼 목록 만들기</button></p>)}
+        </div>
+      )}
       {list?.map((t, i) => (
         <div key={t.draftId}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>
