@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
 import { TradeHistory } from './TradeHistory'
+import { VendorDetail } from './VendorDetail'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, type Evidence, type Vendor } from './recommend'
 
 type Props = { lineId: string; evalRunId: string; vendor: Vendor; onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
@@ -106,6 +107,7 @@ export function EvidencePanel({ lineId, evalRunId, vendor, onGone, onClose, onSi
             </section>
           </>
         )}
+        {!gone && <VendorDetail vendorId={vendor.vendorId} onSignedOut={onSignedOut} />}
         {!gone && <TradeHistory lineId={lineId} vendorId={vendor.vendorId} onSignedOut={onSignedOut} />}
         <p className="note">현재 단가, 납기, 공급 가능 수량은 견적요청으로 확인해요.</p>
       </div>

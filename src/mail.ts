@@ -1,10 +1,24 @@
 import type { ApiError } from './api'
+import { day, NAMES, won } from './quote.ts'
+import type { Stuck } from './useTask'
+
+// U-052의 legalReview
+export type Review = {
+  reviewRating: string
+  reasonText: string
+  requiresRiskAck: boolean
+  facts: { name: string; value: string }[]
+  revisionSuggestion?: string | null
+  missingInfo: string[]
+  legalRefs: { legalChunkId: string; articleNo: string | null; docTitle: string; docVersion: string; effectiveDate: string | null; sourceUrl: string | null; excerpt: string }[]
+}
 
 // U-052
 export type Mail = {
   draftVersionId: string
+  kind: string
   versionNo: number
-  payloadHash: string
+  payloadHash: string | null // 아직 쓰지 않은 초안에는 없음
   to: string[]
   recipientCheck: string | null
   subject: string
@@ -17,6 +31,8 @@ export type Mail = {
   isFallbackModel: boolean
   fallbackAckAt: string | null
   approvals: { decision: string; approvedPayloadHash: string }[]
+  priceCutRequested: boolean
+  legalReview: Review | null
 }
 
 // U-117의 발송 이력
@@ -26,14 +42,14 @@ export type Send = { executionId: string; approvalId: string; status: string; ex
 export type Found = { sent?: boolean; sentAt: string; messageId: string; closed: boolean; note: string }
 
 // 고치는 중인 값. base는 고치기 시작한 판
-export type Edit = { base: string; to: string; subject: string; body: string }
+export type Edit = { base: string | null; to: string; subject: string; body: string }
 
 export const editOf = (m: Mail): Edit => ({ base: m.payloadHash, to: m.to[0] ?? '', subject: m.subject, body: m.body })
 
 // 응답을 못 받았어도 저장됐는지 앎
 export const isSaved = (m: Mail, e: Edit) => m.payloadHash !== e.base && (m.to[0] ?? '') === e.to && m.subject === e.subject && m.body === e.body
 
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   WRITING: '작성 중', CONDITION_WAIT: '조건 확인 대기', LEGAL_REVIEW: '법률 검토 중', ACK_WAIT: '사유 확인 대기', APPROVAL_WAIT: '승인 대기', HOLD: '보류', EXECUTING: '발송 중', DONE: '발송 완료', CLOSED: '종료', SUPERSEDED: '새 초안으로 바뀜',
 }
 const FIELD: Record<string, string> = { to: '받는 사람', subject: '제목', body: '본문', attachments: '첨부' }
@@ -45,10 +61,13 @@ const RECIPIENT: Record<string, string> = {
 
 export const notSent = (status: string) => ['FAILED', 'REJECTED', 'NOT_PROCESSED'].includes(status)
 
+// 통지 메일은 ERP에서 견적요청을 취소하기 전에만 나감
+export const unsentOfKind = (kind?: string) => kind === 'NOTICE_MAIL' ? ' ERP에서 견적요청을 이미 취소했다면 이 메일은 보낼 수 없어요. ERP에서 견적요청 상태를 확인해 주세요.' : ''
+
 // U-054의 status. 보내지 못한 것이 확실할 때만 다시 승인하게 함
-export const sentOf = (status: string) =>
+export const sentOf = (status: string, kind?: string) =>
   status === 'SUCCEEDED' ? { text: '승인했어요. 메일을 보냈어요.' }
-    : notSent(status) ? { text: '메일을 보내지 못했어요.', error: true }
+    : notSent(status) ? { text: `메일을 보내지 못했어요.${unsentOfKind(kind)}`, error: true }
       : { text: '승인했지만 메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.' }
 
 // U-058의 status
@@ -90,6 +109,10 @@ const REFUSED: Record<string, string> = {
   RECIPIENT_NOT_ALLOWED: '보낼 수 없는 주소라 보내지 않았어요. 받는 사람을 확인해 주세요.',
   BUYER_HOLD: '보류 중인 업무라 보내지 않았어요. 재개한 뒤 다시 승인해 주세요.',
   LINE_CLOSED: '끝난 업무라 보내지 않았어요.',
+  LEGAL_REVIEW_REQUIRED: '법률 근거를 아직 검토하지 않아 보내지 않았어요.',
+  LEGAL_ACK_REQUIRED: '검토 결과의 사유를 아직 확인하지 않아 보내지 않았어요.',
+  TARGET_NOT_APPROVED: '협상 목표가 바뀌었거나 협상이 끝나서 보내지 않았어요.',
+  SEND_LIMIT_REACHED: '이 업체에 보낼 수 있는 횟수를 모두 써서 보내지 않았어요.',
   ERP_NOT_READY: 'ERP에서 구매요청이 아직 승인되지 않아 메일을 보내지 않았어요. ERP 승인이 끝나면 이 메일을 다시 승인해 주세요.',
 }
 export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
@@ -103,20 +126,53 @@ export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => 
 
 export function noticeOf(m: Mail) {
   const unsent = !['EXECUTING', 'DONE', 'CLOSED', 'SUPERSEDED'].includes(m.status)
+  const hold = m.kind === 'NOTICE_MAIL' ? null : m.holdReason // 보류한 채 삭제돼도 통지 메일은 보낼 수 있음
   const needsAck = unsent && m.isFallbackModel && !m.fallbackAckAt
   return {
     status: STATUS[m.status] ?? '확인 안 됨',
     unsent,
     waiting: m.status === 'EXECUTING',
     needsAck,
+    hold,
     rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
     rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
-    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck,
-    editable: ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
+    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !hold && !needsAck && !(m.priceCutRequested && !m.legalReview),
+    empty: !m.payloadHash,
+    editable: !!m.payloadHash && ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음
-    recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? '등록된 업체 주소가 없어요. 받는 사람을 넣어야 보낼 수 있어요.' : RECIPIENT[m.recipientCheck ?? ''],
+    recipient: !unsent ? undefined : !m.to.length && m.recipientCheck !== 'VENDOR_NOT_REGISTERED' ? `${m.recipientCheck === 'CHECK_FAILED' ? 'ERP에 등록된 업체 주소를 확인하지 못했어요.' : '등록된 업체 주소가 없어요.'} 받는 사람을 넣어야 보낼 수 있어요.` : RECIPIENT[m.recipientCheck ?? ''],
     uncertain: unsent && m.recipientCheck === 'CHECK_FAILED',
     reapproval: m.needsReapproval ? `승인한 뒤 내용이 바뀌어 다시 승인해야 해요.${m.changesFromLastApproved?.length ? ` 바뀐 곳: ${m.changesFromLastApproved.map((f) => FIELD[f] ?? f).join(', ')}` : ''}` : undefined,
     fallback: !m.isFallbackModel ? undefined : m.fallbackAckAt ? '대체 모델이 쓴 초안이에요. 담당자가 내용을 확인했어요.' : `대체 모델이 쓴 초안이에요.${unsent ? ' 승인하기 전에 내용을 확인해야 해요.' : ''}`,
   }
 }
+
+const RATING: Record<string, string> = { OK: '문제를 찾지 못했어요', CAUTION: '주의할 점이 있어요', RISK: '위험할 수 있어요', UNDETERMINED: '근거가 부족해 판단하지 못했어요' }
+
+// U-079, U-080. 고치면 새 판이 돼 검토도 다시 받음
+export function legalOf(m: Mail) {
+  const unsent = ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status)
+  const review = m.legalReview
+  return {
+    shown: !!review || (m.priceCutRequested && unsent),
+    review,
+    rating: review && (RATING[review.reviewRating] ?? '확인 안 됨'),
+    asking: unsent && m.priceCutRequested && !review,
+    elsewhere: m.status === 'LEGAL_REVIEW' && !review, // 다른 화면에서 요청했거나 검토가 멈췄을 수 있음
+    needsAck: m.status === 'ACK_WAIT' && !!review?.requiresRiskAck,
+    acked: !!review?.requiresRiskAck && ['APPROVAL_WAIT', 'EXECUTING', 'DONE'].includes(m.status), // 확인한 시각은 응답에 없음
+  }
+}
+
+const FACTS: Record<string, string> = { ...NAMES, targetAmount: '목표 금액', targetDeliveryDate: '목표 납기일', targetLeadDays: '목표 납기 일수' }
+export const factsOf = (facts: Review['facts']) => facts.map(({ name, value }) => ({
+  label: FACTS[name] ?? name,
+  value: /Amount$|^unitPrice$/.test(name) ? won(value) : /Date$/.test(name) ? day(value) : /Days$/.test(name) ? `${value}일` : name === 'quotedQty' ? Number(value).toLocaleString('ko-KR') : value,
+}))
+
+const LEGAL_REFUSED: Record<string, string> = {
+  NO_PRICE_CUT_REQUEST: '단가를 낮춰 달라는 내용이 없어서 법률 근거를 검토하지 않아도 돼요.',
+  VERSION_MISMATCH: '그사이 메일이 바뀌었어요. 지금 내용을 확인해 주세요.',
+}
+export const legalRefusedOf = (e: { code: unknown; message: string }): Stuck =>
+  typeof e.code !== 'string' || e.code === 'NETWORK' || e.code === 'UNKNOWN' ? { text: '검토 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: LEGAL_REFUSED[e.code] ?? e.message }

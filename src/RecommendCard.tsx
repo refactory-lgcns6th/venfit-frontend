@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
+import { ComparePanel } from './ComparePanel'
 import { EvidencePanel } from './EvidencePanel'
+import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
+import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
-import { rejectedOf, repliedTo, underway, type Rfq } from './rfq'
+import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
 
 type Props = {
@@ -36,8 +39,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const [pending, setPending] = useState<Pending[]>([]) // 아직 저장하지 못한 것. 누른 순서대로임
   const [refused, setRefused] = useState<string[]>([])
   const [shown, setShown] = useState<{ evalRunId: string; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
-  const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string }>() // 메일을 보는 업체
+  const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string; what?: string }>() // 메일을 보는 업체
   const [replies, setReplies] = useState<{ rfqId: string; rfqVendorId: string; name: string }>() // 회신을 보는 업체
+  const [comparing, setComparing] = useState(false)
+  const [extending, setExtending] = useState(false)
+  const [asked, setAsked] = useState<string>() // 방금 재문의 초안을 만든 업체
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [rfq, setRfq] = useState<Rfq | null>() // 없으면 아직 조회하지 못함, null이면 만든 견적요청이 없음
   const [rfqFailed, setRfqFailed] = useState(false)
@@ -47,6 +53,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
+  const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
 
   useEffect(() => {
@@ -59,6 +66,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     const onError = (show: (failed: boolean) => void) => (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      inside.current = !!box.current?.contains(document.activeElement)
       show(true)
     }
     void ready.then(() => {
@@ -66,6 +74,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
       ({ runs, selectedVendorIds }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         const next = runs[0] ?? null
         const old = edits.current !== before // 조회하는 동안 고르거나 재확인함
         setRun((now) => old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
@@ -89,6 +98,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       return api<{ rfq: Rfq | null; closedReason?: string; closedAt?: string }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })
     }).then(
       ({ rfq, ...line }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         setClosed(closedOf(line))
         setRfq(answered.current.slice(known).reduce(repliedTo, rfq))
         setRfqFailed(false)
@@ -101,6 +111,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     })
     return () => stop.abort()
   }, [lineId, changes, tries])
+  // 다시 읽은 뒤 초점이 있던 버튼이나 칸이 사라졌으면 카드로 옮김. 무엇이 바뀌어 사라졌는지 가리지 않게 그릴 때마다 봄
+  useLayoutEffect(() => {
+    if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
+    inside.current = false
+  })
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
@@ -167,6 +182,14 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     },
     onSignedOut,
   })
+  // U-074
+  const reinquiry = useTask<string>(`${path}/reinquiries`, {
+    unsure: '재문의 메일 초안을 다 썼는지 확인하지 못했어요.',
+    halted: '재문의 메일 초안을 끝까지 쓰지 못했어요. 다시 만들어 주세요.',
+    refusedOf: reinquiryRefusedOf,
+    onEnd: (done) => { setAsked(done); reload() },
+    onSignedOut,
+  })
   const begin = () => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
@@ -182,6 +205,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     setDrafted(undefined) // 다시 읽은 뒤에는 서버가 알려 준 상태를 따름
     more.recheck()
     draft.recheck()
+    reinquiry.recheck()
     setTries((n) => n + 1)
   }
 
@@ -198,8 +222,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const missing = (id: number) => !run?.vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
-  const replyLink = (v: (typeof sent)[number]) => v.mailed && <> <button type="button" className="link" aria-label={`${v.name} 회신 보기`} aria-haspopup="dialog" onClick={() => setReplies({ rfqId: rfq!.rfqId, rfqVendorId: v.rfqVendorId, name: v.name })}>회신 보기</button></>
+  const replyLink = (v: (typeof sent)[number]) => v.mailed && <> <button type="button" className="link" aria-label={`${v.name} 회신 보기`} aria-haspopup="dialog" onClick={() => { setAsked(undefined); setReplies({ rfqId: rfq!.rfqId, rfqVendorId: v.rfqVendorId, name: v.name }) }}>회신 보기</button></>
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
+  const askLink = ({ vendorId, name, followUps }: (typeof sent)[number]) => followUps.map((f) => <span key={f.what}> <button type="button" className="link" aria-label={`${name} ${f.what} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId: f.draftId, what: f.what })}>{f.what} 메일 보기</button></span>)
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined)
   const state = closed && outcome?.wait ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없음
   const excluded = run && excludedOf(run)
@@ -231,7 +256,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
                         choose(v, e.target.checked)
                       }} /></label></td>
                     )}
-                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}{mailLink(going)}{replyLink(going)}</span>}</th>
+                    <th scope="row">{v.rank !== null && <span className="rank">{v.rank}위</span>}{nameOf(v)}<span>{v.isExistingSupplier ? '기존 거래처' : '신규 업체'}{v.erpTradingStatus === 'UNREGISTERED' && ' · ERP 미등록'}</span>{going && <span className="going">{going.text}{mailLink(going)}{replyLink(going)}{askLink(going)}</span>}</th>
                     <td>{spec.text}{spec.sub && <span>{spec.sub}</span>}</td>
                     <td>{judged.text}{judged.sub && <span>{judged.sub}</span>}</td>
                     <td className="why">{v.reason} <button type="button" className="link" aria-label={`${nameOf(v)} 근거 보기`} aria-haspopup="dialog" onClick={() => setShown({ evalRunId: run.evalRunId, vendor: v })}>근거 보기</button></td>
@@ -244,7 +269,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       )}
       {pickable && (
         <div role="status">
-          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
+          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
           {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
         </div>
       )}
@@ -254,7 +279,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
           choose(v, false)
         }}>대상에서 빼기</button></p>
       ))}
-      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}</span>)}</p>}
+      {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}{askLink(v)}</span>)}</p>}
+      {sent.some((v) => v.replied) && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setComparing(true)}>견적 비교하기</button>}
+      {!readOnly && !closed && !!extendable(rfq).length && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setExtending(true)}>회신 기한 늘리기</button>}
+      {/* 삭제로 끝난 업무는 대화가 읽기 전용이 되지만 통지 메일은 보낼 수 있음 */}
+      {closed && rfq && !!noticesOf(rfq).length && <NoticeSection empNo={empNo} rfq={rfq} busy={rfqBusy} onOpen={(m) => setMail({ ...m, what: '통지' })} onChanged={reload} onSignedOut={onSignedOut} />}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
         <RfqForm lineId={lineId} rfq={rfq} vendorIds={chosen} locked={busy || rfqBusy || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />
       )}
@@ -264,6 +293,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && !hidden && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && !hidden && <p className="err">{draft.stuck.text}</p>}
+        {reinquiry.stuck && !hidden && <p className="err">{sent.find((v) => v.rfqVendorId === reinquiry.stuck!.about)?.name ?? '업체'}: {reinquiry.stuck.text}</p>}
         {rfqFailed && !hidden && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
@@ -278,8 +308,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {run && choosable(run) && run.hasMore && !readOnly && !closed && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
-      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
-      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly} closed={closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
+      {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
+      {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
         box.current!.focus({ preventScroll: true }) // 곧 메일 보기 버튼이 사라짐
         setDrafted((d) => { // 뺀 업체만 늦게 나오는 초안으로 보지 않음
           const vendorIds = d?.vendorIds.filter((id) => id !== mail.vendorId)
@@ -290,9 +320,19 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
         setMail(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {replies && <ReplyPanel {...replies} empNo={empNo} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
+      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
+        reload() // 그사이 온 회신과 견적이 표에도 나오게 함
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
+      {comparing && <ComparePanel empNo={empNo} lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
+        setComparing(false)
+        reload()
+        if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
+      {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {
+        setExtending(false)
+        if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {shown && <EvidencePanel lineId={lineId} {...shown} onGone={reload} onClose={() => {
         setShown(undefined)

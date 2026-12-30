@@ -7,17 +7,20 @@ type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
   halted: string // 끝까지 하지 못함
   refusedOf: (e: ApiError) => Stuck
+  onAccepted?: (about: T) => void // 접수됨
   onEnd: (done?: T) => void // 끝까지 했을 때만 값이 있음
   onSignedOut: () => void
+  scope?: string // 같은 경로에서도 따로 볼 작업의 이름
 }
 
-// API 경로마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
+// API 경로와 scope마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
 const tasks = new Map<string, Task<unknown>>()
 
 // 접수만 하고 결과는 U-116으로 확인하는 작업. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
-export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onSignedOut }: Options<T>) {
-  const [task, setTask] = useState(() => tasks.get(path) as Task<T> | undefined)
-  const [stuck, setStuck] = useState<Stuck>()
+export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut, scope = '' }: Options<T>) {
+  const name = `${path} ${scope}`
+  const [task, setTask] = useState(() => tasks.get(name) as Task<T> | undefined)
+  const [stuck, setStuck] = useState<Stuck & { about: T }>() // 어느 대상의 작업이었는지 끝난 뒤에도 앎
   const [checks, setChecks] = useState(0)
 
   useEffect(() => {
@@ -25,17 +28,20 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onS
     const stop = new AbortController()
     const signal = () => AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])
     const end = (done?: T) => {
-      tasks.delete(path)
+      tasks.delete(name)
       setTask(undefined)
       onEnd(done)
     }
     const follow = async () => {
-      task.taskRunId ??= (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
+      if (!task.taskRunId) {
+        task.taskRunId = (await api<{ taskRunId: string }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })).taskRunId
+        if (!stop.signal.aborted) onAccepted?.(task.about)
+      }
       for (;;) {
         const { status } = await api<{ status: string }>('GET', `/operations/${encodeURIComponent(task.taskRunId)}`, { signal: signal() })
         if (status === 'DONE') return end(task.about)
         if (status !== 'PENDING' && status !== 'RUNNING') {
-          setStuck({ text: halted })
+          setStuck({ text: halted, about: task.about })
           return end()
         }
         await new Promise((r) => setTimeout(r, 2000))
@@ -46,7 +52,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onS
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const next: Stuck = task.taskRunId ? { text: unsure, recheck: true, lost: e.code === 'NOT_FOUND' ? undefined : true } : refusedOf(e)
-      setStuck(next)
+      setStuck({ ...next, about: task.about })
       if (!next.lost) end()
     })
     return () => stop.abort()
@@ -56,7 +62,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onEnd, onS
     task, stuck,
     start: (body: unknown, about: T) => {
       const next = { body, about, key: crypto.randomUUID() }
-      tasks.set(path, next)
+      tasks.set(name, next)
       setStuck(undefined)
       setTask(next)
     },

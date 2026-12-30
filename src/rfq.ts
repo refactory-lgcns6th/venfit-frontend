@@ -1,4 +1,6 @@
 import type { ApiError } from './api'
+import { STATUS as MAIL_STATUS } from './mail.ts'
+import { receivedOf } from './reply.ts'
 import type { Stuck } from './useTask'
 
 // U-022의 rfq. 형식은 U-051과 같음
@@ -6,10 +8,10 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { rfqVendorId: string; needsBuyerReply: boolean; vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
+  vendors: { rfqVendorId: string; needsBuyerReply: boolean; vendorId: number; vendorName: string | null; status: string; replyDeadline?: string | null; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   DRAFT_APPROVAL_WAIT: '초안 승인 대기', SEND_HOLD: '발송 보류', SEND_RESULT_WAIT: '발송 결과 대기', REPLY_WAIT: '회신 대기', REPLY_CHECK_WAIT: '회신 확인 대기',
   REPLIED_NO_QUOTE: '회신 있음 · 견적 대기', QUOTE_REVIEW: '견적 검토 중', NEGOTIATING: '협상 중', QUOTED: '견적 확보', NO_REPLY: '미회신', DECLINED: '견적 거절', DEADLINE_DECISION_WAIT: '마감 처리 결정 대기', ENDED: '업무 종료',
 }
@@ -23,9 +25,14 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     name: v.vendorName ?? '업체명 없음',
     text: (removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중') + (v.needsBuyerReply ? ' · 답변 필요' : ''), // 메일을 거절해도 업체 상태는 그대로임
     draftId: draft?.draftId,
+    followUps: Object.entries({ REINQUIRY_MAIL: '재문의', NEGOTIATION_MAIL: '협상' }).flatMap(([kind, what]) => {
+      const last = v.drafts.findLast((d) => d.kind === kind && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+      return last ? [{ draftId: last.draftId, what, unsent: !['EXECUTING', 'DONE'].includes(last.status) }] : []
+    }),
     rfqVendorId: v.rfqVendorId,
     needsReply: v.needsBuyerReply,
     unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
+    replied: !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_WAIT', 'NO_REPLY', 'DECLINED'].includes(v.status), // 견적이 있는지는 비교표를 만들 때 서버가 확인함
     mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt) || !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'ENDED'].includes(v.status), // 발송 결과를 확인하지 못했어도 회신이 올 수 있음
     removable,
   }
@@ -40,6 +47,8 @@ export type Typed = { deadline?: string; deliveryPlace?: string; paymentTerms?: 
 
 export const dateOf = (at: string | Date) => new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 
+export const endOf = (date: string) => `${date}T23:59:59+09:00` // 고른 날이 끝날 때까지
+
 // 고치지 않은 칸은 저장된 값. 초안을 다시 만들면 백엔드가 구매 조건을 통째로 바꾸므로 빈 값으로 덮어쓰지 않게 함
 export function valuesOf(rfq: Rfq | null, typed: Typed, now = new Date()) {
   // 업체를 고르기만 해도 백엔드가 기본 기한을 넣음. 담당자가 정한 기한만 다시 보여 줌
@@ -49,7 +58,7 @@ export function valuesOf(rfq: Rfq | null, typed: Typed, now = new Date()) {
 
 export function bodyOf(rfq: Rfq | null, vendorIds: number[], { deadline, deliveryPlace, paymentTerms }: Required<Typed>) {
   const conditions = { deliveryPlace: deliveryPlace.trim() || undefined, paymentTerms: paymentTerms.trim() || undefined }
-  return { vendorIds, replyDeadline: `${deadline}T23:59:59+09:00`, ...(!sentAny(rfq) && { conditions }) } // 고른 날이 끝날 때까지
+  return { vendorIds, replyDeadline: endOf(deadline), ...(!sentAny(rfq) && { conditions }) }
 }
 
 const REFUSED: Record<string, string> = {
@@ -59,5 +68,44 @@ const REFUSED: Record<string, string> = {
   LINE_CLOSED: '끝난 업무라 견적요청을 만들 수 없어요.',
 }
 // 시간 초과는 ApiError가 아니라 code가 문자열이 아님
-export const rejectedOf = ({ code, message }: Pick<ApiError, 'message'> & { code: unknown }): Stuck =>
-  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '초안 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: REFUSED[code] ?? message }
+type Refused = Pick<ApiError, 'message'> & { code: unknown }
+const refusal = (texts: Record<string, string>, { code, message }: Refused): Stuck =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '초안 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true } : { text: texts[code] ?? message }
+export const rejectedOf = (e: Refused) => refusal(REFUSED, e)
+
+// U-063. 메일을 보냈고 끝나지 않은 업체만 기한을 늘릴 수 있음
+export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors ?? []).filter((v) => v.status !== 'ENDED' && v.status !== 'REMOVED' && v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const late = !!v.replyDeadline && new Date(v.replyDeadline) <= now
+  return {
+    rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', deadline: v.replyDeadline ?? undefined,
+    text: `${STATUS[v.status] ?? '진행 중'} · ${v.replyDeadline ? `${receivedOf(v.replyDeadline)}까지${late ? ' · 기한 지남' : ''}` : '회신 기한 없음'}`,
+    overdue: late && ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 기한이 지났는데 회신이 없음
+  }
+})
+
+// 새 기한은 지금과 고른 업체의 기한보다 모두 뒤여야 함
+export function earliestDay(deadlines: (string | undefined)[], now = new Date()) {
+  const last = Math.max(now.getTime(), ...deadlines.map((d) => d ? Date.parse(d) : 0))
+  const day = dateOf(new Date(last))
+  return Date.parse(endOf(day)) > last ? day : dateOf(new Date(last + 86400_000))
+}
+
+// U-125. 견적요청을 보낸 업체와 그 업체의 통지 메일. 쓰다 멈췄거나 거절한 초안은 다시 쓸 수 있음
+export const noticesOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const draft = v.drafts.findLast((d) => d.kind === 'NOTICE_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+  return { rfqVendorId: v.rfqVendorId, vendorId: v.vendorId, name: v.vendorName ?? '업체명 없음', draftId: draft?.draftId, pickable: !draft || draft.status === 'WRITING', text: draft?.status === 'WRITING' ? '초안 미완성' : MAIL_STATUS[draft?.status ?? ''] ?? '확인 안 됨' }
+})
+const NOTICE_REFUSED: Record<string, string> = {
+  VENDOR_NOT_ELIGIBLE: '고른 업체 중에 견적요청을 보내지 않은 곳이 있어 초안을 만들지 않았어요.',
+  ALREADY_SENT: '고른 업체 중에 통지 메일의 발송 결과를 확인하고 있는 곳이 있어 초안을 만들지 않았어요.',
+}
+export const noticeRefusedOf = (e: Refused) => refusal(NOTICE_REFUSED, e)
+
+// U-074
+const REINQUIRY_REFUSED: Record<string, string> = {
+  SEND_LIMIT_REACHED: '이 업체에 재문의 메일을 보낼 수 있는 횟수를 모두 썼어요.',
+  ALREADY_SENT: '이 업체에 보낸 재문의 메일의 발송 결과를 확인하고 있어요. 확인된 뒤에 다시 만들어 주세요.',
+  VENDOR_NOT_ELIGIBLE: '회신을 받은 업체에만 다시 물어볼 수 있어요.',
+  ALREADY_SELECTED: '이미 업체를 선정한 품목이라 다시 물어볼 수 없어요.',
+}
+export const reinquiryRefusedOf = (e: Refused) => refusal(REINQUIRY_REFUSED, e)

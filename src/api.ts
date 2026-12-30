@@ -38,7 +38,7 @@ const TEXT: Record<string, string> = {
   ALREADY_SENT: '이미 보냈거나 발송 결과를 확인하고 있는 메일이 있어요. 지금 표시된 상태를 확인해 주세요.',
   LINE_CLOSED: '끝난 업무라 처리하지 않았어요.',
   MISSING_REQUIRED: '등록에 필요한 내용이 빠졌거나 확인되지 않은 품목이 있어요. 품목마다 표시된 내용을 확인해 주세요.',
-  EVIDENCE_REQUIRED: '확인한 근거를 10자 이상 써 주세요.',
+  EVIDENCE_REQUIRED: '확인한 근거가 부족해요. 더 자세히 써 주세요.',
   REASON_REQUIRED: '사유를 써 주세요.',
   ITEM_NOT_FOUND: 'ERP에서 이 품목을 찾지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
   ITEM_AMBIGUOUS: 'ERP에 품목코드가 같은 품목이 여러 건이라 정하지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
@@ -56,7 +56,7 @@ type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | str
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal, redirect }: Options) {
   const headers: Record<string, string> = { Accept: accept }

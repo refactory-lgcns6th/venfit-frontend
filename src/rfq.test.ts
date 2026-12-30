@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -55,4 +55,50 @@ test('접수됐는지 모를 때만 같은 요청으로 다시 확인함', () =>
 
 test('회신을 확인하지 못한 업체를 회신을 기다리는 업체와 구분함', () => {
   assert.deepEqual(underway(rfq(vendor(1, 'REPLY_CHECK_WAIT'), vendor(2, 'REPLY_WAIT'))).map((v) => v.unsure), [true, false])
+})
+
+test('회신을 받았을 수 있는 업체가 있을 때만 견적을 비교함', () => {
+  const replied = (status: string) => underway(rfq(vendor(1, status))).some((v) => v.replied)
+  for (const status of ['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_WAIT', 'NO_REPLY', 'DECLINED']) assert.equal(replied(status), false, status)
+  for (const status of ['REPLY_CHECK_WAIT', 'REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'QUOTED', 'NEGOTIATING', 'DEADLINE_DECISION_WAIT', 'ENDED']) assert.equal(replied(status), true, status)
+})
+
+test('메일을 보냈고 끝나지 않은 업체만 회신 기한을 늘리고, 기한이 지나도록 회신이 없는 업체를 구분함', () => {
+  const sent = '2026-12-20T00:00:00Z'
+  const late = '2026-12-27T14:59:59Z'
+  const list = extendable(rfq({ ...vendor(1, 'NO_REPLY', sent), replyDeadline: late }, { ...vendor(2, 'QUOTED', sent), replyDeadline: late }, vendor(3, 'REPLY_WAIT', sent), vendor(4, 'DRAFT_APPROVAL_WAIT'), vendor(5, 'ENDED', sent), vendor(6, 'REMOVED', sent)), now)
+  assert.deepEqual(list.map((v) => [v.rfqVendorId, v.overdue]), [['rv1', true], ['rv2', false], ['rv3', false]])
+  assert.match(list[0].text, /^미회신 · 2026년 12월 27일.*까지 · 기한 지남$/)
+  assert.equal(list[2].text, '회신 대기 · 회신 기한 없음')
+  assert.deepEqual(extendable(null), [])
+})
+
+test('새 회신 기한은 지금과 고른 업체의 기한보다 모두 뒤인 첫날부터 고름', () => {
+  assert.equal(earliestDay([], now), '2026-12-28')
+  assert.equal(earliestDay([undefined, '2027-01-04T14:59:59Z', '2027-01-02T14:59:59Z'], now), '2027-01-05') // 그날이 끝날 때가 기한이면 다음 날부터
+  assert.equal(earliestDay(['2027-01-04T03:00:00Z'], now), '2027-01-04')
+})
+
+test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 만 초안만 다시 쓰게 함', () => {
+  const sent = '2026-12-20T00:00:00Z'
+  const notified = (vendorId: number, status: string) => { const v = vendor(vendorId, 'ENDED', sent); return { ...v, drafts: [...v.drafts, { draftId: `n${vendorId}`, kind: 'NOTICE_MAIL', status, sentAt: null }] } }
+  const list = noticesOf(rfq(vendor(1, 'ENDED', sent), vendor(2, 'ENDED'), notified(3, 'WRITING'), notified(4, 'APPROVAL_WAIT'), notified(5, 'DONE')))
+  assert.deepEqual(list.map((v) => [v.vendorId, v.draftId, v.pickable, v.draftId && v.text]), [[1, undefined, true, undefined], [3, 'n3', true, '초안 미완성'], [4, 'n4', false, '승인 대기'], [5, 'n5', false, '발송 완료']])
+  assert.equal(noticeRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
+  assert.match(noticeRefusedOf({ code: 'ALREADY_SENT', message: '서버 문장' }).text, /^고른 업체 중에/)
+  assert.equal(noticeRefusedOf({ code: 'REASON_REQUIRED', message: '사유를 써 주세요.' }).text, '사유를 써 주세요.')
+})
+
+test('재문의와 협상 메일을 따로 열고, 보내기 전인지 앎', () => {
+  const v = vendor(1, 'NEGOTIATING', '2026-12-20T00:00:00Z')
+  const drafts = [...v.drafts, { draftId: 'a', kind: 'REINQUIRY_MAIL', status: 'DONE', sentAt: null }, { draftId: 'n', kind: 'NEGOTIATION_MAIL', status: 'ACK_WAIT', sentAt: null }]
+  assert.deepEqual(underway(rfq({ ...v, drafts }))[0].followUps, [{ draftId: 'a', what: '재문의', unsent: false }, { draftId: 'n', what: '협상', unsent: true }])
+})
+
+test('닫힌 재문의 초안은 빼고 가장 나중 것을 엶', () => {
+  const v = vendor(1, 'QUOTED', '2026-12-20T00:00:00Z')
+  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].followUps[0]?.draftId
+  assert.deepEqual([asked(), asked('CLOSED'), asked('DONE', 'APPROVAL_WAIT'), asked('DONE', 'SUPERSEDED')], [undefined, undefined, 'a1', 'a0'])
+  assert.match(reinquiryRefusedOf({ code: 'SEND_LIMIT_REACHED', message: '서버 문장' }).text, /횟수를 모두 썼어요/)
+  assert.equal(reinquiryRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
 })

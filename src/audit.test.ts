@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { namesOf, recordOf, type AuditRecord } from './audit.ts'
+
+const me = { empNo: 'P1', displayName: '한지산' }
+const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
+const names = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀'), vendor(2, null)] }, erpTransfers: [{ receipts: [{ handoffReceiptId: 'h1', rfqVendorId: 'rv1' }] }] }, [{ rfqVendorId: 'rv1', quoteIds: ['q1'] }, { rfqVendorId: 'rv1', quoteIds: ['q2'] }, { rfqVendorId: null, quoteIds: [] }])
+const read = (more: Partial<AuditRecord>) => recordOf({ createdAt: '2026-12-29T01:00:00Z', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'QUOTE', targetId: 't', ...more }, names, me)
+
+test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌', () => {
+  assert.deepEqual(read({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { vendor_id: 1, rfq_vendor_id: 'rv1', version_no: 2 } }), { title: '업체 선정', who: '한지산', lines: ['한빛정밀'] })
+  assert.deepEqual(read({ kind: 'COMPARISON_CREATED', targetType: 'QUOTE_COMPARISON', detail: { version_no: 3 } }), { title: '견적 비교표 작성', who: '한지산', lines: [] })
+  assert.deepEqual(read({ kind: 'RFQ_TARGET_CONFIRMED', detail: { vendor_ids: [1, 2, 3] } }).lines, ['한빛정밀'])
+  assert.deepEqual(read({ kind: 'ERP_TRANSFERRED', actorKind: 'TOOL', actor: 'erp.transfer', detail: { receipts: [{ rfq_vendor_id: 'rv1', receipt_no: '80' }, { rfq_vendor_id: 'rv2', receipt_no: '81' }, { rfq_vendor_id: 'rv1' }, { rfq_vendor_id: 'rv2' }] } }), { title: 'ERP 전송 완료', who: '벤핏', lines: ['한빛정밀 접수번호 80', '접수번호 81', '한빛정밀'] })
+})
+
+test('업체 번호가 없는 기록은 초안, 견적, 접수로 업체를 찾음', () => {
+  assert.deepEqual(read({ kind: 'MAIL_SENT', actorKind: 'TOOL', targetType: 'MAIL_MESSAGE', detail: { draft_id: 'd1', version_no: 1 } }), { title: '메일 발송', who: '벤핏', lines: ['한빛정밀', '초안 1번째 버전'] })
+  assert.deepEqual(read({ targetType: 'DRAFT', targetId: 'd1', detail: { code: 'RECIPIENT_NOT_ALLOWED', reason: 'NO_RECIPIENT' } }), { title: '받는 사람 문제로 메일 발송 막힘', who: '한지산', lines: ['한빛정밀'] })
+  // 업체가 견적을 다시 보내도 앞 견적의 업체를 찾음
+  for (const targetId of ['q1', 'q2']) assert.deepEqual(read({ kind: 'QUOTE_EXTRACTED', targetId, detail: { version_no: 2 } }).lines, ['한빛정밀', '견적 2번째 버전'])
+  assert.deepEqual(read({ targetType: 'HANDOFF_RECEIPT', targetId: 'h1', toStatus: 'RECEIVED', detail: { receipt_no: '80', evidence_note: 'ERP 화면에서 확인함' } }), { title: 'ERP 전송 결과 확인: 접수됨', who: '한지산', lines: ['한빛정밀', '접수번호 80', '확인한 근거: ERP 화면에서 확인함'] })
+})
+
+test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
+  const titles: [Partial<AuditRecord>, string][] = [
+    [{ kind: 'DRAFT_CREATED', actor: 'negotiation.target.propose' }, '협상 목표 초안 작성'],
+    [{ kind: 'DRAFT_CREATED', actor: 'mail.draft.create' }, '메일 초안 작성'],
+    [{ targetType: 'APPROVAL', toStatus: 'APPROVED', detail: { revoke_requested: true } }, '승인 철회 요청'],
+    [{ targetType: 'APPROVAL', detail: { decision: 'WITHDRAWN' } }, '승인 철회'],
+    [{ targetType: 'APPROVAL', toStatus: 'WITHDRAWN' }, '승인 철회'],
+    [{ targetType: 'RFQ_VENDOR', detail: { needs_buyer_reply: false } }, '업체에 답변 완료'],
+    [{ targetType: 'MAIL_MESSAGE' }, '회신 후보에서 업체 제외'],
+    [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'NEW' }, 'ERP 전송 결과 확인'],
+    [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'RECEIVED', detail: { matched: false } }, 'ERP 전송 결과 확인: 승인한 내용과 다르게 접수됨'],
+    [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'REJECTED', detail: { matched: false } }, 'ERP 전송 결과 확인: 거절됨'],
+    [{ targetType: 'EXECUTION', toStatus: 'SUCCEEDED' }, '메일 발송 결과 확인: 보냄'],
+    [{ targetType: 'EXECUTION', toStatus: 'NOT_PROCESSED' }, '메일 발송 결과 확인: 보내지 않음'],
+    [{ targetType: 'DRAFT_VERSION', detail: { review_rating: 'RISK' } }, '법률 검토 완료: 위험'],
+    [{ targetType: 'DRAFT_VERSION', detail: { legal_ack: true } }, '법률 검토 사유 확인'],
+    [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING' }, '협상 시작'],
+    [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING', detail: { deadline_action: 'EXTEND' } }, '회신 기한 연장'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'EXTEND' } }, '회신 기한 연장 결정'],
+    [{ targetType: 'RFQ_VENDOR', toStatus: 'NO_REPLY' }, '업체 상태 변경: 미회신'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'PR_DELETED' }, 'ERP에서 삭제됨'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', toStatus: 'LINE_DELETED' }, 'ERP에서 삭제됨'],
+    [{ targetType: 'PURCHASE_REQUEST_LINE', detail: { deadline_action: 'SEARCH_MORE' } }, '추가 후보 찾기로 결정'],
+    [{ detail: { action: 'LATE_DECIDED', late_decision: 'DECLINED' } }, '늦은 견적 제외'],
+    [{ detail: { action: 'SOURCE_SELECTED' } }, '견적 PDF 선택'],
+    [{ toStatus: 'QUOTED', detail: { action: 'SOMETHING_NEW' } }, '상태 변경'],
+    [{ kind: 'HOLD', targetType: 'PURCHASE_REQUEST_LINE' }, '품목 보류'],
+    [{ kind: 'HOLD', targetType: 'PURCHASE_REQUEST' }, '구매요청 전체 보류'],
+    [{ kind: 'RESUME', targetType: 'PURCHASE_REQUEST_LINE' }, '품목 재개'],
+    [{ kind: 'RESUME', targetType: 'PURCHASE_REQUEST' }, '구매요청 전체 재개'],
+    [{ kind: 'SOMETHING_NEW' }, '업무 기록'],
+  ]
+  for (const [record, title] of titles) assert.equal(read(record).title, title)
+})
+
+test('바꾼 항목과 새 기한을 보여 줌', () => {
+  assert.deepEqual(read({ detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }, { name: 'unitPrice', status: 'MISMATCH' }, { name: 'newField', status: 'MISMATCH' }] } }), { title: '견적 값 확인', who: '한지산', lines: ['최종 금액: 맞는 값 확인', '단가: 맞지 않는 값으로 표시'] })
+  assert.deepEqual(read({ targetType: 'RFQ_VENDOR', targetId: 'rv1', toStatus: 'REPLY_WAIT', detail: { deadline_action: 'EXTEND', new_deadline: '2026-12-31T03:00:00Z' } }), { title: '회신 기한 연장', who: '한지산', lines: ['한빛정밀', '새 기한 2026년 12월 31일 오후 12:00'] })
+})
+
+test('담당자가 쓴 사유만 보여 줌', () => {
+  assert.deepEqual(read({ kind: 'HOLD', detail: { reason: 'MOQ' } }).lines, ['사유: MOQ'])
+  assert.deepEqual(read({ targetType: 'RFQ_VENDOR', toStatus: 'QUOTED', detail: { end_reason: '목표 단가에 맞음' } }), { title: '협상 종료', who: '한지산', lines: ['사유: 목표 단가에 맞음'] })
+  assert.deepEqual(read({ actorKind: 'SCHEDULE', actor: 'pr.delete', detail: { reason: 'PR_DELETED' } }).lines, [])
+})
+
+test('다른 담당자는 사번으로 보여 줌', () => {
+  assert.equal(read({ actor: 'P2' }).who, '사번 P2')
+  assert.equal(read({ actor: null }).who, '담당자')
+})

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, isSaved, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
+import { missingOf, resolutionOf, resolvedOf, checkedOf, editOf, factsOf, isSaved, legalOf, legalRefusedOf, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
-const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], ...over })
+const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
 test('받는 사람에 할 일이 있을 때만 알림', () => {
   assert.equal(noticeOf(mail({})).recipient, undefined)
   assert.equal(noticeOf(mail({ recipientCheck: 'NOT_APPLICABLE' })).recipient, undefined)
   assert.match(noticeOf(mail({ to: [], recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient!, /받는 사람을 넣어야/)
+  assert.match(noticeOf(mail({ to: [], recipientCheck: 'CHECK_FAILED' })).recipient!, /확인하지 못했어요. 받는 사람을 넣어야/)
   assert.match(noticeOf(mail({ to: [], recipientCheck: 'VENDOR_NOT_REGISTERED' })).recipient!, /거래처와 담당자 이메일/)
   assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'EMAIL_NOT_MATCHED' })).recipient, undefined)
   assert.equal(noticeOf(mail({ status: 'DONE', recipientCheck: 'CHECK_FAILED' })).uncertain, false)
@@ -41,6 +42,19 @@ test('보내도 되는 초안만 승인할 수 있음', () => {
   for (const over of [{ to: [] }, { recipientCheck: 'EMAIL_NOT_MATCHED' }, { recipientCheck: 'CHECK_FAILED' }, { recipientCheck: null }, { holdReason: '예산 확인' }, { isFallbackModel: true }, { status: 'WRITING' }, { status: 'EXECUTING' }, { status: 'DONE' }]) assert.equal(noticeOf(mail(over)).sendable, false, JSON.stringify(over))
   assert.equal(noticeOf(mail({ isFallbackModel: true })).needsAck, true)
   assert.equal(noticeOf(mail({ isFallbackModel: true, status: 'DONE' })).needsAck, false)
+})
+
+test('보류한 채 삭제된 업무도 통지 메일은 보낼 수 있고, 나가지 않으면 견적요청 상태를 확인하게 함', () => {
+  const { sendable, hold } = noticeOf(mail({ kind: 'NOTICE_MAIL', holdReason: '예산 확인' }))
+  assert.deepEqual([sendable, hold], [true, null])
+  assert.match(sentOf('REJECTED', 'NOTICE_MAIL').text, /보내지 못했어요. ERP에서 견적요청/)
+  assert.doesNotMatch(sentOf('REJECTED', 'RFQ_MAIL').text, /ERP/)
+})
+
+test('내용이 없는 초안은 고치거나 승인할 수 없음', () => {
+  const { empty, editable, sendable } = noticeOf(mail({ payloadHash: null, status: 'WRITING' }))
+  assert.deepEqual([empty, editable, sendable], [true, false, false])
+  assert.deepEqual([noticeOf(mail({})).empty, noticeOf(mail({})).editable], [false, true])
 })
 
 test('보냈는지 모르면 보내지 못했다고 하지 않음', () => {
@@ -109,4 +123,25 @@ test('직접 정한 값과 달라도 저장된 결과를 알림', () => {
   assert.doesNotMatch(resolvedOf('NOT_PROCESSED', false, 'QUEUED', true).text, /다시 승인/) // 끝난 업무는 다시 승인할 수 없음
   assert.match(resolvedOf('FAILED', true).text, /ERP에서 메일이 나가지 않은 것이 확인/)
   assert.match(resolvedOf('UNKNOWN', true).text, /아직.*확인하지 못했어요/)
+})
+
+test('단가를 낮춰 달라는 메일은 법률 근거를 검토하고 사유를 확인한 뒤에만 보냄', () => {
+  const review = { reviewRating: 'RISK', reasonText: '사유', requiresRiskAck: true, facts: [], missingInfo: [], legalRefs: [] }
+  const of = (over: Partial<Mail>) => { const m = mail({ priceCutRequested: true, ...over }); return { ...legalOf(m), sendable: noticeOf(m).sendable } }
+  assert.equal(legalOf(mail({})).shown, false)
+  assert.deepEqual([of({}).asking, of({}).sendable], [true, false])
+  assert.deepEqual([of({ status: 'LEGAL_REVIEW' }).elsewhere, of({ status: 'LEGAL_REVIEW' }).sendable], [true, false])
+  assert.deepEqual([of({ status: 'ACK_WAIT', legalReview: review }).needsAck, of({ status: 'ACK_WAIT', legalReview: review }).sendable], [true, false])
+  assert.deepEqual([of({ legalReview: review }).acked, of({ legalReview: review }).sendable], [true, true])
+  assert.deepEqual([of({ legalReview: review }).asking, of({ legalReview: review }).needsAck], [false, false])
+  assert.equal(of({ legalReview: { ...review, reviewRating: 'OK', requiresRiskAck: false } }).acked, false)
+  assert.equal(of({ status: 'CLOSED' }).shown, false)
+  assert.deepEqual(factsOf([{ name: 'targetAmount', value: '180000.00' }, { name: 'targetDeliveryDate', value: '2027-01-15' }, { name: 'quotedQty', value: '100.000' }, { name: 'paymentTerms', value: '월말' }]).map((f) => `${f.label} ${f.value}`), ['목표 금액 180,000원', '목표 납기일 2027년 1월 15일', '수량 100', '결제 조건 월말'])
+})
+
+test('검토 요청이 전해졌는지 모르면 다시 확인하게 하고, 거절됐으면 사유를 알림', () => {
+  const lost = legalRefusedOf({ code: 'NETWORK', message: '' })
+  assert.deepEqual([lost.lost, lost.recheck], [true, true])
+  const refused = legalRefusedOf({ code: 'VERSION_MISMATCH', message: '서버 문장' })
+  assert.deepEqual([refused.lost, refused.text], [undefined, '그사이 메일이 바뀌었어요. 지금 내용을 확인해 주세요.'])
 })

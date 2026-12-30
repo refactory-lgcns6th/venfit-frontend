@@ -1,3 +1,5 @@
+import { amount } from './draft.ts'
+
 export type Reply = {
   mailMessageId: string
   rfqVendorId: string | null
@@ -6,13 +8,14 @@ export type Reply = {
   receivedAt: string
   isLate: boolean
   afterHandoff: boolean
+  quoteIds: string[]
   attachments: Attachment[]
 }
 type Attachment = { name: string; scanStatus: string; allowed: boolean; blockedReason?: string | null }
 export type Candidate = { rfqId: string; rfqVendorId: string; vendorName?: string | null; clue: string; conflict?: string }
 export type ReceivedMail = { sender: string | null; subject: string | null; bodyText: string | null; attachments: Attachment[]; rfqVendorId?: string | null; candidateBindings: Candidate[] }
 export type Unlinked = { mailMessageId: string; sender: string | null; subject: string | null; receivedAt: string; processStatus: string; candidateBindings: Candidate[] }
-export type Item = { erpPrNo: string | null; snapshot: { itemName?: string | null; qty?: number | string | null; uom?: string | null } | null } // U-051에서 쓰는 값
+export type Item = { erpPrNo: string | null; snapshot: { itemName?: string | null; qty?: string | null; uom?: string | null } | null } // U-051에서 쓰는 값
 
 export const TYPES: Record<string, string> = { QUOTE: '견적', SUPPLEMENT: '보완', REVISED_QUOTE: '수정 견적', ACK: '수신 확인', QUESTION: '질문', DECLINE: '견적 거절', OTHER: '기타 회신' }
 
@@ -29,10 +32,10 @@ export const notesOf = (r: Pick<Reply, 'replyType' | 'processStatus' | 'isLate' 
 // 같은 날 온 회신도 구분되게 시각까지 보임
 export const receivedOf = (at: string) => new Date(at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-export const labelOf = ({ erpPrNo, snapshot }: Item) => [erpPrNo ?? '구매요청 번호 없음', snapshot?.itemName ?? '품목명 없음', snapshot?.qty != null && `${snapshot.qty} ${snapshot.uom ?? ''}`.trim()].filter(Boolean).join(' · ')
+export const labelOf = ({ erpPrNo, snapshot }: Item) => [erpPrNo ?? '구매요청 번호 없음', snapshot?.itemName ?? '품목명 없음', amount(snapshot?.qty, snapshot?.uom)].filter(Boolean).join(' · ')
 
 export type Found = { rfqVendorId: string; vendorName: string | null; item: Item }
-export type Detail = { erpPrNo: string | null; lines: { itemName: string | null; requestedQty: number | string | null; requestedUom: string | null; closedAt?: string | null; rfqVendorStatuses?: { rfqVendorId: string; vendorName: string | null; status: string }[] }[] } // U-021에서 쓰는 값
+export type Detail = { erpPrNo: string | null; lines: { itemName: string | null; requestedQty: string | null; requestedUom: string | null; closedAt?: string | null; rfqVendorStatuses?: { rfqVendorId: string; vendorName: string | null; status: string }[] }[] } // U-021에서 쓰는 값
 
 // 회신을 연결할 수 있는 업체. 견적요청을 보냈고 끝나지 않은 품목의 업체만 남김
 const NOT_SENT = ['SELECTED', 'DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REMOVED', 'ENDED']
@@ -49,5 +52,8 @@ export const linkedAt = (rfqVendorId: string | null | undefined, known: (Pick<Ca
 }
 
 export const unpicked = (rfqVendorIds: string[], replyType: string) => !rfqVendorIds.length ? '연결할 견적요청을 골라 주세요.' : !replyType ? '회신 종류를 골라 주세요.' : undefined
+
+// 재문의는 가장 늦게 받은 견적을 근거로 함
+export const quotedAt = (list: Reply[]) => newestFirst(list).find((r) => r.quoteIds.length)?.receivedAt
 
 export const newestFirst = (list: Reply[]) => [...list].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))

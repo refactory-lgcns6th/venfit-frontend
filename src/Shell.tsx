@@ -18,9 +18,9 @@ function ModeSwitch() {
   )
 }
 
-type Props = { me: Me; onNewChat?: () => void; alerts?: ReactNode; list?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }
+type Props = { me: Me; onNewChat?: () => void; alerts?: ReactNode; list?: ReactNode; foot?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }
 
-export function Shell({ me, onNewChat, alerts, list, onLogout, error, children }: Props) {
+export function Shell({ me, onNewChat, alerts, list, foot, onLogout, error, children }: Props) {
   const open = onNewChat && follow(onNewChat)
   // 누르면 버튼 자리가 바뀌거나 확인창이 닫히므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함
   return (
@@ -31,6 +31,7 @@ export function Shell({ me, onNewChat, alerts, list, onLogout, error, children }
         {alerts}
         {list ?? <div className="side-scroll" />}
         {error && <p role="alert" className="side-err">{error}</p>}
+        {foot}
         <ModeSwitch />
         <div className="me">
           <span className="avatar" aria-hidden="true">{me.displayName.slice(-2)}</span>
