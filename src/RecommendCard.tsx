@@ -7,7 +7,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
+import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { RunCompare } from './RunCompare'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
@@ -295,7 +295,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const askLink = ({ vendorId, name, followUps }: (typeof sent)[number]) => followUps.map((f) => <span key={f.what}> <button type="button" className="link" aria-label={`${name} ${f.what} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId: f.draftId, what: f.what })}>{f.what} 메일 보기</button></span>)
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined, held)
-  const state = (closed && outcome?.wait) || (asking && outcome && !outcome.wait && run?.status !== 'DONE') ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
+  const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
@@ -374,7 +374,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !onTrack(more) && !hidden && <p className="err">{more.stuck.text}</p>}
-        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
         {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
         {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}

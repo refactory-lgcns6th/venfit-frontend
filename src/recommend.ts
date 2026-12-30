@@ -62,21 +62,28 @@ export const WORK: Record<string, { running: string; held: string; halted: strin
 }
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
+const normal = (run: Run) => run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' // 정상 완료함
+
+// 끝났지만 정상 완료하지 못함
+export const broken = (run: Run) => ended(run) && !normal(run)
+
 // 새로 평가한 결과를 보고 있음
-export const renewed = (run: Run) => run.trigger in WORK && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && !run.next
+export const renewed = (run: Run) => run.trigger in WORK && normal(run) && !run.next
 
 // 근거 조사와 재추천은 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
 export function shownOf(runs: Run[], now?: Run | null): Run | null {
   const latest = runs[0] ?? null
   if (!latest || !(latest.trigger in WORK) || renewed(latest)) return latest
-  const before = runs.slice(1).find((r) => r.status === 'DONE') ?? (now?.status === 'DONE' ? now : undefined)
-  return before ? { ...before, next: { by: latest.trigger, stopped: ended(latest) } } : latest
+  const before = runs.slice(1).find(normal) ?? (now && normal(now) ? now : undefined)
+  if (before) return { ...before, next: { by: latest.trigger, stopped: ended(latest) } }
+  // 정상 완료한 추천이 없으면 등록 때의 조건에서 다시 시작함. 뺄 수 있는 것은 담당자가 추가한 조건뿐이라, 실패한 실행에서 그것만 빼면 등록 때의 조건임
+  return broken(latest) ? { ...latest, criteria: latest.criteria.filter((c) => c.criterionSource !== 'BUYER_ADDED') } : latest
 }
 
 // 추천이 0곳이어도 조사할 수 있음. 후보가 아예 없으면 조사할 업체가 없음
 export const diggable = (run: Run) => run.next?.stopped !== false && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
-// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
-export const rerunnable = (run: Run) => run.next?.stopped !== false && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && run.criteria.some((c) => c.text)
+// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 없으면 등록 때의 조건에서 시작함. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
+export const rerunnable = (run: Run) => run.next?.stopped !== false && ended(run) && run.criteria.some((c) => c.text)
 
 // 앞선 추천과 달라진 조건과 업체. 문구가 없는 조건은 넣은 곳으로 부름. 지금 표의 순서대로 놓고, 지금 없는 업체는 뒤에 둠
 export function changesOf(before: Run, now: Run) {
