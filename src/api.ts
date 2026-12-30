@@ -93,6 +93,14 @@ export async function apiPage<T>(path: string, options: Options = {}): Promise<{
   return { items: data, nextCursor: meta?.nextCursor ?? null, partial: meta?.partial ?? false }
 }
 
+// U-020. 화면이 아는 ERP 번호로 구매요청 ID를 찾음
+export async function requestIdOf(prNo: string, signal: AbortSignal) {
+  const { items, partial } = await apiPage<{ purchaseRequestId: string; erpPrNo: string }>(`/purchase-requests?${new URLSearchParams({ prNo })}`, { signal })
+  const found = items.find((r) => r.erpPrNo === prNo)
+  if (!found) throw new ApiError(partial ? 'UNKNOWN' : 'NOT_FOUND', '')
+  return found.purchaseRequestId
+}
+
 // 목록이 아닌 응답에서 일부 실패도 함께 받음
 export async function apiPart<T>(path: string, options: Options = {}): Promise<{ data: T; partial: boolean }> {
   const { data, meta } = await json('GET', path, options)

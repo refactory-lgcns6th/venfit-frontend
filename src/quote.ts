@@ -61,6 +61,8 @@ export const comparedOf = (q: Pick<Quote, 'status' | 'isLatest'>) => q.isLatest 
 export const pickableOf = (q: Pick<Quote, 'status' | 'sourceDocId' | 'sourceCandidates'>) =>
   q.status === 'SUPERSEDED' ? [] : q.sourceCandidates.filter((c) => c.rawDocId !== q.sourceDocId || q.status === 'EXTRACT_FAILED')
 export const isRead = ({ status }: Pick<Quote, 'status'>) => !['REVIEWING', 'EXTRACT_FAILED'].includes(status)
+// 정해진 PDF를 읽는 중이라 곧 바뀔 견적. 고르기를 기다리거나 PDF가 없는 견적은 아님
+export const isReading = (q: Pick<Quote, 'status' | 'sourceDocId'>) => q.status === 'REVIEWING' && !!q.sourceDocId
 
 const LOCKED: Record<string, string> = {
   SOURCE_SELECTION_LOCKED: '최종 검토나 ERP 전송에 쓴 견적이라',
