@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, renewed, rerunBodyOf, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, unsentConditions, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { changesOf, choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, renewed, rerunBodyOf, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, unsentConditions, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -173,4 +173,12 @@ test('바꾼 조건만 보내고, 이미 반영된 조건은 다시 보내지 �
   const saved = JSON.stringify({ rows: [{ text: '인증 보유', isRequired: true }, { text: '인증 보유', isRequired: false }, { text: ' ', isRequired: true }], removes: ['K', '없어진 조건'] })
   assert.deepEqual(unsentConditions(saved, criteria), { rows: [{ text: '인증 보유', isRequired: false }], removes: ['K'] })
   assert.deepEqual(unsentConditions('', criteria), { rows: [], removes: [] })
+})
+
+test('앞선 추천과 비교해 달라진 조건과 업체의 앞뒤 순위를 알려 줌', () => {
+  const c = (criterionKey: string, text?: string) => ({ criterionKey, criterionSource: 'BUYER_ADDED', isRequired: false, text })
+  const v = (vendorId: number, rank: number) => ({ ...vendor, vendorId, rank })
+  const { added, removed, vendors } = changesOf(run({ criteria: [c('A', '가'), c('B', '나')], vendors: [v(1, 1), v(2, 2)] }), run({ criteria: [c('A', '가'), c('C', '다'), c('D')], vendors: [v(2, 1), v(3, 2)] }))
+  assert.deepEqual([added, removed].map((l) => l.map((x) => x.text)), [['다'], ['나']]) // 문구가 없는 조건은 이름을 말할 수 없음
+  assert.deepEqual(vendors.map((x) => [x.vendorId, x.before?.rank, x.now?.rank]), [[2, 2, 1], [3, undefined, 2], [1, 1, undefined]])
 })
