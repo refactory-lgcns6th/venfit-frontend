@@ -43,6 +43,10 @@ export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<R
   return names
 }
 
+// names에 있는 업체의 기록인지. 업체 하나만 넣은 names를 주면 그 업체의 기록을 고름
+export const isAbout = ({ targetId, detail: d = {} }: AuditRecord, names: Map<string | number, string>) =>
+  [targetId, d.vendor_id, d.rfq_vendor_id, d.draft_id, d.quote_id, ...(d.vendor_ids ?? []), ...(d.receipts ?? []).map((r) => r.rfq_vendor_id)].some((id) => names.has(id!))
+
 // 기록에서 열 수 있는 원본. 받은 메일(U-060), 견적서(U-071), 보내거나 승인한 메일(U-052)
 export type Source = { mailMessageId: string } | { quoteId: string } | { draftId: string; versionNo?: number; draftVersionId?: string }
 export type MailSource = Exclude<Source, { quoteId: string }>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { namesOf, readDraft, recordOf, sourceOf, type AuditRecord } from './audit.ts'
+import { isAbout, namesOf, readDraft, recordOf, sourceOf, type AuditRecord } from './audit.ts'
 
 const me = { empNo: 'P1', displayName: '한지산' }
 const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
@@ -101,4 +101,14 @@ test('승인한 버전을 최신부터 거슬러 찾고, 없으면 다른 버전
   assert.equal((await readDraft({ draftId: 'd1', draftVersionId: 'v1' }, signal)).versionNo, 1)
   assert.deepEqual(asked, ['', '?versionNo=2', '?versionNo=1'].map((q) => `/api/v1/mail-drafts/d1${q}`))
   await assert.rejects(readDraft({ draftId: 'd1', draftVersionId: 'v9' }, signal), { code: 'NOT_FOUND' })
+})
+
+test('한 업체의 기록만 고르고, 업체를 모르는 기록은 어느 업체에도 넣지 않음', () => {
+  const own = (n: number) => namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(n, '같은 이름')] }, erpTransfers: [{ receipts: [{ handoffReceiptId: 'h1', rfqVendorId: 'rv1' }] }] }, [{ rfqVendorId: 'rv1', quoteIds: ['q1'] }], new Map([['a1', 'd1']]))
+  const about = (more: Partial<AuditRecord>) => [1, 2].filter((n) => isAbout({ createdAt: '', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'X', targetId: 't', ...more }, own(n)))
+  for (const targetId of ['rv1', 'd1', 'q1', 'a1', 'h1']) assert.deepEqual(about({ targetId }), [1])
+  for (const detail of [{ vendor_id: 1 }, { rfq_vendor_id: 'rv1' }, { draft_id: 'd1' }, { quote_id: 'q1' }]) assert.deepEqual(about({ detail }), [1])
+  assert.deepEqual(about({ detail: { vendor_ids: [1, 2] } }), [1, 2])
+  assert.deepEqual(about({ detail: { receipts: [{ rfq_vendor_id: 'rv2' }] } }), [2])
+  assert.deepEqual(about({ kind: 'HOLD' }), [])
 })
