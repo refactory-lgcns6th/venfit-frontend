@@ -119,6 +119,7 @@ test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 
   assert.deepEqual(shown([dig({ status: 'DONE', result: 'NONE' })], run({ digging: 'running' })), ['r2', undefined])
   assert.deepEqual(shown([run({ evalRunId: 'r3', status: 'EVALUATING' })], run()), ['r3', undefined]) // 조사가 아니면 새 실행을 따름
   assert.match(stateOf(shownOf([dig({ status: 'COLLECTING' })])!)!.text, /조사하고 있어요/) // 새로고침해 앞 추천을 모름
+  assert.deepEqual(stateOf(dig({ status: 'FAILED' })), { text: '확인 안 된 조건을 끝까지 조사하지 못했어요.' })
   assert.equal(shownOf([]), null)
 })
 

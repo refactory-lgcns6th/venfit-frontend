@@ -54,6 +54,7 @@ const EXCLUDED: Record<string, string> = {
 const SPEC = { VERIFIED: '모두 일치', PARTIAL: '일부 일치', NOT_MATCHED: '불일치', PENDING: '스펙 검증 보류' }
 
 const DIG = 'EVIDENCE_REQUEST'
+export const DIG_HALTED = '확인 안 된 조건을 끝까지 조사하지 못했어요.'
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
 // 근거 조사는 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
@@ -70,7 +71,7 @@ export const diggable = (run: Run) => run.digging !== 'running' && (run.status =
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
 export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
-  if (run.trigger === DIG && run.status !== 'DONE') return ended(run) ? { text: '확인 안 된 조건을 끝까지 조사하지 못했어요. 다시 조사해 달라고 할 수 있어요.' } : { text: '확인 안 된 조건을 조사하고 있어요.', wait: true }
+  if (run.trigger === DIG && run.status !== 'DONE') return ended(run) ? { text: DIG_HALTED } : { text: '확인 안 된 조건을 조사하고 있어요.', wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }

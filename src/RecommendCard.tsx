@@ -6,7 +6,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, DIG_HALTED, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -181,7 +181,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   // U-045
   const dig = useTask<true>(`${path}/evidence-requests`, {
     unsure: '조사를 마쳤는지 확인하지 못했어요.',
-    halted: '확인 안 된 조건을 끝까지 조사하지 못했어요. 앞에서 추천한 결과는 그대로예요.',
+    halted: DIG_HALTED,
     refusedOf: digRefusedOf,
     onEnd: (done) => { setDug(!!done); reload() },
     onSignedOut,
@@ -253,7 +253,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const askLink = ({ vendorId, name, followUps }: (typeof sent)[number]) => followUps.map((f) => <span key={f.what}> <button type="button" className="link" aria-label={`${name} ${f.what} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId: f.draftId, what: f.what })}>{f.what} 메일 보기</button></span>)
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined)
-  const state = closed && outcome?.wait ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없음
+  const state = (closed && outcome?.wait) || (dig.task && outcome?.text === DIG_HALTED) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 조사하면 앞 실패는 알리지 않음
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
@@ -331,11 +331,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !hidden && <p className="err">{more.stuck.text}</p>}
-        {digging && !dig.stuck && !state?.wait && !hidden && <p>확인 안 된 조건을 조사하고 있어요. 지금 추천 결과는 그대로 있어요.</p>}
+        {digging && !dig.stuck && !state?.wait && !hidden && <p>확인 안 된 조건을 조사하고 있어요.{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
-        {dug && !digging && !busy && !failed && <p>조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.</p>}
-        {run?.digging === 'stopped' && !dig.task && !dig.stuck && <p>확인 안 된 조건을 끝까지 조사하지 못했어요. 앞에서 추천한 결과를 보여 드려요.</p>}
-        {dig.stuck && !hidden && <p className="err">{dig.stuck.text}</p>}
+        {dug && run?.digging === undefined && !busy && !failed && <p>조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.</p>}
+        {run?.digging === 'stopped' && !dig.task && !hidden && <p>{DIG_HALTED} 앞에서 추천한 결과를 보여 드려요.</p>}
+        {dig.stuck && !hidden && !(dig.stuck.text === DIG_HALTED && (run?.digging === 'stopped' || state?.text === DIG_HALTED)) && <p className="err">{dig.stuck.text}</p>}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
       {run && choosable(run) && run.hasMore && !readOnly && !closed && !digging && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
@@ -370,7 +370,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         setExtending(false)
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {shown && <EvidencePanel lineId={lineId} {...shown} onDig={canDig && !busy ? (metaCodes) => digMore([{ vendorId: shown.vendor.vendorId, metaCodes }]) : undefined} onGone={reload} onClose={() => {
+      {shown && <EvidencePanel lineId={lineId} {...shown} busy={busy} onDig={canDig ? (metaCodes) => digMore([{ vendorId: shown.vendor.vendorId, metaCodes }]) : undefined} onGone={reload} onClose={() => {
         setShown(undefined)
         if (!document.activeElement?.matches('.why .link')) box.current!.focus({ preventScroll: true }) // 보는 동안 표가 바뀌어 누른 버튼이 사라짐
       }} onSignedOut={onSignedOut} />}

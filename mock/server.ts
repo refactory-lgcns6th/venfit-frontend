@@ -467,7 +467,7 @@ createServer(async (req, res) => {
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(700)
     const id = Number(trade[2])
-    if (!runOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
+    if (!dugOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
     if (id === 11) return fail('ERP_FORBIDDEN', 'ERP 조회 권한이 없습니다.')
     if (id === 4 && !viewed.has(trade[0])) {
       viewed.add(trade[0])

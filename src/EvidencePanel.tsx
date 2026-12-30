@@ -5,10 +5,10 @@ import { TradeHistory } from './TradeHistory'
 import { VendorDetail } from './VendorDetail'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, DIG_NOTE, unknownsOf, type Evidence, type Run, type Vendor } from './recommend'
 
-type Props = { lineId: string; run: Run; vendor: Vendor; onDig?: (metaCodes: string[]) => void; /* 지금 조사를 요청할 수 있을 때만 있음 */ onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
+type Props = { lineId: string; run: Run; vendor: Vendor; busy: boolean; /* 표를 다시 읽는 중 */ onDig?: (metaCodes: string[]) => void; /* 지금 조사를 요청할 수 있을 때만 있음 */ onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 // U-041. 표에서 보던 추천 결과의 근거를 보여 주려고 evalRunId를 함께 보냄
-export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, onDig, onGone, onClose, onSignedOut }: Props) {
+export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, busy, onDig, onGone, onClose, onSignedOut }: Props) {
   const [found, setFound] = useState<Evidence>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -113,6 +113,7 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, on
                 <h3>더 조사할 조건</h3>
                 <form className="resolve" aria-label="더 조사하기" onSubmit={(e) => {
                   e.preventDefault()
+                  if (busy) return
                   box.current!.close() // 열려 있으면 표로 초점을 옮길 수 없음
                   onDig(chosen)
                 }}>
@@ -126,7 +127,7 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, on
                     ))}
                   </fieldset>
                   <p className="note">{DIG_NOTE}</p>
-                  <button type="submit" className="btn btn-sec" disabled={!chosen.length}>{chosen.length ? `${chosen.length}개 더 조사하기` : '조건을 골라 주세요'}</button>
+                  <button type="submit" className="btn btn-sec" disabled={!chosen.length} aria-disabled={busy}>{chosen.length ? `${chosen.length}개 더 조사하기` : '조건을 골라 주세요'}</button>
                 </form>
               </section>
             )}
