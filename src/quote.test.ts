@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askableOf, comparedOf, fixable, isRead, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { askableOf, comparedOf, fixable, isRead, isReading, lackOf, lockedOf, patchOf, pickableOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -62,6 +62,8 @@ test('견적서로 고를 수 있는 PDF만 보이고, 읽지 못한 견적은 �
   assert.deepEqual(pick({ status: 'EXTRACT_FAILED', sourceDocId: 'a' }), ['a', 'b'])
   assert.deepEqual(pick({ status: 'SUPERSEDED', sourceDocId: 'a' }), [])
   assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isRead({ status })), [true, false, false])
+  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isReading({ status, sourceDocId: 'a' })), [false, true, false])
+  assert.equal(isReading({ status: 'REVIEWING', sourceDocId: null }), false)
   assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }, 'PDF를'), '업체를 이미 선정한 품목이라 PDF를 바꿀 수 없어요.')
   assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }, '값을'), '제외된 업체입니다.')
 })
