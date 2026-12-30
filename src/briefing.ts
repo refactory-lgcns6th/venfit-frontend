@@ -11,10 +11,13 @@ const TYPES: Record<string, [string, string]> = {
   NEW_PR: ['새 구매요청', '구매요청 내용을 보여 주세요'],
   RECOMMENDATION_IN_PROGRESS: ['추천 진행 중', '업체 추천이 어디까지 됐는지 알려 주세요'],
   RECOMMENDATION_DONE: ['추천 완료', '업체 추천 결과를 보여 주세요'],
+  RECOMMENDATION_FAILED: ['추천 실패', '업체 추천이 왜 실패했는지 알려 주세요'],
+  RECOMMENDATION_STOPPED: ['추천 중단', '업체 추천이 왜 중단됐는지 알려 주세요'],
   REPLY_ARRIVED: ['업체 회신 도착', '회신을 보여 주세요'],
   VENDOR_QUESTION: ['담당자 답변 필요', '질문을 보여 주세요'],
   APPROVAL_PENDING: ['승인 대기', '승인할 내용을 보여 주세요'],
   DEADLINE: ['회신 기한', '회신 현황을 알려 주세요'],
+  VENDOR_SELECTION_PENDING: ['최종 업체 선정 대기', '견적 비교 결과를 보여 주세요'],
   HANDOFF_RESULT: ['ERP 전송 결과', 'ERP 전송 결과를 알려 주세요'],
 }
 
