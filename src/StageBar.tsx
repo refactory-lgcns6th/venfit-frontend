@@ -1,18 +1,19 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { apiPage, type ApiError, type Channel } from './api'
+import { api, apiPage, type ApiError, type Channel } from './api'
 import { whenOf } from './conversations'
 import { receivedOf } from './reply'
-import { missedOf, stagesOf, type RequestRow, type StageRead } from './stages'
+import { lineRowOf, missedOf, stagesOf, type LineStage, type RequestRow, type StageRead } from './stages'
 
 type Props = {
   channel: Channel
   prNo?: string
+  lineId?: string // 구매 담당자가 보는 품목. 있으면 구매요청 전체가 아니라 이 품목의 단계를 보임
   status?: string // 이 대화에서 만드는 초안의 상태. 있으면 조회하지 않음
   changes: number // 단계가 바뀌었을 수 있을 때마다 늘어남
   onSignedOut: () => void
 }
 
-export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props) {
+export function StageBar({ channel, prNo, lineId, status, changes, onSignedOut }: Props) {
   const [read, setRead] = useState<StageRead>()
   const [tries, setTries] = useState(0)
   const asked = status ? undefined : prNo
@@ -20,10 +21,13 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
   useEffect(() => {
     if (!asked) return
     const stop = new AbortController()
-    apiPage<RequestRow>(`/purchase-requests?${new URLSearchParams({ prNo: asked })}`, { signal: stop.signal }).then(
-      ({ items, partial }) => {
+    Promise.all([
+      apiPage<RequestRow>(`/purchase-requests?${new URLSearchParams({ prNo: asked })}`, { signal: stop.signal }),
+      lineId ? api<LineStage>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: stop.signal }) : undefined,
+    ]).then(
+      ([{ items, partial }, line]) => {
         const row = items.find((r) => r.erpPrNo === asked)
-        setRead((old) => row || !partial ? { prNo: asked, row } : missedOf(old, asked))
+        setRead((old) => row || !partial ? { prNo: asked, row: lineRowOf(row, line) } : missedOf(old, asked))
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
@@ -32,7 +36,7 @@ export function StageBar({ channel, prNo, status, changes, onSignedOut }: Props)
       },
     )
     return () => stop.abort()
-  }, [asked, changes, tries])
+  }, [asked, lineId, changes, tries])
 
   const got = asked && read?.prNo === asked ? read : undefined
   const missed = got?.failed && (

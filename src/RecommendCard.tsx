@@ -17,6 +17,7 @@ type Props = {
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
   onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
+  onReread: () => void // 표를 다시 읽을 때 진행 단계도 다시 읽게 함
   onSignedOut: () => void
 }
 
@@ -29,7 +30,7 @@ const nameOf = (v: Target) => v.vendorName ?? '업체명 없음'
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
 
-export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
@@ -107,6 +108,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     })
     return () => stop.abort()
   }, [lineId, changes, tries])
+  useEffect(() => { if (tries) onReread() }, [tries])
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
