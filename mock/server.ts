@@ -249,6 +249,9 @@ const notify = (at: number) => {
 }
 if (!alertMode) for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
 
+// 화면을 새로 고치거나 닫아 끊긴 요청만 넘김. 다른 오류는 그대로 서버를 멈춤
+process.on('unhandledRejection', (e) => { if ((e as { code?: string }).code !== 'ECONNRESET') throw e })
+
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
   const cookies = req.headers.cookie ?? ''
