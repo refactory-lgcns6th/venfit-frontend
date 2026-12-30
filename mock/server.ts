@@ -6,7 +6,7 @@
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
 // '되묻기'가 든 문장은 어느 구매요청인지 고르기
-// '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'는 질문을 찾지 못함
+// '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'은 질문을 찾지 못하고, '동의 잠김'은 이어진 초안을 고칠 수 없고, '동의 보존'은 보존 기간이 지남
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
@@ -385,6 +385,8 @@ createServer(async (req, res) => {
     const { turnId, consent } = await readJson(req) as { turnId: string; consent: string }
     const asked = consents.get(`${scope[1]} ${turnId}`)
     if (!asked || asked.text.includes('동의 없음')) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    if (asked.text.includes('동의 보존')) return fail('RETENTION_EXPIRED', '보존 기간이 지난 대화입니다.')
+    if (consent === 'AGREED' && asked.text.includes('동의 잠김')) return fail('DRAFT_NOT_EDITABLE', '지금은 고칠 수 없는 구매요청입니다.')
     await wait(300)
     const first = !asked.consent
     asked.consent ??= consent
