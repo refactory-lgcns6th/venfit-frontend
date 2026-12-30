@@ -1,3 +1,5 @@
+import { api, ApiError } from './api.ts'
+import type { Mail } from './mail.ts'
 import { receivedOf, type Reply } from './reply.ts'
 import { NAMES } from './quote.ts'
 import { STATUS, type Rfq } from './rfq.ts'
@@ -17,7 +19,7 @@ export type AuditRecord = {
 type Detail = {
   action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; matched?: boolean; review_rating?: string; code?: string
   reason?: string; end_reason?: string; evidence_note?: string; new_deadline?: string; version_no?: number; receipt_no?: string
-  vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string
+  vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string; draft_version_id?: string; quote_id?: string
   fields?: { name: string; status: string }[]
   receipts?: { rfq_vendor_id: string; receipt_no?: string }[]
 }
@@ -29,16 +31,39 @@ export type LineVendors = {
 }
 
 // 기록마다 가리키는 대상이 달라 업체, 초안, 견적, 접수의 ID를 모두 업체 이름과 이음. U-022는 업체마다 견적을 하나만 줘 견적은 회신(U-059)에서 찾음
-export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<Reply, 'rfqVendorId' | 'quoteIds'>[] = []) {
+export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<Reply, 'rfqVendorId' | 'quoteIds'>[] = [], approvals = new Map<string, string>()) {
   const names = new Map<string | number, string>()
   for (const { vendorName, vendorId, rfqVendorId, drafts } of rfq?.vendors ?? []) {
     if (vendorName) for (const id of [vendorId, rfqVendorId, ...drafts.map((d) => d.draftId)]) names.set(id, vendorName)
   }
-  for (const [id, rfqVendorId] of [...replies.flatMap((r) => r.quoteIds.map((id) => [id, r.rfqVendorId])), ...erpTransfers.flatMap((t) => t.receipts.map((r) => [r.handoffReceiptId, r.rfqVendorId]))]) {
+  for (const [id, rfqVendorId] of [...replies.flatMap((r) => r.quoteIds.map((id) => [id, r.rfqVendorId])), ...erpTransfers.flatMap((t) => t.receipts.map((r) => [r.handoffReceiptId, r.rfqVendorId])), ...approvals]) {
     const name = names.get(rfqVendorId!)
     if (name) names.set(id!, name)
   }
   return names
+}
+
+// 기록에서 열 수 있는 원본. 받은 메일(U-060), 견적서(U-071), 보내거나 승인한 메일(U-052)
+export type Source = { mailMessageId: string } | { quoteId: string } | { draftId: string; versionNo?: number; draftVersionId?: string }
+export type MailSource = Exclude<Source, { quoteId: string }>
+
+// approvals는 메일의 승인 ID와 초안 ID. ERP 전송과 협상 목표의 승인은 메일이 아니라 없음
+export function sourceOf({ kind, actor, targetType, targetId, detail: d = {} }: AuditRecord, approvals: Map<string, string>): Source | undefined {
+  if (kind === 'REPLY_RECEIVED') return { mailMessageId: targetId }
+  if (targetType === 'QUOTE') return { quoteId: targetId }
+  if (kind === 'VENDOR_SELECTED' && d.quote_id) return { quoteId: d.quote_id }
+  if ((kind === 'MAIL_SENT' || (kind === 'DRAFT_CREATED' && actor === 'mail.draft.create')) && d.draft_id) return { draftId: d.draft_id, versionNo: d.version_no }
+  const draftId = kind === 'APPROVED' && approvals.get(targetId)
+  if (draftId && d.draft_version_id) return { draftId, draftVersionId: d.draft_version_id }
+}
+
+// 보낸 메일은 기록할 때의 버전을 읽음. 승인 기록에는 버전 번호가 없어 최신부터 거슬러 찾음(U-052)
+export async function readDraft({ draftId, versionNo, draftVersionId }: Exclude<MailSource, { mailMessageId: string }>, signal: AbortSignal) {
+  const read = (no?: number) => api<Mail>('GET', `/mail-drafts/${encodeURIComponent(draftId)}${no ? `?versionNo=${no}` : ''}`, { signal })
+  let mail = await read(versionNo)
+  while (draftVersionId && mail.draftVersionId !== draftVersionId && mail.versionNo > 1) mail = await read(mail.versionNo - 1)
+  if (draftVersionId && mail.draftVersionId !== draftVersionId) throw new ApiError('NOT_FOUND', '') // 승인하지 않은 버전을 승인한 메일로 보이지 않게 함
+  return mail
 }
 
 const KIND: Record<string, string> = {

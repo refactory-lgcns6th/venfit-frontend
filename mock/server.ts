@@ -792,7 +792,7 @@ createServer(async (req, res) => {
     }
     return json(200, { data: {
       draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : n > 5000 ? 'REINQUIRY_MAIL' : n > 4000 ? 'NEGOTIATION_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : legal ?? 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: n === 4025, legalReview, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, 
+      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : legal ?? 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: n === 4025, legalReview, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(id === 'd-1002-5' ? [{ approvalId: 'ap-1002-5', decision: 'APPROVED', approvedPayloadHash: '' }] : []), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, 
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
   }
@@ -1499,8 +1499,8 @@ createServer(async (req, res) => {
     const older = url.searchParams.has('cursor')
     return json(200, {
       data: older
-        ? [work(21, 'RFQ_TARGET_CONFIRMED', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { vendor_ids: [1, 5] } }), work(20, 'PR_REGISTERED', 'USER', 'M20101', 'PURCHASE_REQUEST', { detail: { erp_pr_no: 'PR-2026-1002' } })]
-        : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
+        ? [work(21, 'MAIL_SENT', 'TOOL', 'mail.send', 'MAIL_MESSAGE', { detail: { draft_id: 'd-1002-5', version_no: 1 } }), work(21, 'APPROVED', 'USER', me.empNo, 'APPROVAL', { targetId: 'ap-1002-5', detail: { draft_version_id: 'dv-1002-5-1' } }), work(21, 'DRAFT_CREATED', 'AGENT', 'mail.draft.create', 'DRAFT_VERSION', { detail: { draft_id: 'd-1002-5', version_no: 1 } }), work(21, 'RFQ_TARGET_CONFIRMED', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { vendor_ids: [1, 5] } }), work(20, 'PR_REGISTERED', 'USER', 'M20101', 'PURCHASE_REQUEST', { detail: { erp_pr_no: 'PR-2026-1002' } })]
+        : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { targetId: 'q-1', fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { targetId: 'm-3', detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
       meta: { nextCursor: older ? null : '3' },
     })
   }
