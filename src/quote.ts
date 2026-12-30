@@ -102,7 +102,7 @@ export const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString(
 const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
 
 // 납기일과 납기 일수는 한쪽이 날짜, 다른 쪽이 일수로 올 수 있음. 숫자나 날짜가 아니면 원문 그대로 보임
-function shown(name: string, value: string, uom: string | null) {
+export function shown(name: string, value: string, uom: string | null) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return day(value)
   if (name === 'leadTimeBasis') return BASIS[value] ?? value
   if (!/^\d+(\.\d+)?$/.test(value)) return value

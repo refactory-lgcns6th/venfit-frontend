@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { NOT_POST_HANDOFF: 409, TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -203,7 +203,8 @@ const lineStage = (n: number) => {
   const states = [...rfqOf(n).made.values()].filter((s) => s !== 'DRAFT_APPROVAL_WAIT' && s !== 'ENDED')
   return [...sentToErp.values()].some((t) => t.draftId === `erp-${n}` && t.status === 'DONE') ? 'ERP_TRANSFER' : comparisons.get(n)?.length ? 'COMPARE' : states.some((s) => s !== 'REPLY_WAIT' && s !== 'SEND_RESULT_WAIT' && s !== 'NO_REPLY') ? 'REPLY' : states.length ? 'RFQ' : 'RECOMMEND'
 }
-const transfers = new Map<string, { draftId: string; selectedAt: string; status: string }>() // 요청 키별로 받은 선정
+const afterQuotes = new Map<number, any>() // ERP 전송이 끝난 뒤에 온 견적
+const transfers = new Map<string, any>() // 요청 키별로 받은 선정
 // 협상 목표(U-136). PR-2026-1025의 업체만 씀. 제안은 4초 뒤에 나오고, 1번 업체는 납기를 제안하지 못하며 2번 업체는 대체 모델이 제안함
 type Goal = Record<string, any>
 const goals = new Map<string, Goal[]>()
@@ -576,7 +577,7 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), ...(state === 'NEGOTIATING' ? [] : extraOf(n, vendorId, 3000)), ...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: n % 3 === 2, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => t.draftId === `erp-${n}`), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: n % 3 === 2, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
@@ -968,7 +969,7 @@ createServer(async (req, res) => {
     const n = Number(selecting![1])
     const review = reviews.get(n)?.at(-1)
     if (selecting![2]) {
-      const t = sentToErp.get(`erp-${n}`)
+      const t = sentToErp.get(`erp-${n}9`) ?? sentToErp.get(`erp-${n}`)
       if (t) return json(200, { data: { draftId: t.draftId, versionNo: t.versionNo ?? 1, payloadHash: `hash-${t.draftId}-${t.versionNo ?? 1}`, erpCondition: { ready: true, reason: null, erpStatus: 'approved' }, targets: t.targets ?? [], excluded: t.excluded } })
       if (!review || Date.now() - Date.parse(review.createdAt) < 3000) return fail('NOT_FOUND', '전송 묶음 초안을 찾을 수 없습니다.')
       const quoted = review.rows.filter((r: any) => r.inclusion === 'INCLUDED')
@@ -999,6 +1000,7 @@ createServer(async (req, res) => {
       status: 'RECEIVED', receiptNo: `80179853${i}`, revision: 1, rejectReason: null, matched: true, ...(i === all.length - 1 && 'status' in last && { receiptNo: null, revision: null, matched: null, ...last }),
     }))
     const status = selectionReason.includes('거절') ? 'CORRECTION_WAIT' : selectionReason.includes('모름') ? 'PARTIAL' : 'DONE'
+    if (selectionReason.includes('회신')) afterQuotes.set(n, { quoteId: `after-${n}`, versionNo: 2, rfqVendorId: receipts[0].rfqVendorId, vendorName: receipts[0].vendorName, receivedAt: new Date().toISOString(), prevQuoteId: receipts[0].quoteId, priorHandoffReceiptId: receipts[0].handoffReceiptId, changes: [{ name: 'finalAmount', previousValue: '180000.00', value: '171000.00' }, { name: 'leadTimeDays', previousValue: 14, value: 10 }], rehandoffDecision: null })
     sentToErp.set(`erp-${n}`, { draftId: `erp-${n}`, status, approvedBy: me.empNo, approvedAt: selectedAt, firstExecutedAt: selectedAt, completedAt: status === 'DONE' ? selectedAt : null, receipts, excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' })) })
     transfers.set(key, { draftId: `erp-${n}`, selectedAt, status })
     return json(202, { data: transfers.get(key) })
@@ -1020,7 +1022,7 @@ createServer(async (req, res) => {
       if (req.headers['if-match'] !== hash) return fail('VERSION_MISMATCH', 'If-Match 해시가 현재 판과 일치하지 않습니다.')
       const { excluded: out } = await readJson(req) as unknown as { excluded: { rfqVendorId: string; reason: string }[] }
       if (out.some((e) => !e.reason?.trim())) return fail('REASON_REQUIRED', '제외 사유가 필요합니다.')
-      const left = t.receipts.filter((r: any) => !r.matched)
+      const left = [...t.receipts, ...(t.fresh ?? [])].filter((r: any) => !r.matched)
       const outs = new Map(out.map((e) => [e.rfqVendorId, e.reason]))
       t.targets = left.filter((r: any) => !outs.has(r.rfqVendorId)).map((r: any, i: number) => ({ rfqVendorId: r.rfqVendorId, vendorId: i, vendorName: r.vendorName, erpVendorCode: `V${i}`, quoteId: r.quoteId, finalAmount: '171000.00', deliveryDate: '2027-01-08', leadTimeDays: null, validUntil: '2027-02-28' }))
       t.excluded = [...t.excluded.filter((e: any) => e.reason === 'NO_VALID_QUOTE'), ...left.filter((r: any) => outs.has(r.rfqVendorId)).map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: outs.get(r.rfqVendorId) }))]
@@ -1035,8 +1037,10 @@ createServer(async (req, res) => {
       if (t.status !== 'APPROVAL_WAIT') return fail('ALREADY_COMPLETED', '이미 완료된 전송 묶음입니다.')
       const { approvedPayloadHash } = await readJson(req) as Record<string, string>
       if (approvedPayloadHash !== hash) return fail('VERSION_MISMATCH', '전송 묶음 버전 또는 해시가 일치하지 않습니다.')
+      t.receipts.push(...(t.fresh ?? []).splice(0))
       for (const r of t.receipts) if (t.targets.some((x: any) => x.rfqVendorId === r.rfqVendorId)) Object.assign(r, { status: 'RECEIVED', receiptNo: '801798700', revision: 1, rejectReason: null, matched: true, lastCheckedAt: now })
       Object.assign(t, { status: 'DONE', approvedAt: now, completedAt: now, targets: [] })
+      if (t.draftId.endsWith('9')) afterQuotes.delete(Number(t.draftId.slice(4, -1)))
       transfers.set(key, { draftId: t.draftId, selectedAt: now, status: t.status })
       return json(202, { data: transfers.get(key) })
     }
@@ -1056,6 +1060,30 @@ createServer(async (req, res) => {
     for (const r of t.receipts) if (r.status === 'UNKNOWN') Object.assign(r, { lastCheckedAt: now }, t.checks > 1 && { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true })
     if (t.receipts.every((r: any) => r.matched)) Object.assign(t, { status: 'DONE', completedAt: t.completedAt ?? now })
     return json(200, { data: { status: t.status, receipts: t.receipts } })
+  }
+
+  // U-065, U-066. 이유에 '회신'을 쓴 선정은 전송이 끝난 뒤 첫 업체가 새 견적을 보낸 것으로 나옴
+  const after = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/post-handoff-quotes|quotes\/after-(\d+)\/rehandoff-decision)$/)
+  if (after) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const n = Number(after[1] ?? after[2])
+    const quote = afterQuotes.get(n)
+    if (after[1]) return json(200, { data: quote ? [quote] : [] })
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    if (transfers.has(key)) return json(200, { data: transfers.get(key) })
+    const { decision, reason } = await readJson(req) as Record<string, string>
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (!quote || quote.rehandoffDecision === 'REAPPLY') return fail('NOT_POST_HANDOFF', 'ERP 전송이 끝난 뒤 온 견적이 아닙니다.')
+    if (reason.includes('확인 전')) return fail('NO_VALID_QUOTE', '확인이 끝난 최신 유효 견적만 재반영할 수 있습니다.')
+    quote.rehandoffDecision = decision
+    const draftId = decision === 'REAPPLY' ? `erp-${n}9` : null
+    if (draftId) sentToErp.set(draftId, { draftId, status: 'APPROVAL_WAIT', approvedAt: null, completedAt: null, receipts: [], excluded: [], fresh: [{ handoffReceiptId: `hr-${n}-9`, rfqVendorId: quote.rfqVendorId, vendorName: quote.vendorName, quoteId: quote.quoteId }], targets: [{ rfqVendorId: quote.rfqVendorId, vendorId: 0, vendorName: quote.vendorName, erpVendorCode: 'V0', quoteId: quote.quoteId, finalAmount: '171000.00', deliveryDate: null, leadTimeDays: 10, validUntil: '2027-02-28' }] })
+    transfers.set(key, { quoteId: quote.quoteId, rehandoffDecision: decision, draftId })
+    return json(200, { data: transfers.get(key) })
   }
 
   // U-075, U-076, U-077, U-081, U-126, U-136
