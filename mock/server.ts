@@ -198,6 +198,11 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
   return made.at(-1)!
 }
 const sentToErp = new Map<string, any>() // ERP 전송 결과
+// 품목의 끝난 단계. 그 품목에서 한 일로 정함
+const lineStage = (n: number) => {
+  const states = [...rfqOf(n).made.values()].filter((s) => s !== 'DRAFT_APPROVAL_WAIT' && s !== 'ENDED')
+  return [...sentToErp.values()].some((t) => t.draftId === `erp-${n}` && t.status === 'DONE') ? 'ERP_TRANSFER' : comparisons.get(n)?.length ? 'COMPARE' : states.some((s) => s !== 'REPLY_WAIT' && s !== 'SEND_RESULT_WAIT' && s !== 'NO_REPLY') ? 'REPLY' : states.length ? 'RFQ' : 'RECOMMEND'
+}
 const afterQuotes = new Map<number, any>() // ERP 전송이 끝난 뒤에 온 견적
 const transfers = new Map<string, any>() // 요청 키별로 받은 선정
 // 협상 목표(U-136). PR-2026-1025의 업체만 씀. 제안은 4초 뒤에 나오고, 1번 업체는 납기를 제안하지 못하며 2번 업체는 대체 모델이 제안함
@@ -572,7 +577,7 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), ...(state === 'NEGOTIATING' ? [] : extraOf(n, vendorId, 3000)), ...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: n % 3 === 2, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
