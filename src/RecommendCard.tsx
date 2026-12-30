@@ -221,7 +221,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   })
   const begin = () => {
     onStay()
-    box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    box.current?.focus({ preventScroll: true }) // 누른 버튼이 사라짐. 마감 결정을 저장하는 동안 다른 대화로 갔으면 카드가 없음
   }
   const findMore = ({ evalRunId, vendors }: Run) => {
     begin()

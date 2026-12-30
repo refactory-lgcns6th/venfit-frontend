@@ -22,7 +22,7 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
   const choices: { action: Action; name: string; note: string; blocked?: string | false }[] = [
     { action: 'EXTEND', name: '회신 기한 늘리기', note: '고른 업체의 회신을 더 기다려요.' },
     { action: 'REVIEW_RECEIVED', name: '받은 견적으로 진행하기', note: '고른 업체를 더 기다리지 않고 견적을 비교해요.', blocked: !quotedAny(rfq) && '아직 견적서를 보낸 업체가 없어요.' },
-    { action: 'SEARCH_MORE', name: '추가 후보 찾기', note: '같은 조건에서 아직 추천하지 않은 업체를 찾아요.', blocked: !onSearchMore && '지금은 추가 후보를 찾을 수 없어요.' },
+    { action: 'SEARCH_MORE', name: '추가 후보 찾기', note: '같은 조건에서 아직 추천하지 않은 업체를 찾아요.', blocked: !onSearchMore && '지금은 추가 후보를 찾을 수 없어요. 이유는 추천 업체 카드에서 확인해 주세요.' },
   ]
   const [wanted, setWanted] = useState<Action>('EXTEND')
   const { action, name } = (overdue.length && choices.find((c) => c.action === wanted && !c.blocked)) || choices[0] // 다시 읽은 뒤 고를 수 없게 됐으면 처음으로 돌아감
@@ -56,7 +56,7 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
       await api('POST', path, { body: request, idempotencyKey: keyFor(keys.current, JSON.stringify(request)) })
       write('')
       if (action === 'SEARCH_MORE') {
-        box.current!.close()
+        box.current?.close() // 저장하는 동안 창을 닫았을 수 있음
         return onSearchMore!()
       }
       setResult({ text: extending ? `${chosen.length}곳의 회신 기한을 늘렸어요. 업체에는 따로 알려 주세요.` : '받은 견적으로 진행하기로 했어요. 이 창을 닫고 견적 비교하기를 눌러 주세요.' })
