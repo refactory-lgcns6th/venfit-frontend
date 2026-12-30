@@ -56,7 +56,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const [rfqFailed, setRfqFailed] = useState(false)
   const [rfqBusy, setRfqBusy] = useState(true)
   const [closed, setClosed] = useState<string>() // ERP에서 삭제돼 끝난 품목의 사유와 시각
-  const [held, setHeld] = useState<boolean>() // 담당자가 보류한 품목
+  const [holding, setHolding] = useState<{ on: boolean }>() // 담당자가 보류한 품목인지. 읽을 때마다 새 값
+  const held = holding?.on
   const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
@@ -111,7 +112,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       ({ rfq, onHold = false, ...line }) => {
         inside.current = !!box.current?.contains(document.activeElement)
         setClosed(closedOf(line))
-        setHeld(onHold && !line.closedReason)
+        setHolding({ on: onHold && !line.closedReason })
         setRfq(answered.current.slice(known).reduce(repliedTo, rfq))
         setRfqFailed(false)
       },
@@ -166,6 +167,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     setRun((now) => now?.evalRunId === evalRunId ? { ...now, fallbackAckAt } : now)
   })
 
+  const isHeld = async () => {
+    const { onHold, closedReason } = await api<{ onHold?: boolean; closedReason?: string }>('GET', path, { signal: AbortSignal.timeout(10_000) })
+    return !!onHold && !closedReason
+  }
   const reload = () => {
     setBusy(true) // 다시 읽기 전에 결과를 말하지 않음
     setRfqBusy(true)
@@ -182,7 +187,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     halted: '추가 후보 찾기가 중간에 멈췄어요. 지금까지 추천한 업체는 그대로예요.',
     refusedOf: findingOf,
     onEnd: (done) => { setFound(done); reload() },
-    onSignedOut, held,
+    onSignedOut, isHeld,
   })
   // U-045
   const dig = useTask<true>(`${path}/evidence-requests`, {
@@ -190,7 +195,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     halted: WORK[DIG].halted,
     refusedOf: digRefusedOf,
     onEnd: (done) => { setFresh(done && DIG); reload() },
-    onSignedOut, held,
+    onSignedOut, isHeld,
   })
   // U-044
   const rerunPath = `${path}/recommendation/rerun`
@@ -199,7 +204,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     halted: WORK[RERUN].halted,
     refusedOf: rerunRefusedOf,
     onEnd: (done) => { setFresh(done && RERUN); reload() },
-    onSignedOut, held,
+    onSignedOut, isHeld,
   })
   // U-050
   const draft = useTask<number[]>(`${path}/rfqs`, {
@@ -211,7 +216,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       setDrafted(vendorIds && { vendorIds })
       reload()
     },
-    onSignedOut, held,
+    onSignedOut, isHeld,
   })
   // U-074
   const reinquiry = useTask<string>(`${path}/reinquiries`, {
@@ -219,12 +224,12 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     halted: '재문의 메일 초안을 끝까지 쓰지 못했어요. 다시 만들어 주세요.',
     refusedOf: reinquiryRefusedOf,
     onEnd: (done) => { setAsked(done); reload() },
-    onSignedOut, held,
+    onSignedOut, isHeld,
   })
   const tasks = [more, dig, rerun, draft, reinquiry]
   const paused = tasks.some((t) => t.stuck?.paused)
-  useEffect(() => { if (paused && !held) reload() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
-  useEffect(() => { if (held === false) for (const t of tasks) if (t.stuck?.paused) t.recheck() }, [held]) // 재개하면 이어서 확인함
+  useEffect(() => { if (paused) reload() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
+  useEffect(() => { if (holding?.on === false) for (const t of tasks) if (t.stuck?.paused) t.recheck() }, [holding]) // 재개하면 이어서 확인함
   const begin = () => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
