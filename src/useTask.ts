@@ -10,14 +10,16 @@ type Options<T> = {
   onAccepted?: (about: T) => void // 접수됨
   onEnd: (done?: T) => void // 끝까지 했을 때만 값이 있음
   onSignedOut: () => void
+  scope?: string // 같은 경로에서도 따로 볼 작업의 이름
 }
 
-// API 경로마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
+// API 경로와 scope마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
 const tasks = new Map<string, Task<unknown>>()
 
 // 접수만 하고 결과는 U-116으로 확인하는 작업. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
-export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut }: Options<T>) {
-  const [task, setTask] = useState(() => tasks.get(path) as Task<T> | undefined)
+export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut, scope = '' }: Options<T>) {
+  const name = `${path} ${scope}`
+  const [task, setTask] = useState(() => tasks.get(name) as Task<T> | undefined)
   const [stuck, setStuck] = useState<Stuck & { about: T }>() // 어느 대상의 작업이었는지 끝난 뒤에도 앎
   const [checks, setChecks] = useState(0)
 
@@ -26,7 +28,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
     const stop = new AbortController()
     const signal = () => AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])
     const end = (done?: T) => {
-      tasks.delete(path)
+      tasks.delete(name)
       setTask(undefined)
       onEnd(done)
     }
@@ -60,7 +62,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
     task, stuck,
     start: (body: unknown, about: T) => {
       const next = { body, about, key: crypto.randomUUID() }
-      tasks.set(path, next)
+      tasks.set(name, next)
       setStuck(undefined)
       setTask(next)
     },
