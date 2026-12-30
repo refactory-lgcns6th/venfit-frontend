@@ -159,6 +159,7 @@ export function legalOf(m: Mail) {
     rating: review && (RATING[review.reviewRating] ?? '확인 안 됨'),
     asking: unsent && m.priceCutRequested && !review,
     elsewhere: m.status === 'LEGAL_REVIEW' && !review, // 다른 화면에서 요청했거나 검토가 멈췄을 수 있음
+    again: unsent && m.priceCutRequested && !!review, // 요청하면 서버가 앞 결과와 사유 확인을 지움
     needsAck: m.status === 'ACK_WAIT' && !!review?.requiresRiskAck,
     acked: !!review?.requiresRiskAck && ['APPROVAL_WAIT', 'EXECUTING', 'DONE'].includes(m.status), // 확인한 시각은 응답에 없음
   }

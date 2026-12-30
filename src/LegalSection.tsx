@@ -1,14 +1,14 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { factsOf, legalOf, legalRefusedOf, type Mail } from './mail'
 import { keepUnsent, unsentOf } from './unsent'
 import { useTask } from './useTask'
 
-type Props = { empNo: string; path: string; mail: Mail; writable: boolean; locked: boolean; onChanged: () => void; onSaid: (said?: { text: string; error: true }) => void; onAck: (note: string) => void; onSignedOut: () => void }
+type Props = { empNo: string; path: string; mail: Mail; writable: boolean; locked: boolean; onReviewing: (reviewing: boolean) => void; onChanged: () => void; onSaid: (said?: { text: string; error: true }) => void; onAck: (note: string) => void; onSignedOut: () => void }
 
 const HALTED = '법률 근거를 끝까지 검토하지 못했어요. 다시 검토해 주세요.'
 
 // U-079, U-080. 단가를 낮춰 달라는 메일의 법률 근거. 검토도 사유 확인도 발송 승인이 아님
-export function LegalSection({ empNo, path, mail, writable, locked, onChanged, onSaid, onAck, onSignedOut }: Props) {
+export function LegalSection({ empNo, path, mail, writable, locked, onReviewing, onChanged, onSaid, onAck, onSignedOut }: Props) {
   const target = `${path}/legal-review`
   const [note, setNote] = useState(() => unsentOf(empNo, target))
   const box = useRef<HTMLElement>(null)
@@ -21,17 +21,24 @@ export function LegalSection({ empNo, path, mail, writable, locked, onChanged, o
       if (!refused.lost) onSaid({ text: refused.text, error: true }) // 메일을 다시 읽으면 이 영역이 새로 만들어지거나 사라짐
       return refused
     },
+    onAccepted: onChanged, // 앞 결과가 지워짐
     onEnd: onChanged,
     onSignedOut,
     scope: mail.draftVersionId, // 검토하는 동안 고치면 새 판은 따로 검토함
   })
-  const { review, rating, asking, elsewhere, needsAck, acked } = legalOf(mail)
-  const stuck = ended?.recheck || ended?.text === HALTED ? ended : undefined
+  const reviewing = !!task
+  useEffect(() => {
+    onReviewing(reviewing)
+    return () => onReviewing(false)
+  }, [reviewing])
+  const { review, rating, asking, elsewhere, again, needsAck, acked } = legalOf(mail)
+  const stuck = ended?.recheck || (ended?.text === HALTED && !review) ? ended : undefined
   const act = (go: () => void) => {
     onSaid()
     box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
     go()
   }
+  const request = () => act(() => start({ versionNo: mail.versionNo, payloadHash: mail.payloadHash }, true))
 
   return (
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
@@ -44,8 +51,8 @@ export function LegalSection({ empNo, path, mail, writable, locked, onChanged, o
       </div>
       {stuck?.recheck && <button type="button" className="btn btn-sec" onClick={() => act(recheck)}>검토 다시 확인</button>}
       {!task && elsewhere && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => act(onChanged)}>검토 결과 확인</button>}
-      {!task && writable && asking && <button type="button" className={`btn ${elsewhere ? 'btn-sec' : 'btn-pri'}`} disabled={locked} onClick={() => act(() => start({ versionNo: mail.versionNo, payloadHash: mail.payloadHash }, true))}>{elsewhere ? '다시 검토하기' : '법률 근거 검토하기'}</button>}
-      {review && (
+      {!task && writable && asking && <button type="button" className={`btn ${elsewhere ? 'btn-sec' : 'btn-pri'}`} disabled={locked} onClick={request}>{elsewhere ? '다시 검토하기' : '법률 근거 검토하기'}</button>}
+      {review && !task && (
         <>
           <p><b>{rating}</b></p>
           <p className="mail-text">{review.reasonText}</p>
@@ -72,6 +79,12 @@ export function LegalSection({ empNo, path, mail, writable, locked, onChanged, o
               <button type="submit" className="btn btn-pri" disabled={locked}>사유를 확인했어요</button>
               <p className="note">확인한 뒤 메일을 따로 승인해야 나가요.</p>
             </form>
+          )}
+          {again && writable && (
+            <>
+              <p className="note">{acked ? '다시 검토하면 지금 결과와 사유 확인이 없어져요.' : '다시 검토하면 지금 결과가 없어져요.'}</p>
+              <button type="button" className="btn btn-sec" disabled={locked} onClick={request}>다시 검토하기</button>
+            </>
           )}
         </>
       )}
