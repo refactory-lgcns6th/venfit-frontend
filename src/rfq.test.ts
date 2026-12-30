@@ -89,9 +89,15 @@ test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 만 �
   assert.equal(noticeRefusedOf({ code: 'REASON_REQUIRED', message: '사유를 써 주세요.' }).text, '사유를 써 주세요.')
 })
 
+test('재문의와 협상 메일을 따로 열고, 보내기 전인지 앎', () => {
+  const v = vendor(1, 'NEGOTIATING', '2026-12-20T00:00:00Z')
+  const drafts = [...v.drafts, { draftId: 'a', kind: 'REINQUIRY_MAIL', status: 'DONE', sentAt: null }, { draftId: 'n', kind: 'NEGOTIATION_MAIL', status: 'ACK_WAIT', sentAt: null }]
+  assert.deepEqual(underway(rfq({ ...v, drafts }))[0].followUps, [{ draftId: 'a', what: '재문의', unsent: false }, { draftId: 'n', what: '협상', unsent: true }])
+})
+
 test('닫힌 재문의 초안은 빼고 가장 나중 것을 엶', () => {
   const v = vendor(1, 'QUOTED', '2026-12-20T00:00:00Z')
-  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].reinquiry?.draftId
+  const asked = (...statuses: string[]) => underway(rfq({ ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status, sentAt: null }))] }))[0].followUps[0]?.draftId
   assert.deepEqual([asked(), asked('CLOSED'), asked('DONE', 'APPROVAL_WAIT'), asked('DONE', 'SUPERSEDED')], [undefined, undefined, 'a1', 'a0'])
   assert.match(reinquiryRefusedOf({ code: 'SEND_LIMIT_REACHED', message: '서버 문장' }).text, /횟수를 모두 썼어요/)
   assert.equal(reinquiryRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
