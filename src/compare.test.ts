@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cellsOf, summaryOf, type CompareRow } from './compare.ts'
+import { amountFrom, cellsOf, matchOf, summaryOf, type CompareRow } from './compare.ts'
 
 const row: CompareRow = {
   quoteComparisonRowId: 'r', rfqVendorId: 'rv', vendorName: '동서볼트', quoteId: 'q', inclusion: 'INCLUDED', finalAmount: '182000.00', unitPrice: '1820.00', moq: '100.000', priceTerms: '부가세 별도', validUntil: '2026-12-29',
@@ -31,4 +31,23 @@ test('확인하지 못한 값과 견적이 없는 업체를 구분하고 이유�
 test('유효한 견적 수를 세고, 없으면 참고용임을 알림', () => {
   assert.equal(summaryOf([row, { ...row, inclusion: 'HOLD' }]), '업체 2곳 중 1곳의 견적이 유효해요.')
   assert.match(summaryOf([{ ...row, inclusion: 'REFERENCE_ONLY' }]), /^아직 유효한 견적이 없어요/)
+})
+
+test('요청한 품목과 같은 제품으로 본 근거를 보여 줌', () => {
+  const checked = (status: string) => ({ fieldStatus: { itemMatch: { status, evidence: '전화로 확인' } }, sourceLocations: {}, finalAmount: null })
+  assert.equal(matchOf({ itemMatch: { matched: true, status: 'MATCHED', reason: '규격이 같음' } }), '요청한 품목과 같은 제품으로 봤어요. 근거: 규격이 같음')
+  assert.equal(matchOf({ itemMatch: { matched: true, status: 'BUYER_CONFIRMED' } }, checked('BUYER_CONFIRMED')), '담당자가 요청한 품목과 같은 것을 확인했어요. 근거: 전화로 확인')
+  assert.equal(matchOf({ itemMatch: { matched: true, status: 'BUYER_CONFIRMED' } }, null), '담당자가 요청한 품목과 같은 것을 확인했어요.')
+  assert.equal(matchOf({ itemMatch: { matched: false, status: 'UNMATCHED', reason: '규격이 같음' } }, checked('MISMATCH')), '담당자가 요청한 품목과 다르다고 표시했어요. 근거: 전화로 확인')
+  assert.equal(matchOf({ itemMatch: { matched: false, status: 'UNMATCHED', reason: '규격이 다름' } }), '요청한 품목과 같은지 확인 안 됨 · 참고: 규격이 다름')
+  assert.equal(matchOf({}), undefined)
+})
+
+test('비교표의 금액과 같은 금액일 때만 원문 위치를 보여 줌', () => {
+  const q = { fieldStatus: {}, sourceLocations: { finalAmount: { pdf: '1쪽 합계' } }, finalAmount: '182000.00' }
+  assert.equal(amountFrom(row, q), '위치: PDF 1쪽 합계')
+  assert.equal(amountFrom(row, { ...q, finalAmount: '176000.00' }), undefined)
+  assert.equal(amountFrom({ finalAmount: null }, { ...q, finalAmount: null }), undefined)
+  assert.equal(amountFrom(row, null), undefined)
+  assert.equal(amountFrom(row, { ...q, fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED', evidence: '전화로 확인' } } }), '담당자가 확인한 값이에요. 근거: 전화로 확인') // 읽은 위치는 고치기 전 값의 위치임
 })
