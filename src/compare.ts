@@ -1,5 +1,5 @@
 import { amount } from './draft.ts'
-import { BASIS, day, won } from './quote.ts'
+import { BASIS, day, place, won, type Quote } from './quote.ts'
 
 // U-072와 U-082에서 쓰는 값
 export type CompareRow = {
@@ -8,6 +8,7 @@ export type CompareRow = {
   vendorName: string | null
   quoteId?: string | null
   rawItemText?: string | null
+  itemMatch?: { matched?: boolean; status?: string; reason?: string } | null
   inclusion: string
   inclusionReason?: string | null
   finalAmount?: string | null
@@ -42,6 +43,29 @@ function basisOf({ kind, leadTimeDays, deliveryRaw }: NonNullable<CompareRow['ar
 
 const meetsOf = (met?: boolean | null) => met == null ? undefined : met ? '희망 입고일에 맞아요' : '희망 입고일보다 늦어요'
 export const arrivalOf = (r: Pick<CompareRow, 'expectedArrivalDate' | 'meetsRequestedDate'>) => [r.expectedArrivalDate && day(r.expectedArrivalDate), meetsOf(r.meetsRequestedDate)]
+
+type Checked = Pick<Quote, 'fieldStatus' | 'sourceLocations' | 'finalAmount'> // U-070. 비교표에는 담당자가 확인한 근거와 원문 위치가 없음
+const because = (why?: string) => why ? ` 근거: ${why}` : ''
+
+// 요청한 품목과 같은 제품으로 본 근거
+export function matchOf({ quoteId, itemMatch }: Pick<CompareRow, 'quoteId' | 'itemMatch'>, q?: Checked | null) {
+  if (!itemMatch) return quoteId ? '요청한 품목과 같은지 확인 안 됨' : undefined // 읽지 못한 견적에는 값이 없음
+  const { status, evidence } = q?.fieldStatus.itemMatch ?? {}
+  if (status === 'MISMATCH') return `담당자가 요청한 품목과 다르다고 표시했어요.${because(evidence)}`
+  if (itemMatch.status === 'BUYER_CONFIRMED') return `담당자가 요청한 품목과 같은 것을 확인했어요.${because(evidence)}`
+  const raw = q?.fieldStatus.rawItemText // 담당자가 품목 표기를 고쳐 일치가 되면 itemMatch에 근거가 없음
+  if (itemMatch.matched) return `요청한 품목과 같은 제품으로 봤어요.${because(itemMatch.reason ?? (raw?.status === 'BUYER_CONFIRMED' ? raw.evidence : undefined))}`
+  return `요청한 품목과 같은지 확인 안 됨${itemMatch.reason ? ` · 참고: ${itemMatch.reason}` : ''}` // 읽은 의견은 같다고 해도 규격이 달라 일치가 아닐 수 있음
+}
+
+// 최종 금액의 원문 위치. 비교표를 만든 뒤에 견적 값이 바뀌었으면 그 금액의 위치가 아님
+export function amountFrom({ finalAmount }: Pick<CompareRow, 'finalAmount'>, q?: Checked | null) {
+  if (!q || !finalAmount || finalAmount !== q.finalAmount) return
+  const { status, evidence } = q.fieldStatus.finalAmount ?? {}
+  if (status === 'BUYER_CONFIRMED') return `담당자가 확인한 값이에요.${because(evidence)}`
+  const at = place(q.sourceLocations.finalAmount)
+  return at && `위치: ${at}`
+}
 
 // 견적이 없는 업체는 값을 비우고, 견적은 있는데 확인하지 못한 값은 확인 안 됨으로 남김
 export function cellsOf(r: CompareRow, uom: string, today: string) {

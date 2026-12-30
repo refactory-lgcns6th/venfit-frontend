@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, goneOf, type ApiError, type Gone } from './api'
-import { cellsOf, summaryOf, type Comparison } from './compare'
+import { amountFrom, cellsOf, matchOf, summaryOf, type Comparison } from './compare'
 import { whenOf } from './conversations'
 import { amount, specsOf } from './draft'
 import { MailPanel } from './MailPanel'
 import type { Sync, Vendor } from './nego'
 import { NegotiationSection } from './NegotiationSection'
-import { day } from './quote'
+import { day, type Quote } from './quote'
 import { ReviewSection } from './ReviewSection'
 import { dateOf } from './rfq'
 import { TargetPanel } from './TargetPanel'
+import { useDownload } from './useDownload'
 
 type Props = { empNo: string; lineId: string; frozen: boolean; /* 새로 계산할 수 없는 업무 */ onGone: () => void; onClose: () => void; onSignedOut: () => void }
 
@@ -32,6 +33,8 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
   const [sync, setSync] = useState<Sync>('reading')
   const [targetId, setTargetId] = useState<string>() // 협상 목표를 보는 업체
   const [mailId, setMailId] = useState<string>() // 보고 있는 협상 메일
+  const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
+  const file = useDownload(onSignedOut)
   const target = vendors?.find((v) => v.rfqVendorId === targetId)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -91,6 +94,19 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
     return () => stop.abort()
   }, [path, asked]) // locked가 바뀐 것만으로 다시 읽지 않음
 
+  useEffect(() => {
+    if (!found) return
+    const stop = new AbortController()
+    const { signal } = stop
+    setQuotes(undefined)
+    void Promise.all([...new Set(found.rows.flatMap((r) => r.quoteId ?? []))].map((id) =>
+      api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal }).catch((e: ApiError) => {
+        if (!signal.aborted && e.code === 'AUTH_REQUIRED') onSignedOut()
+        return null
+      }).then((q) => [id, q] as const))).then((all) => { if (!signal.aborted) setQuotes(Object.fromEntries(all)) })
+    return () => stop.abort()
+  }, [found])
+
   const again = (date?: string, why?: string) => {
     body.current!.focus({ preventScroll: true }) // 계산하는 동안 누른 버튼을 쓸 수 없음
     setSaid(why)
@@ -142,10 +158,17 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
                 <tbody>
                   {found.rows.map((r) => {
                     const c = cellsOf(r, found.basisUom, today)
+                    const q = r.quoteId ? quotes?.[r.quoteId] : undefined
+                    const match = matchOf(r, q)
+                    const from = amountFrom(r, q)
+                    const name = `${r.vendorName ?? '업체명 없음'} 견적서`
                     return (
                       <tr key={r.quoteComparisonRowId}>
-                        <th scope="row">{r.vendorName ?? '업체명 없음'}<span className="going">{c.standing}</span>{r.rawItemText && <span className="going">업체 표기: {r.rawItemText}</span>}</th>
-                        <td>{c.amount}{c.unitPrice && <span>{c.unitPrice}</span>}</td>
+                        <th scope="row">{r.vendorName ?? '업체명 없음'}<span className="going">{c.standing}</span>{r.rawItemText && <span className="going">업체 표기: {r.rawItemText}</span>}{match && <span className="going">{match}</span>}</th>
+                        <td>{c.amount}{c.unitPrice && <span>{c.unitPrice}</span>}{from && <span className="going">{from}</span>}
+                          {/* 메일 본문만으로 읽은 견적은 받을 원본이 없음 */}
+                          {(q === null || q?.sourceDocId) && <span><button type="button" className="link" aria-label={`${name} 원본 내려받기`} aria-disabled={file.busy} onClick={() => void file.take(`/quotes/${encodeURIComponent(r.quoteId!)}/source?format=pdf`, name)}>견적서 원본 내려받기</button></span>}
+                        </td>
                         <td>{c.arrival}{c.meets && <span className="going">{c.meets}</span>}{c.basis && <span className="going">{c.basis}</span>}</td>
                         <td className="why">{c.terms.length ? c.terms.map((t) => <span key={t}>{t}</span>) : '-'}</td>
                       </tr>
@@ -154,6 +177,8 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
                 </tbody>
               </table>
             </div>
+            {file.status}
+            {quotes && Object.values(quotes).includes(null) && <p className="note">일부 견적은 금액의 원문 위치와 담당자가 확인한 근거를 불러오지 못했어요.</p>}
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
             <NegotiationSection lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} locked={!!locked} waiting={state === 'loading' || sending} changes={talks} vendors={vendors} sync={sync} onSync={setSync} onVendors={setVendors} onOpen={setTargetId} onChanged={talked} onSignedOut={onSignedOut} />
