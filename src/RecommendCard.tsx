@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { ComparePanel } from './ComparePanel'
 import { EvidencePanel } from './EvidencePanel'
@@ -54,7 +54,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
-  const inside = useRef(false) // 새 결과를 그리기 전에 초점이 카드 안에 있었음
+  const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
 
   useEffect(() => {
@@ -67,6 +67,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     const onError = (show: (failed: boolean) => void) => (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      inside.current = !!box.current?.contains(document.activeElement)
       show(true)
     }
     void ready.then(() => {
@@ -112,11 +113,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     return () => stop.abort()
   }, [lineId, changes, tries])
   useEffect(() => { if (tries) onReread() }, [tries])
-  // 다시 읽은 결과에서 초점이 있던 버튼이 사라졌으면 카드로 옮김
-  useEffect(() => {
+  // 다시 읽은 뒤 초점이 있던 버튼이나 칸이 사라졌으면 카드로 옮김. 무엇이 바뀌어 사라졌는지 가리지 않게 그릴 때마다 봄
+  useLayoutEffect(() => {
     if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
     inside.current = false
-  }, [run, rfq])
+  })
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
