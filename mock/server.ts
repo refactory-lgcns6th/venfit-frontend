@@ -96,15 +96,16 @@ const runOf = (n: number) => {
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
 // U-044도 새 실행이라 같은 목록에 둠. 문구에 '실패'가 있으면 끝까지 하지 못하고, '모호'가 있으면 모든 업체에서 판단하지 못함. 나머지 조건은 첫째 업체만 맞지 않음
 const heldAt = new Map<number, number>([[1007, Date.now()], [1019, Date.now()]]) // 보류한 품목과 시각. 재개할 때까지 작업의 시계가 멈춤
-const clock = (n: number) => heldAt.get(n > 6000 ? n - 5000 : n) ?? Date.now() // 재문의는 번호에 5000을 더해 둠
+const lineOf = (n: number) => n % 1000 + 1000 // 협상, 재문의 같은 메일은 품목 번호에 천 단위를 더해 둠
+const clock = (n: number) => heldAt.get(lineOf(n)) ?? Date.now()
 const resumeWork = (n: number) => {
   const pausedFor = Date.now() - clock(n)
   heldAt.delete(n)
-  for (const job of [...digs.get(n) ?? [], ...[n, n + 5000].flatMap((k) => rfqs.get(k) ?? []), ...n === 1002 ? [more] : []]) if (job.readyAt > Date.now() - pausedFor) job.readyAt += pausedFor
+  for (const job of [...digs.get(n) ?? [], ...[n, n + 5000].flatMap((k) => rfqs.get(k) ?? []), ...n === 1002 ? [more] : [], ...[...legals].filter(([version]) => lineOf(mailNo(version)) === n).map(([, r]) => r)]) if (job.readyAt > Date.now() - pausedFor) job.readyAt += pausedFor
 }
 // 하던 일은 멈추고, 보류한 뒤 받은 일은 시작하지 않음
 const taskOf = (n: number, operationId: string, { readyAt, stopped }: { readyAt: number; stopped?: boolean }, takes: number) => {
-  const held = heldAt.has(n > 6000 ? n - 5000 : n) && readyAt > clock(n)
+  const held = heldAt.has(lineOf(n)) && readyAt > clock(n)
   const status = held ? readyAt - takes < clock(n) ? 'STOPPED' : 'PENDING' : clock(n) < readyAt ? 'RUNNING' : stopped ? 'FAILED' : 'DONE'
   return { data: { operationId, kind: 'TASK_RUN', status, ...(status === 'STOPPED' && { error: 'BUYER_HOLD' }), updatedAt: new Date().toISOString() } }
 }
@@ -163,7 +164,8 @@ let askedFor: string[] = [] // 마지막으로 다시 묻기로 한 항목
 for (const id of [1, 2]) rfqOf(4025).made.set(id, 'DRAFT_APPROVAL_WAIT')
 type LegalReview = { key: string; taskRunId: string; readyAt: number; rating?: string; acked?: boolean } // 등급이 없으면 끝까지 검토하지 못함
 const legals = new Map<string, LegalReview>() // 메일 초안의 판마다 하나
-const legalStatus = (version: string) => { const r = legals.get(version); return !r ? undefined : !r.rating || Date.now() < r.readyAt ? 'LEGAL_REVIEW' : ['RISK', 'UNDETERMINED'].includes(r.rating) && !r.acked ? 'ACK_WAIT' : undefined }
+const mailNo = (version: string) => Number(version.split('-')[1])
+const legalStatus = (version: string) => { const r = legals.get(version); return !r ? undefined : !r.rating || clock(mailNo(version)) < r.readyAt ? 'LEGAL_REVIEW' : ['RISK', 'UNDETERMINED'].includes(r.rating) && !r.acked ? 'ACK_WAIT' : undefined }
 const extraOf = (n: number, vendorId: number, plus: number) => {
   const state = n < 5000 && rfqs.has(n + plus) ? rfqOf(n + plus).made.get(vendorId) : undefined
   const id = `d-${n + plus}-${vendorId}`
@@ -573,8 +575,8 @@ createServer(async (req, res) => {
     const digTask = operation && [...digs].flatMap(([n, list]) => list.map((d) => ({ n, d }))).find(({ d }) => d.taskRunId === operation[1])
     if (digTask) return json(200, taskOf(digTask.n, operation[1], digTask.d, 5000))
     if (drafting) return json(200, taskOf(drafting[0], operation[1], drafting[1], 3000))
-    const reviewing = operation && [...legals.values()].find((r) => r.taskRunId === operation[1])
-    if (reviewing) return json(200, { data: { operationId: reviewing.taskRunId, kind: 'TASK_RUN', status: Date.now() < reviewing.readyAt ? 'RUNNING' : reviewing.rating ? 'DONE' : 'FAILED', updatedAt: new Date().toISOString() } })
+    const reviewing = operation && [...legals].find(([, r]) => r.taskRunId === operation[1])
+    if (reviewing) return json(200, taskOf(mailNo(reviewing[0]), operation[1], { readyAt: reviewing[1].readyAt, stopped: !reviewing[1].rating }, 3000))
     if (operation) return operation[1] === more.taskRunId ? json(200, taskOf(1002, more.taskRunId, more, 5000)) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
@@ -771,7 +773,7 @@ createServer(async (req, res) => {
       if (mail[3] === '/legal-review') {
         const key = String(req.headers['idempotency-key'] ?? '')
         if (n !== 4025) return fail('NO_PRICE_CUT_REQUEST', '단가 인하 요청이 없는 메일입니다.')
-        if (review?.key !== key) legals.set(version, { key, taskRunId: randomUUID(), readyAt: Date.now() + 3000, rating: vendorId === 1 ? 'RISK' : first ? undefined : 'UNDETERMINED' })
+        if (review?.key !== key) legals.set(version, { key, taskRunId: randomUUID(), readyAt: clock(n) + 3000, rating: vendorId === 1 ? 'RISK' : first ? undefined : 'UNDETERMINED' })
         return json(202, { data: { taskRunId: legals.get(version)!.taskRunId } })
       }
       if (mail[3] === '/legal-review/acknowledge') {
@@ -825,7 +827,7 @@ createServer(async (req, res) => {
     }
     return json(200, { data: {
       draftId: `d-${n}-${vendorId}`, draftVersionId: `dv-${n}-${vendorId}-${now.versionNo}`, kind: n > 9000 ? 'NOTICE_MAIL' : n > 5000 ? 'REINQUIRY_MAIL' : n > 4000 ? 'NEGOTIATION_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, ...now, payloadHash: `hash-${id}-${now.versionNo}`, recipientCheck: check,
-      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : legal ?? 'APPROVAL_WAIT'), holdReason: n > 9000 ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: n === 4025, legalReview, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(id === 'd-1002-5' ? [{ approvalId: 'ap-1002-5', decision: 'APPROVED', approvedPayloadHash: '' }] : []), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, 
+      attachments: [], status: mailStatus[state] ?? (rejects.get(id) === now.versionNo ? 'WRITING' : legal ?? 'APPROVAL_WAIT'), holdReason: n > 9000 || heldAt.has(lineOf(n)) ? '예산 확인' : null, needsReapproval: changed, priceCutRequested: n === 4025, legalReview, approvals: [...[...sends.values()].filter((s) => s.draft === id).map(({ approvalId }) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(id === 'd-1002-5' ? [{ approvalId: 'ap-1002-5', decision: 'APPROVED', approvedPayloadHash: '' }] : []), ...(rejects.has(id) ? [{ approvalId: randomUUID(), decision: 'REJECTED', approvedPayloadHash: `hash-${id}-${rejects.get(id)}` }] : [])], changesFromLastApproved: changed ? ['subject', 'body'] : null, 
       isFallbackModel: !!runOf(n)?.isFallbackModel, fallbackAckAt: mailAcks.get(`${id}-${now.versionNo}`) ?? null, quotaRemaining: { REMINDER: 3, REINQUIRY: 3, NEGOTIATION: 3 },
     } })
   }

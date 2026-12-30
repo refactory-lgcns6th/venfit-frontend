@@ -44,7 +44,7 @@ export function LegalSection({ empNo, path, mail, writable, locked, onReviewing,
     <section ref={box} tabIndex={-1} aria-labelledby={id}>
       <h3 id={id}>법률 근거 검토</h3>
       <div role="status">
-        {task && !stuck && <p>법률 근거를 검토하고 있어요.</p>}
+        {task && !stuck && <p>{mail.holdReason ? '보류 중이라 법률 근거를 검토하지 않고 있어요. 재개하면 검토해요.' : '법률 근거를 검토하고 있어요.'}</p>}
         {stuck && <p className="err">{stuck.text}</p>}
         {!task && !stuck && elsewhere && <p>검토를 요청했고 아직 결과가 없어요.</p>}
         {!task && asking && !elsewhere && <p>단가를 낮춰 달라는 내용이 있어서 보내기 전에 법률 근거를 검토해야 해요.</p>}
