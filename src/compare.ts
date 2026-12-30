@@ -48,8 +48,8 @@ type Checked = Pick<Quote, 'fieldStatus' | 'sourceLocations' | 'finalAmount'> //
 const because = (why?: string) => why ? ` 근거: ${why}` : ''
 
 // 요청한 품목과 같은 제품으로 본 근거
-export function matchOf({ itemMatch }: Pick<CompareRow, 'itemMatch'>, q?: Checked | null) {
-  if (!itemMatch) return
+export function matchOf({ quoteId, itemMatch }: Pick<CompareRow, 'quoteId' | 'itemMatch'>, q?: Checked | null) {
+  if (!itemMatch) return quoteId ? '요청한 품목과 같은지 확인 안 됨' : undefined // 읽지 못한 견적에는 값이 없음
   const { status, evidence } = q?.fieldStatus.itemMatch ?? {}
   if (status === 'MISMATCH') return `담당자가 요청한 품목과 다르다고 표시했어요.${because(evidence)}`
   if (itemMatch.status === 'BUYER_CONFIRMED') return `담당자가 요청한 품목과 같은 것을 확인했어요.${because(evidence)}`

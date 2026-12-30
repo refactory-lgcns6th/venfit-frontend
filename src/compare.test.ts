@@ -40,6 +40,7 @@ test('요청한 품목과 같은 제품으로 본 근거를 보여 줌', () => {
   assert.equal(matchOf({ itemMatch: { matched: true, status: 'BUYER_CONFIRMED' } }, null), '담당자가 요청한 품목과 같은 것을 확인했어요.')
   assert.equal(matchOf({ itemMatch: { matched: false, status: 'UNMATCHED', reason: '규격이 같음' } }, checked('MISMATCH')), '담당자가 요청한 품목과 다르다고 표시했어요. 근거: 전화로 확인')
   assert.equal(matchOf({ itemMatch: { matched: false, status: 'UNMATCHED', reason: '규격이 다름' } }), '요청한 품목과 같은지 확인 안 됨 · 참고: 규격이 다름')
+  assert.equal(matchOf({ quoteId: 'q', itemMatch: null }), '요청한 품목과 같은지 확인 안 됨')
   assert.equal(matchOf({}), undefined)
 })
 
