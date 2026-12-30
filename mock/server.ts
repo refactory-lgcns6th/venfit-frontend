@@ -94,6 +94,7 @@ const moreShown = () => Date.now() >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', QUOTED: 'DONE', QUOTE_REVIEW: 'DONE', NO_REPLY: 'DONE', REPLIED_NO_QUOTE: 'DONE', ENDED: 'CLOSED' }
 const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', REJECTED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
+const mapped = new Set<string>() // 확정한 ERP 대응
 const mailAcks = new Map<string, string>() // 대체 모델이 쓴 초안을 확인한 시각
 type Send = { executionId: string; approvalId: string; status: string; targetId: string; draft: string; action: 'MAIL_SEND'; checks: number; externalRef: string | null; startedAt: string }
 const sends = new Map<string, Send>() // 승인의 요청 키마다 하나
@@ -819,6 +820,28 @@ createServer(async (req, res) => {
       if (replyType === 'QUESTION') questionDone = undefined
     }
     return json(200, { data: { mailMessageId: mail.mailMessageId, rfqVendorIds, processStatus: 'LINKED' } })
+  }
+
+  // U-132, U-133. V31은 확정한 뒤 응답이 유실됨
+  const mapping = url.pathname.match(/^\/api\/v1\/erp-code-mappings(?:\/([^/]+)\/confirm)?$/)
+  if (mapping && req.method === (mapping[1] ? 'POST' : 'GET')) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const candidate = { vendorId: null, termId: null, rawText: null, context: null }
+    const all = [
+      { tenantCodeMapId: 'map-1', mapKind: 'ERP_VENDOR_CODE', sourceKey: 'V30', sourceText: '한빛정밀(주)', candidates: [{ ...candidate, vendorId: 1, name: '한빛정밀' }, { ...candidate, vendorId: 2, name: '한빛정밀' }] },
+      { tenantCodeMapId: 'map-2', mapKind: 'ERP_VENDOR_CODE', sourceKey: 'V31', sourceText: '동서볼트', candidates: [{ ...candidate, vendorId: 5, name: '동서볼트' }] },
+      { tenantCodeMapId: 'map-3', mapKind: 'ERP_ITEM_CODE', sourceKey: 'MAT-047', sourceText: '리프트 핀', candidates: [{ ...candidate, termId: 'term-1', name: '리프트 핀', rawText: '리프트 핀', context: { 재질: '석영' } }] },
+      { tenantCodeMapId: 'map-4', mapKind: 'ERP_ITEM_CODE', sourceKey: 'MAT-048', sourceText: '특수 가공품', candidates: [] },
+    ].filter((m) => !mapped.has(m.tenantCodeMapId)).map((m) => ({ ...m, status: 'CANDIDATE', confirmedBy: null, confirmedAt: null }))
+    if (!mapping[1]) return json(200, { data: all, meta: { nextCursor: null, hasMore: false } })
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (mapped.has(mapping[1])) return fail('VALIDATION_FAILED', '이미 다른 대상으로 확정된 대응은 변경할 수 없습니다.')
+    if (!all.some((m) => m.tenantCodeMapId === mapping[1])) return fail('NOT_FOUND', '코드 대응 항목을 찾을 수 없습니다.')
+    mapped.add(mapping[1])
+    if (mapping[1] === 'map-2') return res.destroy()
+    return json(200, { data: { tenantCodeMapId: mapping[1], status: 'CONFIRMED', confirmedBy: me.empNo, confirmedAt: new Date().toISOString() } })
   }
 
   // U-135
