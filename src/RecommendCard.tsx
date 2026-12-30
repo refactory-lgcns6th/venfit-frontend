@@ -394,7 +394,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         setMail(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
+      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, recheck: () => { reinquiry.recheck(); reload() }, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
         reload() // 그사이 온 회신과 견적이 표에도 나오게 함
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })

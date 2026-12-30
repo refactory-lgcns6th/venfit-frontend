@@ -51,7 +51,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
         if (status === 'DONE') return end(task.about)
         if (status === 'HELD') return setStuck({ text: '업무를 보류해서 멈췄어요. 재개하면 이어서 진행돼요.', recheck: true, paused: true, about: task.about })
         if (status !== 'PENDING' && status !== 'RUNNING') {
-          setStuck({ text: status === 'TAKEN' ? unsure : halted, about: task.about })
+          setStuck({ ...status === 'TAKEN' ? { text: unsure, recheck: true } : { text: halted }, about: task.about })
           return end()
         }
         await new Promise((r) => setTimeout(r, 2000))
