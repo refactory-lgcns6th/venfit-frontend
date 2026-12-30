@@ -10,7 +10,6 @@ import { forget, RfqForm } from './RfqForm'
 import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
-import { keepUnsent } from './unsent'
 import { useTask } from './useTask'
 
 type Props = {
@@ -194,11 +193,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     unsure: '다시 추천했는지 확인하지 못했어요.',
     halted: WORK[RERUN].halted,
     refusedOf: rerunRefusedOf,
-    onEnd: (done) => {
-      if (done) keepUnsent(empNo, rerunPath, '')
-      setFresh(done && RERUN)
-      reload()
-    },
+    onEnd: (done) => { setFresh(done && RERUN); reload() },
     onSignedOut,
   })
   // U-050

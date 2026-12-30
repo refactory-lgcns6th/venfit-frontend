@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { rerunBodyOf, SOURCE, unsentConditions, type Conditions, type Run } from './recommend'
 import { keepUnsent, unsentOf } from './unsent'
 
@@ -40,13 +41,17 @@ export function ConditionSection({ empNo, target, run: { criteria }, busy, onSub
             <fieldset key={i}>
               <legend className="sr">추가할 조건 {i + 1}</legend>
               <label htmlFor={`${id}${i}`}>추가할 조건</label>
-              <textarea id={`${id}${i}`} rows={2} maxLength={200} autoFocus={i > 0 && !row.text /* 방금 더한 칸 */} value={row.text} onChange={(e) => write(i, { text: e.target.value })} />
+              <textarea id={`${id}${i}`} rows={2} maxLength={200} value={row.text} onChange={(e) => write(i, { text: e.target.value })} />
               <label><input type="checkbox" checked={row.isRequired} onChange={(e) => write(i, { isRequired: e.target.checked })} />필수 조건</label>
             </fieldset>
           ))}
           <p className="note">필수 조건에 맞지 않거나 확인되지 않은 업체는 추천에서 빠져요. 이미 고른 업체는 그대로예요.</p>
           <button type="submit" className="btn btn-sec" disabled={!body} aria-disabled={busy}>다시 추천받기</button>
-          <button type="button" className="btn btn-sec" disabled={!rows.at(-1)!.text.trim()} onClick={() => change({ ...draft, rows: [...rows, BLANK] })}>조건 하나 더 쓰기</button>
+          <button type="button" className="btn btn-sec" disabled={!rows.at(-1)!.text.trim()} onClick={(e) => {
+            const form = e.currentTarget.form!
+            flushSync(() => change({ ...draft, rows: [...rows, BLANK] }))
+            form.querySelector<HTMLElement>('fieldset:last-of-type textarea')!.focus() // 누른 버튼은 새 칸을 쓸 때까지 잠김
+          }}>조건 하나 더 쓰기</button>
         </form>
       )}
     </details>

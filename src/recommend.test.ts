@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, renewed, rerunBodyOf, rerunnable, shownOf, specOf, stateOf, tradesOf, unknownsOf, unsentConditions, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, renewed, rerunBodyOf, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, tradesOf, unknownsOf, unsentConditions, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNMET' | 'UNKNOWN', criterionKey = 'C', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -152,10 +152,17 @@ test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 
 
 test('조건 문구를 받은 끝난 추천에서만 재추천할 수 있음', () => {
   const criteria = [{ criterionKey: 'A', criterionSource: 'BASE', isRequired: false, text: '공급 역량' }]
-  assert.deepEqual([run({ criteria }), run({ criteria, result: 'NONE' }), run({ criteria, trigger: 'ADDED_CONDITION', status: 'FAILED' })].map(rerunnable), [true, true, true])
+  assert.deepEqual([run({ criteria }), run({ criteria, result: 'NONE' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: true } })].map(rerunnable), [true, true, true])
+  assert.equal(rerunnable(run({ criteria, trigger: 'ADDED_CONDITION', status: 'FAILED' })), false) // 실패한 실행의 조건은 이어받지 않음
   assert.deepEqual([run(), run({ criteria, status: 'EVALUATING' }), run({ criteria, result: 'LOOKUP_FAILED' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: false } })].map(rerunnable), [false, false, false, false])
   const found = { judgments: [{ criterionKey: 'A', criterionSource: 'BASE', verdict: 'MET', reason: null, evidences: [] }], unknownItems: [] } as unknown as Evidence
   assert.equal(judgmentsOf(found, vendor, criteria)[0].label, '공급 역량')
+})
+
+test('재추천 요청의 응답을 받지 못하면 같은 키로 다시 보내게 함', () => {
+  const lost = rerunRefusedOf({ code: 'NETWORK', message: '' })
+  assert.ok(lost.lost && lost.recheck && /다시 추천/.test(lost.text))
+  assert.deepEqual(rerunRefusedOf({ code: 'VALIDATION_FAILED', message: '조건 오류' }), { text: '조건 오류' })
 })
 
 test('바꾼 조건만 보내고, 이미 반영된 조건은 다시 보내지 않음', () => {
