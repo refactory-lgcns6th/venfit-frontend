@@ -10,6 +10,7 @@ type Props = {
   lineId: string
   comparisonId: string
   locked: boolean
+  held: boolean // 보류 중이라 선정과 전송을 승인할 수 없음
   ready: boolean // 유효한 견적이 있음
   waiting: boolean // 비교표를 다시 계산하는 중
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
@@ -22,7 +23,7 @@ type Props = {
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, reason, onReason, onRefused, onSending, onSelected, onSignedOut }: Props) {
+export function ReviewSection({ lineId, comparisonId, locked, held, ready, waiting, reason, onReason, onRefused, onSending, onSelected, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -116,9 +117,9 @@ export function ReviewSection({ lineId, comparisonId, locked, ready, waiting, re
           {review.rankingBasisReason && <p className="note">순위 기준: {review.rankingBasisReason}</p>}
           {review.earlyDecision?.reason && <p className="note">회신 기한 전에 진행한 이유: {review.earlyDecision.reason}</p>}
           {review.isFallbackModel && <p className="note">추천 이유는 대체 모델이 썼어요.</p>}
-          {picked && <TransferSection lineId={lineId} onSignedOut={onSignedOut} />}
+          {picked && <TransferSection lineId={lineId} held={held} onSignedOut={onSignedOut} />}
           {!locked && !picked && !!ranked!.length && (
-            <SelectForm lineId={lineId} review={review} waiting={waiting} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
+            <SelectForm lineId={lineId} review={review} held={held} waiting={waiting} onReview={setReview} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
               if (!onRefused(code, NOT_SELECTED)) return false
               setReview(undefined) // 비교표가 그대로여도 검토판은 새로 받아야 함
               return true

@@ -8,6 +8,7 @@ import { blockedOf, excludedOf, recoveredOf, selectedOf, targetOf, unselectedOf,
 type Props = {
   lineId: string
   review: Review
+  held: boolean // 보류 중
   waiting: boolean // 비교표를 다시 계산하는 중이라 이 검토판이 곧 바뀜
   onReview: (review: Review) => void
   onSending: (sending: boolean) => void
@@ -19,7 +20,7 @@ type Props = {
 const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
 
 // 업체 선정과 ERP 전송을 한 번에 승인함(U-096). 되돌릴 수 없음
-export function SelectForm({ lineId, review, waiting, onReview, onSending, onSelected, onRefused, onSignedOut }: Props) {
+export function SelectForm({ lineId, review, held, waiting, onReview, onSending, onSelected, onRefused, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [state, setState] = useState<'loading' | 'done' | 'none' | 'failed'>('loading') // none이면 전송 묶음이 아직 없음
   const [error, setError] = useState<string>()
@@ -111,6 +112,7 @@ export function SelectForm({ lineId, review, waiting, onReview, onSending, onSel
         {error && !doing && <p className="err">{error}</p>}
         {state === 'loading' && <p className="note">ERP로 보낼 견적을 확인하고 있어요.</p>}
         {state === 'none' && <p>ERP로 보낼 견적 목록을 벤핏이 아직 준비하지 못했어요. 준비되면 업체를 선정할 수 있어요.</p>}
+        {held && <p>보류 중이라 업체를 선정할 수 없어요. 재개한 뒤 선정해 주세요.</p>}
         {blocked && <p>{blocked}</p>}
         {found && !blocked && needsAck && <p>대체 모델이 추천 이유를 썼어요. 이유를 확인해야 업체를 선정할 수 있어요.</p>}
       </div>
@@ -124,7 +126,7 @@ export function SelectForm({ lineId, review, waiting, onReview, onSending, onSel
       {(state === 'none' || state === 'failed' || blocked) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setError(undefined); again() }}>다시 확인</button>}
       {found && !blocked && (needsAck
         ? <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void acknowledge()}>추천 이유를 확인했어요</button>
-        : review.rows.filter((r) => r.rank != null).sort((a, b) => a.rank! - b.rank!).map((r) => {
+        : !held && review.rows.filter((r) => r.rank != null).sort((a, b) => a.rank! - b.rank!).map((r) => {
           const name = r.vendorName ?? '업체명 없음'
           return <button key={r.rfqVendorId} type="button" className="btn btn-sec" disabled={locked} onClick={() => { setPicked({ rfqVendorId: r.rfqVendorId, name }); openedAt.current = Date.now(); sure.current!.showModal() }}>{name} 선정하기</button>
         }))}

@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { api, type ApiError } from './api'
+import { reasonFrom, type Hold } from './hold'
+import type { Mail } from './mail'
 import { rejectedOf, vendorsOf, type Sync, type Vendor } from './nego'
 import type { Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -15,6 +17,8 @@ type Props = {
   changes: number // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   vendors?: Vendor[]
   sync: Sync
+  hold?: Hold // 보류 중이면 있음
+  onHeld: Dispatch<SetStateAction<Hold | undefined>>
   onSync: (sync: Sync) => void
   onVendors: Dispatch<SetStateAction<Vendor[] | undefined>>
   onOpen: (rfqVendorId: string) => void
@@ -22,8 +26,8 @@ type Props = {
   onSignedOut: () => void
 }
 
-// 협상할 업체를 골라 목표를 제안받음(U-075). 업체의 협상 상태는 U-022로 읽음
-export function NegotiationSection({ lineId, comparisonId, ready, locked, waiting, changes, vendors, sync, onSync, onVendors, onOpen, onChanged, onSignedOut }: Props) {
+// 협상할 업체를 골라 목표를 제안받음(U-075). 업체의 협상 상태와 보류 여부는 U-022로 읽음
+export function NegotiationSection({ lineId, comparisonId, ready, locked, waiting, changes, vendors, sync, hold, onHeld, onSync, onVendors, onOpen, onChanged, onSignedOut }: Props) {
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
   const box = useRef<HTMLElement>(null)
@@ -33,7 +37,15 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
   useEffect(() => {
     const stop = new AbortController()
     onSync('reading')
-    api<{ rfq: Rfq | null }>('GET', path, { signal: stop.signal }).then(({ rfq }) => { onVendors(vendorsOf(rfq)); onSync('done') }, (e: ApiError) => {
+    api<{ rfq: Rfq | null; onHold: boolean; closedAt?: string | null }>('GET', path, { signal: stop.signal }).then(({ rfq, onHold, closedAt }) => {
+      const held = onHold && !closedAt // 끝난 업무는 재개할 수 없음
+      onVendors(vendorsOf(rfq))
+      onSync('done')
+      onHeld((old) => held ? old ?? {} : undefined)
+      const draftId = held && reasonFrom(rfq)
+      // 사유를 읽지 못해도 보류 중인 것은 알림
+      if (draftId) api<Mail>('GET', `/mail-drafts/${encodeURIComponent(draftId)}`, { signal: stop.signal }).then(({ holdReason }) => onHeld({ reason: holdReason ?? undefined }), () => {})
+    }, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       onSync('failed')
@@ -67,7 +79,7 @@ export function NegotiationSection({ lineId, comparisonId, ready, locked, waitin
       <div role="status">
         {!vendors && !failed && <p className="note">협상 상태를 불러오고 있어요.</p>}
         {failed && <p className="err">협상 상태를 불러오지 못했어요.</p>}
-        {asking && !stuck && <p>AI가 {ask.task!.about.length}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.</p>}
+        {asking && !stuck && <p>{hold ? '보류 중이라 AI가 협상 목표를 제안하지 않고 있어요. 재개하면 제안하고, 지금 직접 넣어도 돼요.' : `AI가 ${ask.task!.about.length}곳의 협상 목표를 제안하고 있어요. 기다리지 않고 직접 넣어도 돼요.`}</p>}
         {stuck && <p className="err">{stuck.text}</p>}
         {!!talking.length && !locked && <p>협상이 끝나야 최종 검토를 진행할 수 있어요.</p>}
       </div>
