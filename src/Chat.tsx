@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { AuditPanel } from './AuditPanel'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
@@ -47,7 +47,8 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const awaited = useRef(new Map<string, (d: Draft) => boolean>()) // 버전만으로는 최신인지 모를 때 초안이 갖춰야 할 것
   const lastDraft = useRef<string>(undefined)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const [unread, setUnread] = useState<string[]>([]) // 최신 내용을 불러오지 못한 초안
+  const [unread, setUnread] = useState<Record<string, string | undefined>>({}) // 최신 내용을 불러오지 못한 초안의 오류 코드
+  const [veiled, setVeiled] = useState<Record<string, boolean>>({}) // 볼 수 없어 가린 초안. 읽힐 때까지 드러내지 않음
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
@@ -65,11 +66,14 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`, { signal: AbortSignal.timeout(10_000) }) // 카드의 버튼을 계속 잠가 두지 않게 함
     versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
     setDrafts((all) => all[purchaseRequestId]?.versionNo > d.versionNo ? all : { ...all, [purchaseRequestId]: d })
+    setUnread((all) => goneOf({ code: all[purchaseRequestId] ?? '' }, '') ? { ...all, [purchaseRequestId]: undefined } : all)
+    setVeiled((all) => ({ ...all, [purchaseRequestId]: false }))
     return d
   }
 
   // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음. 끝내 못 읽으면 오류 코드를 돌려줌
   const latest = async (purchaseRequestId: string): Promise<Draft | string | undefined> => {
+    let last = 'OUTDATED'
     for (let tries = 0; tries < 3; tries++) {
       if (tries) await new Promise((r) => setTimeout(r, 1000))
       if (left.current) return
@@ -79,22 +83,25 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           awaited.current.delete(purchaseRequestId)
           return d
         }
+        last = 'OUTDATED'
       } catch (e) {
         const { code } = e as ApiError
-        if (code !== 'NOT_FOUND') return code || 'UNKNOWN' // 방금 만든 초안은 아직 없다고 올 수 있음
+        if (code !== 'NOT_FOUND') return typeof code === 'string' ? code : 'UNKNOWN' // 시간 초과의 code는 숫자임
+        last = code // 방금 만든 초안은 아직 없다고 올 수 있어 몇 번 더 읽음
       }
     }
-    return 'OUTDATED'
+    return last
   }
 
   const showDraft = async (purchaseRequestId: string, until?: (d: Draft) => boolean) => {
     if (until) awaited.current.set(purchaseRequestId, until)
-    setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+    setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
     setSettling((n) => n + 1)
     const got = await latest(purchaseRequestId)
     if (left.current) return
     if (got === 'AUTH_REQUIRED') { onSignedOut(); return }
-    if (typeof got === 'string') setUnread((all) => [...all, purchaseRequestId])
+    if (typeof got === 'string') setUnread((all) => ({ ...all, [purchaseRequestId]: got }))
+    if (typeof got === 'string' && goneOf({ code: got }, '')) setVeiled((all) => ({ ...all, [purchaseRequestId]: true }))
     // 카드가 뜨면서 자리가 밀린 버튼을 잘못 누르지 않게, 눈에 들어올 때까지 잠가 둠
     setTimeout(() => setSettling((n) => n - 1), 500)
     return typeof got === 'string' ? undefined : got
@@ -189,7 +196,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           versions.current.set(purchaseRequestId, versionNo)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
-          setUnread((all) => all.filter((d) => d !== purchaseRequestId))
+          setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
           answer((l) => ({ ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] }))
         } else if (type === 'item.choice') {
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
@@ -342,7 +349,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                   return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>
                 })}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread.includes(d)} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => setSeen((all) => ({ ...all, [d]: now }))} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => setSeen((all) => ({ ...all, [d]: now }))} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) setHolds((n) => n + 1) }} onSignedOut={onSignedOut} />)}

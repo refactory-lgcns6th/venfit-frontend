@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { FindRfq } from './FindRfq'
 import { labelOf, linkedAt, mergeFound, TYPES, unpicked, type Candidate, type Found, type Item, type ReceivedMail } from './reply'
 import { keepUnsent, unsentOf } from './unsent'
@@ -32,6 +32,8 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     Promise.all([...new Set(candidates.map((c) => c.rfqId))].map(async (rfqId) => [rfqId, await api<Item>('GET', `/rfqs/${encodeURIComponent(rfqId)}`, { signal: stop.signal })] as const)).then((list) => setItems(new Map(list)), (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const gone = goneOf(e, '후보의 견적요청을')
+      if (gone) return onLinked(gone.text) // 지금 볼 수 있는 후보만 남게 회신을 다시 읽음
       setFailed(true)
     })
     return () => stop.abort()
