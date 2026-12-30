@@ -4,6 +4,14 @@ import { qtyText, type ScopeConsent } from './consent'
 import { useResult } from './useResult'
 
 type Answer = 'AGREED' | 'DECLINED'
+
+// 다시 눌러도 받아 주지 않아 답하기를 끝내는 오류
+const CLOSED: Record<string, { title: string; note: string }> = {
+  NOT_FOUND: { title: '이 질문에는 더 이상 답할 수 없어요.', note: '필요한 품목을 다시 말씀해 주세요.' },
+  DRAFT_NOT_EDITABLE: { title: '이 대화의 구매요청을 지금은 고칠 수 없어 품목을 담지 못했어요.', note: '새 대화에서 필요한 품목을 다시 말씀해 주세요.' },
+  RETENTION_EXPIRED: { title: '대화의 보존 기간이 지나 답할 수 없어요.', note: '새 대화에서 필요한 품목을 다시 말씀해 주세요.' },
+}
+
 type Props = {
   conversationId: string
   asked: ScopeConsent
@@ -31,7 +39,7 @@ export function ConsentCard({ conversationId, asked, stale, locked, onDraft, onS
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'NOT_FOUND') return setDone({ title: '이 질문에는 더 이상 답할 수 없어요.', note: '필요한 품목을 다시 말씀해 주세요.' })
+      if (CLOSED[code]) return setDone(CLOSED[code])
       const lost = code === 'NETWORK' || code === 'UNKNOWN'
       if (lost) setUnsure(consent)
       setStatus({ text: lost ? '답이 저장됐는지 확인하지 못했어요. 한 번 더 눌러 주세요.' : message, error: true })
