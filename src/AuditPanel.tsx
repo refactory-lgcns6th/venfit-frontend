@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, ApiError, apiPage, goneOf, type Gone, type Me } from './api'
+import { api, apiPage, goneOf, requestIdOf, type ApiError, type Gone, type Me } from './api'
 import { namesOf, recordOf, type AuditRecord, type LineVendors } from './audit'
 import { receivedOf, type Reply } from './reply'
 
@@ -35,11 +35,7 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
     const stop = new AbortController()
     const { signal } = stop
     const read = async () => {
-      if (!request.current) {
-        const { items, partial } = await apiPage<{ purchaseRequestId: string; erpPrNo: string }>(`/purchase-requests?${new URLSearchParams({ prNo })}`, { signal })
-        request.current = items.find((r) => r.erpPrNo === prNo)?.purchaseRequestId
-        if (!request.current) throw new ApiError(partial ? 'UNKNOWN' : 'NOT_FOUND', '')
-      }
+      request.current ??= await requestIdOf(prNo, signal)
       return apiPage<AuditRecord>(`/purchase-requests/${encodeURIComponent(request.current)}/audit-trail?${new URLSearchParams({ purchaseRequestLineId: lineId, ...(asked.cursor && { cursor: asked.cursor }) })}`, { signal })
     }
     setState('loading')

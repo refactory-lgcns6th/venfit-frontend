@@ -102,6 +102,7 @@ const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+const listed = new Map<string, number>() // 목록에서 준 구매요청 ID와 ERP 번호의 끝자리
 let stageRead: number | undefined // PR-2026-1022의 진행 단계를 마지막으로 준 때
 const handedOver = new Set<string>() // 담당자가 바뀐 품목. 납품 장소에 '담당'을 쓰면 그때 바뀜
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
@@ -1426,7 +1427,9 @@ createServer(async (req, res) => {
     }
     if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
-    return json(200, { data: [{ purchaseRequestId: known?.purchaseRequestId ?? randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    const purchaseRequestId = known?.purchaseRequestId ?? randomUUID()
+    listed.set(purchaseRequestId, n)
+    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   if (/^\/api\/v1\/purchase-requests\/[^/]+\/audit-trail$/.test(url.pathname) && req.method === 'GET') {
@@ -1440,6 +1443,24 @@ createServer(async (req, res) => {
         : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
       meta: { nextCursor: older ? null : '3' },
     })
+  }
+
+  const used = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/usage$/)
+  if (used && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(200)
+    const n = listed.get(used[1])
+    if (n === undefined || !(me.roles as string[]).includes('BUYER')) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    const none = n % 5 === 0 // 추천이 시작되기 전
+    const over = n % 5 === 1
+    const model = (modelId: string, callCount: number, inputTokens: number, outputTokens: number, costUsd: string, more = {}) => ({ modelId, callCount, inputTokens, outputTokens, costUsd, ...more })
+    return json(200, { data: {
+      perModel: none ? [] : [model('claude-haiku-5-5', 42, 118400, 9230, '0.1646'), model('claude-sonnet-5-6', over ? 60 : 18, 96100, 12050, '0.4691', over && { limitReachedAt: '2026-12-29T05:20:00Z' })],
+      totalCostUsd: none ? '0' : '0.6337',
+      limits: { perModel: { 'claude-haiku-5-5': { calls: 200, tokens: 600000, costUsd: '1.00' }, 'claude-sonnet-5-6': { calls: 60, tokens: 400000, costUsd: '2.00' } }, totalCostUsd: '3.00', recommendationTimeSec: 900, concurrentCalls: 3, maxInputTokensPerCall: 16000, metadataCalls: 3, maxMailSendsPerType: 3, maxModelRetries: 2 },
+      metadataCalls: [{ purchaseRequestLineId: `line-${1000 + n}`, used: none ? 0 : over ? 3 : 1, limit: 3 }],
+      stopped: over, ...(over && { stopReason: 'MODEL_CALL_LIMIT' }),
+    } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
