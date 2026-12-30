@@ -24,7 +24,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { NOT_POST_HANDOFF: 409, TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { VENDOR_NOT_REGISTERED: 409, NOT_POST_HANDOFF: 409, TARGET_NOT_APPROVED: 409, NO_PRICE_CUT_REQUEST: 422, LEGAL_REVIEW_REQUIRED: 409, LEGAL_ACK_REQUIRED: 409, SEND_LIMIT_REACHED: 429, SUPERSEDED: 409, LINE_CLOSED: 409, INVALID_DUE_DATE: 422, NOT_LATE: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, ALREADY_SELECTED: 409, BUYER_HOLD: 409, NEGOTIATION_NOT_CLOSED: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_ATTRIBUTED: 409, RECOMMENDATION_IN_PROGRESS: 409, RFQ_ALREADY_SENT: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, FALLBACK_ACK_REQUIRED: 409, VENDOR_NOT_ELIGIBLE: 422, NO_TARGET_SELECTED: 422, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, VERSION_MISMATCH: 409, ALREADY_REGISTERED: 409, ERP_FORBIDDEN: 403, IDEMPOTENCY_CONFLICT: 409, REASON_REQUIRED: 422, EVIDENCE_REQUIRED: 422, ALREADY_COMPLETED: 409, MAIL_UNAVAILABLE: 503, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, NOT_RESUMABLE: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -1001,7 +1001,8 @@ createServer(async (req, res) => {
     }))
     const status = selectionReason.includes('거절') ? 'CORRECTION_WAIT' : selectionReason.includes('모름') ? 'PARTIAL' : 'DONE'
     if (selectionReason.includes('회신')) afterQuotes.set(n, { quoteId: `after-${n}`, versionNo: 2, rfqVendorId: receipts[0].rfqVendorId, vendorName: receipts[0].vendorName, receivedAt: new Date().toISOString(), prevQuoteId: receipts[0].quoteId, priorHandoffReceiptId: receipts[0].handoffReceiptId, changes: [{ name: 'finalAmount', previousValue: '180000.00', value: '171000.00' }, { name: 'leadTimeDays', previousValue: 14, value: 10 }], rehandoffDecision: null })
-    sentToErp.set(`erp-${n}`, { draftId: `erp-${n}`, status, approvedBy: me.empNo, approvedAt: selectedAt, firstExecutedAt: selectedAt, completedAt: status === 'DONE' ? selectedAt : null, receipts, excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' })) })
+    const unlisted = selectionReason.includes('등록') ? receipts.splice(0, 1).map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'ERP_UNREGISTERED' })) : []
+    sentToErp.set(`erp-${n}`, { draftId: `erp-${n}`, status, approvedBy: me.empNo, approvedAt: selectedAt, firstExecutedAt: selectedAt, completedAt: status === 'DONE' ? selectedAt : null, receipts, excluded: [...unlisted, ...review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' }))] })
     transfers.set(key, { draftId: `erp-${n}`, selectedAt, status })
     return json(202, { data: transfers.get(key) })
   }
@@ -1060,6 +1061,28 @@ createServer(async (req, res) => {
     for (const r of t.receipts) if (r.status === 'UNKNOWN') Object.assign(r, { lastCheckedAt: now }, t.checks > 1 && { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true })
     if (t.receipts.every((r: any) => r.matched)) Object.assign(t, { status: 'DONE', completedAt: t.completedAt ?? now })
     return json(200, { data: { status: t.status, receipts: t.receipts } })
+  }
+
+  // U-130. 이유에 '등록'을 쓴 선정은 첫 업체가 거래처가 아니라서 빠진 것으로 나옴. 첫 요청은 아직 등록 전으로 답함
+  const adding = req.method === 'POST' && url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/erp-transfer-drafts$/)
+  if (adding) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    await wait(300)
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    if (transfers.has(key)) return json(200, { data: transfers.get(key) })
+    const first = sentToErp.get(`erp-${adding[1]}`)
+    const { rfqVendorIds } = await readJson(req) as unknown as { rfqVendorIds: string[] }
+    const v = first?.excluded.find((e: any) => e.rfqVendorId === rfqVendorIds[0])
+    if (!v) return fail('NOT_FOUND', '이 품목행의 견적요청 업체를 찾을 수 없습니다.')
+    if (!first.asked) { first.asked = true; return fail('VENDOR_NOT_REGISTERED', 'ERP에 등록되지 않은 거래처입니다.') }
+    const draftId = `erp-${adding[1]}9`
+    const target = { rfqVendorId: v.rfqVendorId, vendorId: 0, vendorName: v.vendorName, erpVendorCode: 'V0', quoteId: 'q-new', finalAmount: '171000.00', deliveryDate: '2027-01-08', leadTimeDays: null, validUntil: '2027-02-28' }
+    sentToErp.set(draftId, { draftId, status: 'APPROVAL_WAIT', approvedAt: null, completedAt: null, receipts: [], excluded: [], fresh: [{ handoffReceiptId: `hr-${adding[1]}-9`, rfqVendorId: v.rfqVendorId, vendorName: v.vendorName, quoteId: 'q-new' }], targets: [target] })
+    transfers.set(key, { draftId, versionNo: 1, payloadHash: `hash-${draftId}-1`, targets: [target], excluded: [] })
+    return json(200, { data: transfers.get(key) })
   }
 
   // U-065, U-066. 이유에 '회신'을 쓴 선정은 전송이 끝난 뒤 첫 업체가 새 견적을 보낸 것으로 나옴
