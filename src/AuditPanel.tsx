@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, goneOf, requestIdOf, type ApiError, type Gone, type Me } from './api'
-import { namesOf, recordOf, sourceOf, type AuditRecord, type LineVendors } from './audit'
+import { isAbout, namesOf, recordOf, sourceOf, type AuditRecord, type LineVendors } from './audit'
 import { AuditSource } from './AuditSource'
 import { receivedOf, type Reply } from './reply'
 
@@ -12,8 +12,9 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   const [line, setLine] = useState<LineVendors>()
   const [replies, setReplies] = useState<Reply[]>()
   const [approvals, setApprovals] = useState(new Map<string, string>()) // 메일의 승인 ID → 초안 ID
-  const [missed, setMissed] = useState(false) // 승인한 메일을 찾는 데 필요한 조회가 실패함
+  const [missed, setMissed] = useState(false) // 기록의 업체나 메일을 찾는 데 필요한 조회가 실패함
   const [tries, setTries] = useState(0)
+  const [picked, setPicked] = useState('') // 고른 업체의 rfqVendorId
   const [cursor, setCursor] = useState<string | null>(null)
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -35,7 +36,7 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
     const { signal } = stop
     api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal }).then((line) => {
       setLine(line)
-      if (line.rfq) api<Reply[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal }).then(setReplies, () => {})
+      if (line.rfq) api<Reply[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal }).then(setReplies, miss(signal))
     }, miss(signal))
     return () => stop.abort()
   }, [lineId, tries])
@@ -76,8 +77,17 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
     return () => stop.abort()
   }, [prNo, lineId, asked])
 
+  // U-023은 업체로 거르지 못해 업체를 고르면 끝까지 읽음
+  useEffect(() => {
+    if (picked && state === 'done' && cursor) setAsked({ cursor })
+  }, [picked, state, cursor])
+
   const again = (cursor: string | null) => { body.current!.focus({ preventScroll: true }); setAsked({ cursor }) }
   const names = line ? namesOf(line, replies, approvals) : new Map<string | number, string>()
+  const vendors = line?.rfq?.vendors.filter((v) => v.vendorName) ?? []
+  const own = line?.rfq && picked ? namesOf({ ...line, rfq: { ...line.rfq, vendors: vendors.filter((v) => v.rfqVendorId === picked) } }, replies, approvals) : names
+  const shown = picked ? records?.filter((r) => isAbout(r, own)) : records
+  const unknown = picked ? records?.filter((r) => !isAbout(r, names)).length : 0
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
@@ -85,9 +95,21 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
         <button type="button" className="btn btn-sec" onClick={() => box.current!.close()}>닫기</button>
       </header>
       <div className="evidence-body" ref={body} tabIndex={0} role="group" aria-labelledby={id}>
-        {!!records?.length && (
+        {!!records?.length && !!vendors.length && (
+          <form>
+            <div>
+              <label htmlFor={id + 'vendor'}>업체</label>
+              <select id={id + 'vendor'} value={picked} onChange={(e) => setPicked(e.target.value)}>
+                <option value="">전체</option>
+                {vendors.map((v) => <option key={v.rfqVendorId} value={v.rfqVendorId}>{v.vendorName}</option>)}
+              </select>
+            </div>
+          </form>
+        )}
+        {!!shown?.length && (
           <ul>
-            {records.map((r, i) => {
+            {records!.map((r, i) => {
+              if (!shown.includes(r)) return null // 열어 둔 메일이 다른 기록으로 옮겨 가지 않게 key를 그대로 둠
               const { title, who, lines } = recordOf(r, names, me)
               const source = sourceOf(r, approvals)
               return (
@@ -104,12 +126,13 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
         <div role="status">
           {state === 'loading' && <p className="note">업무 기록을 불러오고 있어요.</p>}
           {state === 'failed' && <p className="err">{gone?.text ?? (records ? '이전 기록을 불러오지 못했어요.' : '업무 기록을 불러오지 못했어요.')}</p>}
-          {approved && missed && <p className="err">승인한 메일을 확인하지 못했어요.</p>}
-          {state === 'done' && !records?.length && <p className="note">아직 남은 기록이 없어요.</p>}
+          {!!records?.length && missed && <p className="err">일부 기록의 업체나 메일을 확인하지 못했어요.</p>}
+          {state === 'done' && !cursor && !shown?.length && !(picked && missed) && <p className="note">{picked ? '이 업체의 기록이 없어요.' : '아직 남은 기록이 없어요.'}</p>}
+          {state === 'done' && !cursor && !!unknown && <p className="note">품목 전체의 기록이나 어느 업체의 것인지 알 수 없는 기록 {unknown}건은 전체에서 볼 수 있어요.</p>}
         </div>
-        {approved && missed && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setMissed(false); setTries((n) => n + 1) }}>승인한 메일 다시 확인</button>}
+        {!!records?.length && missed && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setMissed(false); setTries((n) => n + 1) }}>업체와 메일 다시 확인</button>}
         {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" onClick={() => again(gone ? null : asked.cursor)}>다시 확인</button>}
-        {state === 'done' && cursor && <button type="button" className="btn btn-sec" onClick={() => again(cursor)}>이전 기록 더 보기</button>}
+        {state === 'done' && cursor && !picked && <button type="button" className="btn btn-sec" onClick={() => again(cursor)}>이전 기록 더 보기</button>}
       </div>
     </dialog>
   )
