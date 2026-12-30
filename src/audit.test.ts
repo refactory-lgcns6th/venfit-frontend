@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { namesOf, recordOf, type AuditRecord } from './audit.ts'
+import { namesOf, recordOf, sourceOf, type AuditRecord } from './audit.ts'
 
 const me = { empNo: 'P1', displayName: '한지산' }
 const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
@@ -71,4 +71,21 @@ test('담당자가 쓴 사유만 보여 줌', () => {
 test('다른 담당자는 사번으로 보여 줌', () => {
   assert.equal(read({ actor: 'P2' }).who, '사번 P2')
   assert.equal(read({ actor: null }).who, '담당자')
+})
+
+test('기록마다 열 수 있는 원본을 찾고, 메일이 아닌 승인과 초안에는 붙이지 않음', () => {
+  const approvals = new Map([['a1', 'd1']])
+  const source = (more: Partial<AuditRecord>) => sourceOf({ createdAt: '', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId: 't', ...more }, approvals)
+  assert.deepEqual(source({ kind: 'REPLY_RECEIVED', targetType: 'MAIL_MESSAGE', targetId: 'm1' }), { mailMessageId: 'm1' })
+  assert.deepEqual(source({ kind: 'QUOTE_EXTRACTED', targetType: 'QUOTE', targetId: 'q1' }), { quoteId: 'q1' })
+  assert.deepEqual(source({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { quote_id: 'q1' } }), { quoteId: 'q1' })
+  assert.deepEqual(source({ kind: 'MAIL_SENT', targetType: 'MAIL_MESSAGE', detail: { draft_id: 'd1', version_no: 2 } }), { draftId: 'd1', versionNo: 2 })
+  assert.deepEqual(source({ kind: 'DRAFT_CREATED', actor: 'mail.draft.create', detail: { draft_id: 'd1', version_no: 1 } }), { draftId: 'd1', versionNo: 1 })
+  assert.deepEqual(source({ kind: 'APPROVED', targetId: 'a1', detail: { draft_version_id: 'v1' } }), { draftId: 'd1', draftVersionId: 'v1' })
+  for (const more of [{ kind: 'APPROVED', targetId: 'erp', detail: { draft_version_id: 'v2' } }, { kind: 'DRAFT_CREATED', actor: 'negotiation.target.propose', detail: { draft_id: 'd2', version_no: 1 } }, { targetType: 'MAIL_MESSAGE' }, { kind: 'HOLD' }]) assert.equal(source(more), undefined)
+})
+
+test('메일 승인 기록에도 업체 이름을 붙임', () => {
+  const named = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀')] } }, [], new Map([['a1', 'd1']]))
+  assert.deepEqual(recordOf({ createdAt: '', kind: 'APPROVED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId: 'a1', detail: { draft_version_id: 'v1' } }, named, me), { title: '승인', who: '한지산', lines: ['한빛정밀'] })
 })

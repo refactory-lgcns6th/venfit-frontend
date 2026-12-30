@@ -101,13 +101,23 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsRe
   )
 }
 
+// U-061
+export function Attachments({ mailMessageId, attachments, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onSignedOut: () => void }) {
+  const file = useDownload(onSignedOut)
+  return (
+    <>
+      {attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.busy} onClick={() => void file.take(`/received-messages/${encodeURIComponent(mailMessageId)}/attachments/${i}`, a.name)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
+      {file.status}
+    </>
+  )
+}
+
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
 export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLinked, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; closed?: boolean; shared?: Shared; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
-  const file = useDownload(onSignedOut)
   const toggle = useRef<HTMLButtonElement>(null)
   const unlinked = 'candidateBindings' in reply
   const type = unlinked ? reply.subject || '제목 없음' : typeOf(reply)
@@ -131,13 +141,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, closed, shared, onLink
     return () => stop.abort()
   }, [open, tries])
 
-  // U-061
-  const files = (
-    <>
-      {attachments.map((a, i) => <p className="note" key={i}>첨부: {a.name}{a.allowed ? <> <button type="button" className="link" aria-label={`${a.name} 내려받기`} aria-disabled={file.busy} onClick={() => void file.take(`/received-messages/${encodeURIComponent(reply.mailMessageId)}/attachments/${i}`, a.name)}>내려받기</button></> : ` · ${a.blockedReason ?? '아직 열 수 없어요.'}`}</p>)}
-      {file.status}
-    </>
-  )
+  const files = <Attachments mailMessageId={reply.mailMessageId} attachments={attachments} onSignedOut={onSignedOut} />
   return (
     <li>
       <p><b>{type}</b>{!unlinked && <span className="note">{when}</span>}</p>

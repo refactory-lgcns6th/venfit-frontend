@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, goneOf, requestIdOf, type ApiError, type Gone, type Me } from './api'
-import { namesOf, recordOf, type AuditRecord, type LineVendors } from './audit'
+import { namesOf, recordOf, sourceOf, type AuditRecord, type LineVendors } from './audit'
+import { AuditSource } from './AuditSource'
 import { receivedOf, type Reply } from './reply'
 
 type Props = { me: Me; prNo: string; lineId: string; onClose: () => void; onSignedOut: () => void }
@@ -8,7 +9,9 @@ type Props = { me: Me; prNo: string; lineId: string; onClose: () => void; onSign
 // U-023. 이 대화의 품목과 구매요청 전체에 남은 기록을 최신순으로 보여 줌
 export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   const [records, setRecords] = useState<AuditRecord[]>()
-  const [names, setNames] = useState(new Map<string | number, string>())
+  const [line, setLine] = useState<LineVendors>()
+  const [replies, setReplies] = useState<Reply[]>()
+  const [approvals, setApprovals] = useState(new Map<string, string>()) // 메일의 승인 ID → 초안 ID
   const [cursor, setCursor] = useState<string | null>(null)
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -25,12 +28,22 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
     const { signal } = stop
     const read = async () => {
       const line = await api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
-      setNames(namesOf(line))
-      if (line.rfq) setNames(namesOf(line, await api<Reply[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal })))
+      setLine(line)
+      if (line.rfq) setReplies(await api<Reply[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal }))
     }
     read().catch(() => {})
     return () => stop.abort()
   }, [lineId])
+  // 승인 기록에는 어느 메일인지 없어 메일마다 승인 이력(U-052)을 읽어 찾음. 읽을 때마다 ERP를 확인하므로 승인 기록이 있을 때만 읽음
+  const approved = !!records?.some((r) => r.kind === 'APPROVED')
+  useEffect(() => {
+    if (!approved) return
+    const stop = new AbortController()
+    for (const { draftId } of line?.rfq?.vendors.flatMap((v) => v.drafts) ?? []) {
+      api<{ approvals: { approvalId: string }[] }>('GET', `/mail-drafts/${encodeURIComponent(draftId)}`, { signal: stop.signal }).then((mail) => setApprovals((old) => new Map([...old, ...mail.approvals.map((a) => [a.approvalId, draftId] as const)])), () => {})
+    }
+    return () => stop.abort()
+  }, [line, approved])
   useEffect(() => {
     const stop = new AbortController()
     const { signal } = stop
@@ -59,6 +72,7 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
   }, [prNo, lineId, asked])
 
   const again = (cursor: string | null) => { body.current!.focus({ preventScroll: true }); setAsked({ cursor }) }
+  const names = line ? namesOf(line, replies, approvals) : new Map<string | number, string>()
   return (
     <dialog className="evidence" ref={box} aria-labelledby={id} onClose={onClose}>
       <header>
@@ -70,11 +84,13 @@ export function AuditPanel({ me, prNo, lineId, onClose, onSignedOut }: Props) {
           <ul>
             {records.map((r, i) => {
               const { title, who, lines } = recordOf(r, names, me)
+              const source = sourceOf(r, approvals)
               return (
                 <li key={i}>
                   <p><b>{title}</b><span className="verdict">{receivedOf(r.createdAt)}</span></p>
                   {lines.map((l, k) => <p key={k}>{l}</p>)}
                   <p className="note">{who}</p>
+                  {source && <AuditSource source={source} label={`${receivedOf(r.createdAt)} ${title}`} onSignedOut={onSignedOut} />}
                 </li>
               )
             })}
