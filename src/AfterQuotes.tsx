@@ -8,6 +8,7 @@ const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 
 
 type Props = {
   lineId: string
+  latest: string // 맨 위 전송. 그 전송을 끝낸 뒤 같은 이유로 다시 정하면 새 요청이어야 함
   round: number // 바뀌면 다시 읽음
   active: boolean // 끝나지 않은 전송이 있으면 새 목록을 만들 수 없음
   locked: boolean
@@ -16,7 +17,7 @@ type Props = {
 }
 
 // ERP 전송이 끝난 뒤에 온 견적을 다시 보낼지 담당자가 정함(U-065, U-066). 다시 보내기로 해도 목록만 만들고 보내지 않음
-export function AfterQuotes({ lineId, round, active, locked, onChanged, onSignedOut }: Props) {
+export function AfterQuotes({ lineId, latest, round, active, locked, onChanged, onSignedOut }: Props) {
   const [list, setList] = useState<AfterQuote[]>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
@@ -61,7 +62,7 @@ export function AfterQuotes({ lineId, round, active, locked, onChanged, onSigned
     const path = `/quotes/${encodeURIComponent(quote.quoteId)}/rehandoff-decision`
     const body = { decision: again ? 'REAPPLY' : 'KEEP', reason: reason.trim() }
     try {
-      await api('POST', path, { body, idempotencyKey: keyFor(keys, path + JSON.stringify(body)) })
+      await api('POST', path, { body, idempotencyKey: keyFor(keys, latest + path + JSON.stringify(body)) })
       setSaid(again ? `${quote.vendorName}의 새 견적으로 보낼 목록을 만들었어요. 아래에서 승인해야 ERP로 보내요.` : `${quote.vendorName}의 새 견적은 보내지 않기로 했어요.`)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
@@ -100,7 +101,7 @@ export function AfterQuotes({ lineId, round, active, locked, onChanged, onSigned
       )}
       <dialog ref={sure} aria-labelledby={id} onClose={(e) => e.stopPropagation() /* React에서는 바깥 창의 onClose까지 올라감 */}>
         <h2 id={id}>{asked && `${asked.quote.vendorName}의 새 견적${asked.again ? '으로 ERP에 다시 보낼까요?' : '을 보내지 않을까요?'}`}</h2>
-        <p>{asked?.again ? '보낼 목록만 만들고 바로 보내지는 않아요. 목록을 만든 뒤에는 이 결정을 바꿀 수 없어요.' : '앞서 ERP에 보낸 내용을 그대로 둬요. 나중에 다시 보내기로 바꿀 수 있어요.'}</p>
+        <p>{asked?.again ? '보낼 목록만 만들고 바로 보내지는 않아요. 목록을 만든 뒤에는 이 결정을 바꿀 수 없어요.' : 'ERP에 보낸 내용은 바뀌지 않아요. 나중에 다시 보내기로 바꿀 수 있어요.'}</p>
         <form onSubmit={(e) => { e.preventDefault(); void save() }}>
           <div>
             <label htmlFor={id + 'reason'}>이유</label>
