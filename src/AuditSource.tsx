@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, goneOf, type Gone } from './api'
-import type { Source } from './audit'
+import { api, goneOf, type ApiError, type Gone } from './api'
+import { readDraft, type MailSource, type Source } from './audit'
 import type { Mail } from './mail'
 import { Attachments } from './ReplyPanel'
 import type { ReceivedMail } from './reply'
@@ -21,17 +21,6 @@ function QuoteFile({ quoteId, label, onSignedOut }: { quoteId: string; label: st
       {file.status}
     </>
   )
-}
-
-type MailSource = Exclude<Source, { quoteId: string }>
-
-// 보낸 메일은 기록할 때의 버전을 읽음. 승인 기록에는 버전 번호가 없어 최신부터 거슬러 찾음(U-052)
-async function readDraft({ draftId, versionNo, draftVersionId }: Exclude<MailSource, { mailMessageId: string }>, signal: AbortSignal) {
-  const read = (no?: number) => api<Mail>('GET', `/mail-drafts/${encodeURIComponent(draftId)}${no ? `?versionNo=${no}` : ''}`, { signal })
-  let mail = await read(versionNo)
-  while (draftVersionId && mail.draftVersionId !== draftVersionId && mail.versionNo > 1) mail = await read(mail.versionNo - 1)
-  if (draftVersionId && mail.draftVersionId !== draftVersionId) throw new ApiError('NOT_FOUND', '') // 승인하지 않은 버전을 승인한 메일로 보이지 않게 함
-  return mail
 }
 
 function MailText({ source, label, onSignedOut }: { source: MailSource; label: string; onSignedOut: () => void }) {
@@ -68,6 +57,7 @@ function MailText({ source, label, onSignedOut }: { source: MailSource; label: s
         <div className="reply">
           <dl>
             {'to' in mail ? <div><dt>받는 사람</dt><dd>{mail.to.join(', ') || '없음'}</dd></div> : <div><dt>보낸 사람</dt><dd>{mail.sender || '확인 안 됨'}</dd></div>}
+            {'to' in mail && <div><dt>버전</dt><dd>{mail.versionNo}번째 버전</dd></div>}
             <div><dt>제목</dt><dd>{mail.subject || '제목 없음'}</dd></div>
             {'to' in mail && mail.attachments.length > 0 && <div><dt>첨부</dt><dd>{mail.attachments.length}개</dd></div>}
           </dl>

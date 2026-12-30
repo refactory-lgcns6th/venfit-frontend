@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { namesOf, recordOf, sourceOf, type AuditRecord } from './audit.ts'
+import { namesOf, readDraft, recordOf, sourceOf, type AuditRecord } from './audit.ts'
 
 const me = { empNo: 'P1', displayName: '한지산' }
 const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
@@ -88,4 +88,17 @@ test('기록마다 열 수 있는 원본을 찾고, 메일이 아닌 승인과 �
 test('메일 승인 기록에도 업체 이름을 붙임', () => {
   const named = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀')] } }, [], new Map([['a1', 'd1']]))
   assert.deepEqual(recordOf({ createdAt: '', kind: 'APPROVED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId: 'a1', detail: { draft_version_id: 'v1' } }, named, me), { title: '승인', who: '한지산', lines: ['한빛정밀'] })
+})
+
+test('승인한 버전을 최신부터 거슬러 찾고, 없으면 다른 버전을 보이지 않음', async (t) => {
+  const asked: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url)
+    const versionNo = Number(url.match(/versionNo=(\d+)/)?.[1] ?? 3)
+    return Response.json({ data: { draftVersionId: `v${versionNo}`, versionNo } })
+  })
+  const { signal } = new AbortController()
+  assert.equal((await readDraft({ draftId: 'd1', draftVersionId: 'v1' }, signal)).versionNo, 1)
+  assert.deepEqual(asked, ['', '?versionNo=2', '?versionNo=1'].map((q) => `/api/v1/mail-drafts/d1${q}`))
+  await assert.rejects(readDraft({ draftId: 'd1', draftVersionId: 'v9' }, signal), { code: 'NOT_FOUND' })
 })

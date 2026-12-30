@@ -1,3 +1,5 @@
+import { api, ApiError } from './api.ts'
+import type { Mail } from './mail.ts'
 import { receivedOf, type Reply } from './reply.ts'
 import { NAMES } from './quote.ts'
 import { STATUS, type Rfq } from './rfq.ts'
@@ -43,6 +45,7 @@ export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Pick<R
 
 // 기록에서 열 수 있는 원본. 받은 메일(U-060), 견적서(U-071), 보내거나 승인한 메일(U-052)
 export type Source = { mailMessageId: string } | { quoteId: string } | { draftId: string; versionNo?: number; draftVersionId?: string }
+export type MailSource = Exclude<Source, { quoteId: string }>
 
 // approvals는 메일의 승인 ID와 초안 ID. ERP 전송과 협상 목표의 승인은 메일이 아니라 없음
 export function sourceOf({ kind, actor, targetType, targetId, detail: d = {} }: AuditRecord, approvals: Map<string, string>): Source | undefined {
@@ -52,6 +55,15 @@ export function sourceOf({ kind, actor, targetType, targetId, detail: d = {} }: 
   if ((kind === 'MAIL_SENT' || (kind === 'DRAFT_CREATED' && actor === 'mail.draft.create')) && d.draft_id) return { draftId: d.draft_id, versionNo: d.version_no }
   const draftId = kind === 'APPROVED' && approvals.get(targetId)
   if (draftId && d.draft_version_id) return { draftId, draftVersionId: d.draft_version_id }
+}
+
+// 보낸 메일은 기록할 때의 버전을 읽음. 승인 기록에는 버전 번호가 없어 최신부터 거슬러 찾음(U-052)
+export async function readDraft({ draftId, versionNo, draftVersionId }: Exclude<MailSource, { mailMessageId: string }>, signal: AbortSignal) {
+  const read = (no?: number) => api<Mail>('GET', `/mail-drafts/${encodeURIComponent(draftId)}${no ? `?versionNo=${no}` : ''}`, { signal })
+  let mail = await read(versionNo)
+  while (draftVersionId && mail.draftVersionId !== draftVersionId && mail.versionNo > 1) mail = await read(mail.versionNo - 1)
+  if (draftVersionId && mail.draftVersionId !== draftVersionId) throw new ApiError('NOT_FOUND', '') // 승인하지 않은 버전을 승인한 메일로 보이지 않게 함
+  return mail
 }
 
 const KIND: Record<string, string> = {
