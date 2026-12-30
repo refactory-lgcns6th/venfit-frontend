@@ -54,6 +54,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
+  const inside = useRef(false) // 새 결과를 그리기 전에 초점이 카드 안에 있었음
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
 
   useEffect(() => {
@@ -73,6 +74,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
       ({ runs, selectedVendorIds }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         const next = runs[0] ?? null
         const old = edits.current !== before // 조회하는 동안 고르거나 재확인함
         setRun((now) => old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
@@ -96,6 +98,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       return api<{ rfq: Rfq | null; closedReason?: string; closedAt?: string }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })
     }).then(
       ({ rfq, ...line }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         setClosed(closedOf(line))
         setRfq(answered.current.slice(known).reduce(repliedTo, rfq))
         setRfqFailed(false)
@@ -109,6 +112,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     return () => stop.abort()
   }, [lineId, changes, tries])
   useEffect(() => { if (tries) onReread() }, [tries])
+  // 다시 읽은 결과에서 초점이 있던 버튼이 사라졌으면 카드로 옮김
+  useEffect(() => {
+    if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
+    inside.current = false
+  }, [run, rfq])
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
