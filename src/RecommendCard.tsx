@@ -10,7 +10,7 @@ import { forget, RfqForm } from './RfqForm'
 import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { RunCompare } from './RunCompare'
-import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
+import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { useTask, type Stuck } from './useTask'
 
 type Props = {
@@ -171,6 +171,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     const { onHold, closedReason } = await api<{ onHold?: boolean; closedReason?: string }>('GET', path, { signal: AbortSignal.timeout(10_000) })
     return !!onHold && !closedReason
   }
+  const hasDraft = async (kind: string, ids: (number | string)[]) => written((await api<{ rfq: Rfq | null }>('GET', path, { signal: AbortSignal.timeout(10_000) })).rfq, kind, ids)
   const reload = () => {
     setBusy(true) // 다시 읽기 전에 결과를 말하지 않음
     setRfqBusy(true)
@@ -188,6 +189,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     refusedOf: findingOf,
     onEnd: (done) => { setFound(done); reload() },
     onSignedOut, isHeld,
+    hasResult: async ({ evalRunId, before }) => {
+      const { runs } = await api<{ runs: Run[] }>('GET', `${path}/recommendation`, { signal: AbortSignal.timeout(10_000) })
+      const now = runs.find((r) => r.evalRunId === evalRunId)
+      return !now || !now.hasMore || now.vendors.length > before
+    },
   })
   // U-045
   const dig = useTask<true>(`${path}/evidence-requests`, {
@@ -217,6 +223,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       reload()
     },
     onSignedOut, isHeld,
+    hasResult: (vendorIds) => hasDraft('RFQ_MAIL', vendorIds),
   })
   // U-074
   const reinquiry = useTask<string>(`${path}/reinquiries`, {
@@ -225,6 +232,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     refusedOf: reinquiryRefusedOf,
     onEnd: (done) => { setAsked(done); reload() },
     onSignedOut, isHeld,
+    hasResult: (rfqVendorId) => hasDraft('REINQUIRY_MAIL', [rfqVendorId]),
   })
   const tasks = [more, dig, rerun, draft, reinquiry]
   const paused = tasks.some((t) => t.stuck?.paused)
