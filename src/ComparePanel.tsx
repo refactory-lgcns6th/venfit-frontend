@@ -3,6 +3,7 @@ import { api, apiPage, goneOf, type ApiError, type Gone } from './api'
 import { amountFrom, cellsOf, matchOf, summaryOf, type Comparison } from './compare'
 import { whenOf } from './conversations'
 import { amount, specsOf } from './draft'
+import type { Hold } from './hold'
 import { MailPanel } from './MailPanel'
 import type { Sync, Vendor } from './nego'
 import { NegotiationSection } from './NegotiationSection'
@@ -31,6 +32,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
   const [talks, setTalks] = useState(0) // 협상 상태가 바뀌었을 수 있을 때마다 늘어남
   const [vendors, setVendors] = useState<Vendor[]>()
   const [sync, setSync] = useState<Sync>('reading')
+  const [hold, setHold] = useState<Hold>() // 보류 중이면 있음
   const [targetId, setTargetId] = useState<string>() // 협상 목표를 보는 업체
   const [mailId, setMailId] = useState<string>() // 보고 있는 협상 메일
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
@@ -130,6 +132,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
         <div role="status">
           {state === 'loading' && <p className="note">견적을 비교하고 있어요.</p>}
           {error && <p className="err">{error}</p>}
+          {hold && <p>보류 중이에요.{hold.reason && ` 사유: ${hold.reason}`}</p>}
           {said && <p>{said}</p>}
           {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}
           {state === 'done' && locked && <p>{locked} {found ? '마지막으로 만든 비교표를 보여 드려요.' : '비교표를 새로 만들 수 없어요. 만들어 둔 비교표도 없어요.'}</p>}
@@ -181,9 +184,9 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
             {quotes && Object.values(quotes).includes(null) && <p className="note">일부 견적은 금액의 원문 위치와 담당자가 확인한 근거를 불러오지 못했어요.</p>}
             <p className="note">업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             <p className="note">{whenOf(found.createdAt)}에 만든 비교표</p>
-            <NegotiationSection lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} locked={!!locked} waiting={state === 'loading' || sending} changes={talks} vendors={vendors} sync={sync} onSync={setSync} onVendors={setVendors} onOpen={setTargetId} onChanged={talked} onSignedOut={onSignedOut} />
+            <NegotiationSection lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} locked={!!locked} waiting={state === 'loading' || sending} changes={talks} vendors={vendors} sync={sync} hold={hold} onHeld={setHold} onSync={setSync} onVendors={setVendors} onOpen={setTargetId} onChanged={talked} onSignedOut={onSignedOut} />
             {/* 협상을 시작하면 서버가 앞서 만든 검토판을 쓰지 않아, 협상 중인 업체가 바뀔 때만 새로 엶 */}
-            <ReviewSection key={[found.quoteComparisonId, !!locked, ...(vendors ?? []).filter((v) => v.negotiating).map((v) => v.rfqVendorId)].join()} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code, why) => {
+            <ReviewSection key={[found.quoteComparisonId, !!locked, ...(vendors ?? []).filter((v) => v.negotiating).map((v) => v.rfqVendorId)].join()} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={!!hold} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onRefused={(code, why) => {
               if (FROZEN[code]) {
                 body.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
                 lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
@@ -205,7 +208,7 @@ export function ComparePanel({ empNo, lineId, frozen, onGone, onClose, onSignedO
       </div>
     </dialog>
     {/* 창 안에 두면 바깥 창의 모양과 onClose를 물려받음 */}
-    {target && <TargetPanel empNo={empNo} vendor={target} sync={sync} readOnly={!!locked} changes={talks} onMail={setMailId} onChanged={talked} onClose={() => {
+    {target && <TargetPanel empNo={empNo} vendor={target} sync={sync} held={!!hold} readOnly={!!locked} changes={talks} onMail={setMailId} onChanged={talked} onClose={() => {
       setTargetId(undefined)
       if (!document.activeElement?.matches('.evidence .link')) body.current?.focus({ preventScroll: true }) // 협상이 끝나 누른 버튼이 사라짐
     }} onSignedOut={onSignedOut} />}

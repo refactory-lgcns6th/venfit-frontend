@@ -1,4 +1,5 @@
 import { closedOf, type Closed } from './recommend.ts'
+import type { Rfq } from './rfq'
 
 export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE' | 'PR' }
 
@@ -24,3 +25,7 @@ export function keyFor(keys: Map<string, string>, reason: string) {
 // 업무가 끝난 이유. 품목은 U-022, 구매요청 전체는 U-021로 읽음. 품목이 따로 삭제된 것은 구매요청 전체의 이유가 아님
 export const endedOf = (scope: HoldAction['scope'], detail: Closed & { lines?: Closed[] }) =>
   scope === 'LINE' ? closedOf(detail) : closedOf(detail.lines?.find((l) => l.closedReason === 'PR_DELETED') ?? {})
+
+export type Hold = { reason?: string }
+// 보류한 사유는 U-022에 없고 메일 초안(U-052)에 품목의 사유로 옴. 통지 메일은 보류와 상관없이 나가므로 뺌
+export const reasonFrom = (rfq: Rfq | null) => rfq?.vendors.flatMap((v) => v.drafts).find((d) => d.kind !== 'NOTICE_MAIL')?.draftId

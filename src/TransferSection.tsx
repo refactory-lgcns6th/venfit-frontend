@@ -12,7 +12,7 @@ import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutio
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
-export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSignedOut: () => void }) {
+export function TransferSection({ lineId, held, onSignedOut }: { lineId: string; held: boolean; onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
   const [busy, setBusy] = useState<string>()
   const [stale, setStale] = useState(false) // 목록을 새로 읽지 못함
@@ -148,7 +148,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
           {t.status !== 'APPROVAL_WAIT' && !!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
           {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>}
           {i === 0 && !openOf(t) && ['CORRECTION_WAIT', 'REPLY_REVIEW_WAIT'].includes(t.status) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button>}
-          {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} round={round} received={list.flatMap((t) => t.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
+          {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} held={held} round={round} received={list.flatMap((t) => t.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
         </div>
       ))}
     </section>
