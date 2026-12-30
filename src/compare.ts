@@ -53,7 +53,8 @@ export function matchOf({ quoteId, itemMatch }: Pick<CompareRow, 'quoteId' | 'it
   const { status, evidence } = q?.fieldStatus.itemMatch ?? {}
   if (status === 'MISMATCH') return `담당자가 요청한 품목과 다르다고 표시했어요.${because(evidence)}`
   if (itemMatch.status === 'BUYER_CONFIRMED') return `담당자가 요청한 품목과 같은 것을 확인했어요.${because(evidence)}`
-  if (itemMatch.matched) return `요청한 품목과 같은 제품으로 봤어요.${because(itemMatch.reason)}`
+  const raw = q?.fieldStatus.rawItemText // 담당자가 품목 표기를 고쳐 일치가 되면 itemMatch에 근거가 없음
+  if (itemMatch.matched) return `요청한 품목과 같은 제품으로 봤어요.${because(itemMatch.reason ?? (raw?.status === 'BUYER_CONFIRMED' ? raw.evidence : undefined))}`
   return `요청한 품목과 같은지 확인 안 됨${itemMatch.reason ? ` · 참고: ${itemMatch.reason}` : ''}` // 읽은 의견은 같다고 해도 규격이 달라 일치가 아닐 수 있음
 }
 

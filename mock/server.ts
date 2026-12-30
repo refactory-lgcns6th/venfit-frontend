@@ -1257,7 +1257,7 @@ createServer(async (req, res) => {
     for (const { name, status, evidence } of fields) {
       q.fieldStatus = { ...q.fieldStatus, [name]: { status, evidence } }
       q.mismatches = [...q.mismatches.filter((m: { name: string }) => m.name !== name), ...(status === 'MISMATCH' ? [{ name, mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }] : [])]
-      if (name === 'itemMatch') q.itemMatch = { matched: status !== 'MISMATCH' }
+      if (name === 'itemMatch') q.itemMatch = { ...q.itemMatch, matched: status !== 'MISMATCH', status: status === 'MISMATCH' ? 'UNMATCHED' : status }
       else q[name] = values.get(name)
       if (status === 'BUYER_CONFIRMED' && name === 'deliveryDate') Object.assign(q, { leadTimeDays: null, leadTimeBasis: null, fieldStatus: { ...q.fieldStatus, leadTimeDays: { status: 'UNVERIFIED' }, leadTimeBasis: { status: 'UNVERIFIED' } } })
       if (status === 'BUYER_CONFIRMED' && ['leadTimeDays', 'leadTimeBasis'].includes(name) && q.leadTimeDays && q.deliveryDate) Object.assign(q, { deliveryDate: null, fieldStatus: { ...q.fieldStatus, deliveryDate: { status: 'UNVERIFIED' } } })
