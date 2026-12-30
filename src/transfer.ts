@@ -120,6 +120,9 @@ const UNSENT: Record<string, string> = {
   BUYER_HOLD: '보류 중인 업무라 처리하지 않았어요. 재개한 뒤 다시 시도해 주세요.',
   ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 보내지 않았어요.',
 }
+export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
+  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : UNSENT[e.code] ?? e.message
+
 // ERP 거래처가 아니라서 빠졌고 아직 접수되지 않은 업체(U-130). 새 전송부터 봐서 나중에 다른 이유로 빠진 업체도 남김
 export const addableOf = (list: Pick<Transfer, 'excluded' | 'receipts'>[]) => {
   const done = new Set(list.flatMap((t) => t.receipts.filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)))
@@ -138,6 +141,3 @@ const UNADDED: Record<string, string> = {
 }
 export const unaddedOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
   ? '목록을 만들었는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 다시 눌러도 목록이 두 개 생기지 않아요.' : UNADDED[e.code] ?? e.message
-
-export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
-  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : UNSENT[e.code] ?? e.message
