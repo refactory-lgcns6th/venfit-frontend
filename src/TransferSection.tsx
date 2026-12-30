@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { AfterQuotes } from './AfterQuotes'
 import { api, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { keyFor } from './hold'
@@ -14,6 +15,7 @@ const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 
 export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
   const [busy, setBusy] = useState<string>()
+  const [stale, setStale] = useState(false) // 목록을 새로 읽지 못함
   const [error, setError] = useState<string>()
   const [said, setSaid] = useState<string>()
   const [tries, setTries] = useState(0)
@@ -29,10 +31,10 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
       .then(({ erpTransfers }) => Promise.all(erpTransfers.map((t) => api<Transfer>('GET', `/erp-transfers/${encodeURIComponent(t.draftId)}`, { signal }))))
       .then((data) => { // 오래된 전송부터 옴
-         setList(data.reverse()); setBusy(undefined) }, (e: ApiError) => {
+         setList(data.reverse()); setStale(false); setBusy(undefined) }, (e: ApiError) => {
         if (signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        setError('ERP 접수 결과를 불러오지 못했어요.')
+        setStale(true)
         setBusy(undefined)
       })
     return () => stop.abort()
@@ -79,11 +81,11 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
     return settledOf(await api<Parameters<typeof settledOf>[0]>('POST', target, { body, idempotencyKey: keyFor(keys, target + JSON.stringify(body)) }))
   }, unsettledOf)
 
-  // U-129. 접수되지 않았거나 다르게 접수된 업체로 새 목록을 만듦. 만들기만 하고 보내지 않음
+  // U-129. 접수되지 않았거나 다르게 접수된 업체, 그사이 새 견적을 보낸 업체로 새 목록을 만듦. 만들기만 하고 보내지 않음
   const prepare = (t: Transfer) => run('다시 보낼 견적을 준비하고 있어요.', t, async (path) => {
-    const { payloadHash } = await api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`)
-    await api('PATCH', path, { body: { excluded: [] }, ifMatch: payloadHash })
-    return '목록을 새로 준비했어요. 아직 보내지 않았어요.'
+    const found = await api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`)
+    const { targets } = await api<Pick<Targets, 'targets'>>('PATCH', path, { body: { excluded: t.status === 'REPLY_REVIEW_WAIT' ? keptOut(found) : [] }, ifMatch: found.payloadHash }) // 새 회신만 기다리는 전송은 앞서 뺀 업체를 되돌리지 않음
+    return targets.length ? '목록을 새로 준비했어요. 아직 보내지 않았어요.' : '다시 보낼 수 있는 견적이 없어요. 업체가 새로 보낸 견적이 있으면 회신에서 금액과 납기를 먼저 확인해 주세요.'
   }, unsentOf)
   const exclude = (t: Transfer, found: Targets, out: { rfqVendorId: string; reason: string }) => run('저장하고 있어요.', t, async (path) => {
     await api('PATCH', path, { body: { excluded: [...keptOut(found), out] }, ifMatch: found.payloadHash })
@@ -102,11 +104,13 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
       <h3 id={id}>ERP 전송 결과</h3>
       <div role="status">
         {busy && <p className="note">{busy}</p>}
+        {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
         {said && <p>{said}</p>}
         {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
       </div>
-      {!list && error && <button type="button" className="btn btn-sec" onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
+      {stale && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => { box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 불러오기</button>}
+      {!!list?.length && <AfterQuotes lineId={lineId} latest={list[0].draftId} round={round} active={list.some((t) => !['DONE', 'CLOSED'].includes(t.status))} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
       {list?.map((t, i) => (
         <div key={t.draftId}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>
@@ -124,7 +128,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
           )}
           {t.status !== 'APPROVAL_WAIT' && !!t.excluded.length && <p className="note">보내지 않은 견적: {excludedOf(t).join(', ')}</p>}
           {openOf(t) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>}
-          {i === 0 && !openOf(t) && t.status === 'CORRECTION_WAIT' && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button>}
+          {i === 0 && !openOf(t) && ['CORRECTION_WAIT', 'REPLY_REVIEW_WAIT'].includes(t.status) && <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button>}
           {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} round={round} received={list.flatMap((t) => t.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
         </div>
       ))}
