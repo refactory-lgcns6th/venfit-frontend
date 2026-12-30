@@ -17,5 +17,6 @@ test('거래처는 vendorId로, 품목코드는 termId로만 확정함', () => {
 
 test('확정됐는지 모를 때와 거절된 때를 구분함', () => {
   assert.match(mappingRefusedOf({ code: 'NETWORK', message: '' }), /확인하지 못했어요/)
+  assert.match(mappingRefusedOf({ code: 'NOT_FOUND', message: '서버 문장' }), /볼 수 없게 된 항목/)
   assert.equal(mappingRefusedOf({ code: 'VALIDATION_FAILED', message: '서버 문장' }), '서버 문장')
 })

@@ -103,27 +103,30 @@ type FormProps = { mapping: Mapping; busy: boolean; onConfirm: (name: string, to
 // 후보가 하나여도 담당자가 골라야 함
 function MappingForm({ mapping, busy, onConfirm, onSignedOut }: FormProps) {
   const [picked, setPicked] = useState<string>()
+  const [seen, setSeen] = useState<string>() // 정보를 불러온 업체
   const { vendor, title, options } = mappingOf(mapping)
   const id = useId()
   const chosen = options.find((o) => o.key === picked)
+  const unseen = vendor && seen !== picked
   return (
     <section aria-labelledby={id}>
       <h3 id={id}>{vendor ? 'ERP 거래처' : 'ERP 품목코드'} · {title}</h3>
       {!options.length && <p className="note">이름이 같은 {vendor ? '업체를' : '품목을'} 벤핏에서 찾지 못했어요.</p>}
       {options.length > 0 && (
-        <form className="resolve" aria-labelledby={id} onSubmit={(e) => { e.preventDefault(); if (!busy && chosen) onConfirm(title, chosen.body) }}>
+        <form className="resolve" aria-labelledby={id} onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }} onSubmit={(e) => { e.preventDefault(); if (!busy && chosen && !unseen) onConfirm(title, chosen.body) }}>
           <fieldset disabled={busy}>
             <legend>벤핏의 어느 {vendor ? '업체' : '품목'}인가요?</legend>
             {options.map((o) => (
               <label key={o.key}>
-                <input type="radio" name={id} checked={picked === o.key} onChange={() => setPicked(o.key)} />
+                <input type="radio" name={id} checked={picked === o.key} onChange={() => { setPicked(o.key); setSeen(undefined) }} />
                 <span>{o.name}{o.note && <span className="note">{o.note}</span>}</span>
               </label>
             ))}
           </fieldset>
-          {vendor && chosen && <div><VendorDetail key={chosen.key} vendorId={Number(chosen.key)} onSignedOut={onSignedOut} /></div>}
+          {vendor && chosen && <div><VendorDetail key={chosen.key} vendorId={Number(chosen.key)} onFound={() => setSeen(chosen.key)} onSignedOut={onSignedOut} /></div>}
           <p className="note">{vendor && '이름만 같은 다른 업체일 수 있어요. 사업자번호를 확인해 주세요. '}확정하면 다른 {vendor ? '업체로' : '품목으로'} 바꿀 수 없어요.</p>
-          <button type="submit" className="btn btn-pri" disabled={!chosen} aria-disabled={busy}>확정</button>
+          {chosen && unseen && <p className="note">업체 정보를 불러온 뒤에 확정할 수 있어요.</p>}
+          <button type="submit" className="btn btn-pri" disabled={!chosen || unseen} aria-disabled={busy}>확정</button>
         </form>
       )}
     </section>
