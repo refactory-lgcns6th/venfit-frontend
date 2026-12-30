@@ -48,6 +48,10 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ detail: { action: 'LATE_DECIDED', late_decision: 'DECLINED' } }, '늦은 견적 제외'],
     [{ detail: { action: 'SOURCE_SELECTED' } }, '견적 PDF 선택'],
     [{ toStatus: 'QUOTED', detail: { action: 'SOMETHING_NEW' } }, '상태 변경'],
+    [{ kind: 'HOLD', targetType: 'PURCHASE_REQUEST_LINE' }, '품목 보류'],
+    [{ kind: 'HOLD', targetType: 'PURCHASE_REQUEST' }, '구매요청 전체 보류'],
+    [{ kind: 'RESUME', targetType: 'PURCHASE_REQUEST_LINE' }, '품목 재개'],
+    [{ kind: 'RESUME', targetType: 'PURCHASE_REQUEST' }, '구매요청 전체 재개'],
     [{ kind: 'SOMETHING_NEW' }, '업무 기록'],
   ]
   for (const [record, title] of titles) assert.equal(read(record).title, title)
