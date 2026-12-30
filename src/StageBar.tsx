@@ -23,7 +23,7 @@ export function StageBar({ channel, prNo, lineId, status, changes, onSignedOut }
     const stop = new AbortController()
     Promise.all([
       apiPage<RequestRow>(`/purchase-requests?${new URLSearchParams({ prNo: asked })}`, { signal: stop.signal }),
-      lineId ? api<LineStage>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: stop.signal }) : undefined,
+      lineId ? api<LineStage>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) }) : undefined,
     ]).then(
       ([{ items, partial }, line]) => {
         const row = items.find((r) => r.erpPrNo === asked)
