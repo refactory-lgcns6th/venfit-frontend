@@ -3,6 +3,8 @@ import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, ty
 import { AuditPanel } from './AuditPanel'
 import { BriefingList } from './BriefingList'
 import { Composer } from './Composer'
+import type { ScopeConsent } from './consent'
+import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
 import { missingOf, nameOf, saveLine, stillMissing, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice } from './draft'
 import { isHold, pressable, type HoldAction } from './hold'
@@ -16,13 +18,14 @@ import { piecesOf, type Asked, type Target } from './target'
 import { CodeMappings } from './CodeMappings'
 import { UnlinkedReplies } from './UnlinkedReplies'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
+import { UsagePanel } from './UsagePanel'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
   BUYER: ['오늘 처리할 구매요청을 알려 주세요', '견적 회신 현황을 알려 주세요'],
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestId?: string; purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[]; asked?: Asked[] }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; choices?: Choice[]; holds?: HoldAction[]; missing?: { purchaseRequestId?: string; purchaseRequestLineId: string; fields: string[] }[]; drafts?: string[]; asked?: Asked[]; consent?: ScopeConsent }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; info?: boolean; actions?: { label: string; run: () => void }[] }
 
@@ -54,6 +57,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
   const [auditing, setAuditing] = useState(false)
+  const [metering, setMetering] = useState(false)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [reopened] = useState(!!conversationId) // 있던 대화를 엶. 불러와야 품목을 앎
@@ -112,6 +116,13 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     versions.current.set(purchaseRequestId, saved.versionNo)
     setDrafts((all) => all[purchaseRequestId] ? { ...all, [purchaseRequestId]: saveLine(all[purchaseRequestId], before, lineId, saved) } : all)
     void showDraft(purchaseRequestId) // 응답에 없는 초안 상태(등록할 수 있는지)를 가져옴
+  }
+
+  // U-015. 동의해서 만든 초안을 물은 답변 아래에 이음
+  const agreed = (messageId: string, purchaseRequestId: string, versionNo: number) => {
+    versions.current.set(purchaseRequestId, Math.max(versionNo, versions.current.get(purchaseRequestId) ?? 0))
+    setLines((all) => all.map((l) => l.id === messageId ? { ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] } : l))
+    void showDraft(purchaseRequestId)
   }
 
   const start = () => {
@@ -174,6 +185,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
     holdSending(me.empNo, id.current, text)
     const answerId = `${clientMessageId}-answer`
     let sent = false
+    let turnId = ''
     let completed = false
     const changed = new Set<string>()
     const answer = (change: (line: Line) => Line) => setLines((all) => {
@@ -189,7 +201,9 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
       }
       for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal, dropSending)) {
         sent = true
-        if (type === 'message.delta') {
+        if (type === 'turn.started') {
+          turnId = data.turnId as string
+        } else if (type === 'message.delta') {
           answer((l) => ({ ...l, text: l.text + data.text }))
         } else if (type === 'draft.updated') {
           const { purchaseRequestId, versionNo } = data as Draft
@@ -204,6 +218,8 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
         } else if (type === 'target.choice') {
           answer((l) => ({ ...l, asked: [...l.asked ?? [], { at: l.text.length, targets: (data as { candidates: Target[] }).candidates }] }))
+        } else if (type === 'scope.consent.required' && channel === 'REQUESTER') {
+          answer((l) => ({ ...l, consent: { ...data as Omit<ScopeConsent, 'turnId'>, turnId } }))
         } else if (type === 'action.suggested' && channel === 'BUYER' && isHold(data)) {
           answer((l) => ({ ...l, holds: [...l.holds ?? [], data] }))
         } else if (type === 'clarification') {
@@ -293,6 +309,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [`${h.scope} ${h.target}`, h]))
+  const lastConsent = lines.findLast((l) => l.consent)
   const statusOf = (purchaseRequestId = '') => statusNow(drafts[purchaseRequestId], seen[purchaseRequestId])
   const isEnded = (purchaseRequestId = '') => FINAL.includes(statusOf(purchaseRequestId)!)
   const isWaiting = (purchaseRequestId = '') => ![undefined, ...EDITABLE, ...FINAL].includes(statusOf(purchaseRequestId))
@@ -317,9 +334,11 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
           <StageBar key={lineId} channel={channel} status={asking} prNo={staged} lineId={lineId} changes={turns + reads + holds + moves} onSignedOut={onSignedOut} />
           {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setAuditing(true)}>업무 기록</button>}
+          {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setMetering(true)}>AI 사용량</button>}
         </header>
       )}
       {auditing && linked && lineId && <AuditPanel me={me} prNo={linked} lineId={lineId} onClose={() => setAuditing(false)} onSignedOut={onSignedOut} />}
+      {metering && linked && lineId && <UsagePanel prNo={linked} lineId={lineId} onClose={() => setMetering(false)} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
@@ -348,6 +367,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                   const fields = missingOf(stillMissing(freshOf(m), m.purchaseRequestLineId, m.fields))
                   return fields && <p key={i} className="note">{nameOf(draftLines[m.purchaseRequestLineId]) ?? '품목'} · 더 필요한 것: {fields}</p>
                 })}
+                {l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onSaving={setSaving} onSignedOut={onSignedOut} />}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
                 {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => setSeen((all) => ({ ...all, [d]: now }))} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}

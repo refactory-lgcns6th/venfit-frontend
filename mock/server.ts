@@ -6,6 +6,7 @@
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
 // '되묻기'가 든 문장은 어느 구매요청인지 고르기
+// '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'는 질문을 찾지 못함
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
@@ -49,6 +50,7 @@ const tasks: [string, string, number, number?, string?][] = [
   ['UPCOMING', 'REPLY_ARRIVED', 3, 50, vendors[0]], ['UPCOMING', 'RECOMMENDATION_DONE', 4, 80], ['NO_DUE', 'NEW_PR', 0], ['NO_DUE', 'RECOMMENDATION_IN_PROGRESS', 5], ['NO_DUE', 'HANDOFF_RESULT', 6],
 ]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
+const consents = new Map<string, { includedLines: { rawText: string; itemName: string; requestedQty: string | null; requestedUom: string | null }[]; text: string; consent?: string }>() // 대화와 턴마다 용역 제외 동의
 for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 24 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
@@ -113,6 +115,7 @@ const rejects = new Map<string, number>() // 거절한 초안과 그 판
 const mails = new Map<string, { versionNo: number; to: string[]; subject: string; body: string }>() // 고친 메일 초안
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+const listed = new Map<string, number>() // 목록에서 준 구매요청 ID와 ERP 번호의 끝자리
 let stageRead: number | undefined // PR-2026-1022의 진행 단계를 마지막으로 준 때
 const handedOver = new Set<string>() // 담당자가 바뀐 품목. 납품 장소에 '담당'을 쓰면 그때 바뀜
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
@@ -362,10 +365,33 @@ createServer(async (req, res) => {
         await wait(40)
       }
       if (text.includes('되묻기')) event('target.choice', { candidates: registered.slice(0, 3).map((r) => ({ purchaseRequestId: r.purchaseRequestId, erpPrNo: r.erpPrNo, itemNames: r.lines.map((l) => l.itemName) })) })
+      if (text.includes('용역')) {
+        const unknown = text.includes('모름')
+        const includedLines = [{ rawText: 'M8 볼트 100개', itemName: '육각볼트 M8', requestedQty: '100.000', requestedUom: 'EA' }, { rawText: '모터 한 대', itemName: '모터', requestedQty: unknown ? null : '1.000', requestedUom: unknown ? null : 'EA' }]
+        consents.set(`${id} ${turnId}`, { includedLines, text })
+        event('scope.consent.required', { includedLines, excludedServices: ['모터 설치', '설비 점검'] })
+      }
       say('ASSISTANT', answer)
       event('turn.completed', {})
       return res.end()
     }
+  }
+
+  // U-015. 같은 답을 다시 받으면 앞서 만든 초안을 돌려줌
+  const scope = url.pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/scope-consent$/)
+  if (scope && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { turnId, consent } = await readJson(req) as { turnId: string; consent: string }
+    const asked = consents.get(`${scope[1]} ${turnId}`)
+    if (!asked || asked.text.includes('동의 없음')) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    await wait(300)
+    const first = !asked.consent
+    asked.consent ??= consent
+    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom'])], needsReconfirm: [], hold: false, specs: null, requestedDeliveryDate: null })) as Draft['lines'] })
+    if (first && asked.text.includes('동의 유실')) return res.destroy()
+    const { purchaseRequestId, versionNo, lines, status: now } = asked.consent === 'AGREED' ? drafts.get(scope[1]!)! : { lines: [] } as Partial<Draft>
+    return json(200, { data: { consent: asked.consent, purchaseRequestId, versionNo, lines, status: now } })
   }
 
   // U-021, U-022. 보류하다 삭제된 것으로 나온 대상의 이유만 돌려줌
@@ -1461,7 +1487,9 @@ createServer(async (req, res) => {
     }
     if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
-    return json(200, { data: [{ purchaseRequestId: known?.purchaseRequestId ?? randomUUID(), erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    const purchaseRequestId = known?.purchaseRequestId ?? randomUUID()
+    listed.set(purchaseRequestId, n)
+    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   if (/^\/api\/v1\/purchase-requests\/[^/]+\/audit-trail$/.test(url.pathname) && req.method === 'GET') {
@@ -1475,6 +1503,24 @@ createServer(async (req, res) => {
         : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
       meta: { nextCursor: older ? null : '3' },
     })
+  }
+
+  const used = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/usage$/)
+  if (used && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(200)
+    const n = listed.get(used[1])
+    if (n === undefined || !(me.roles as string[]).includes('BUYER')) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    const none = n % 5 === 0 // 추천이 시작되기 전
+    const over = n % 5 === 1
+    const model = (modelId: string, callCount: number, inputTokens: number, outputTokens: number, costUsd: string, more = {}) => ({ modelId, callCount, inputTokens, outputTokens, costUsd, ...more })
+    return json(200, { data: {
+      perModel: none ? [] : [model('claude-haiku-5-5', 42, 118400, 9230, '0.1646'), model('claude-sonnet-5-6', over ? 60 : 18, 96100, 12050, '0.4691', over && { limitReachedAt: '2026-12-29T05:20:00Z' })],
+      totalCostUsd: none ? '0' : '0.6337',
+      limits: { perModel: { 'claude-haiku-5-5': { calls: 200, tokens: 600000, costUsd: '1.00' }, 'claude-sonnet-5-6': { calls: 60, tokens: 400000, costUsd: '2.00' } }, totalCostUsd: '3.00', recommendationTimeSec: 900, concurrentCalls: 3, maxInputTokensPerCall: 16000, metadataCalls: 3, maxMailSendsPerType: 3, maxModelRetries: 2 },
+      metadataCalls: [{ purchaseRequestLineId: `line-${1000 + n}`, used: none ? 0 : over ? 3 : 1, limit: 3 }],
+      stopped: over, ...(over && { stopReason: 'MODEL_CALL_LIMIT' }),
+    } })
   }
 
   const detail = url.pathname.match(/^\/api\/v1\/(?:briefing|purchase-requests\/([^/]+))$/)
