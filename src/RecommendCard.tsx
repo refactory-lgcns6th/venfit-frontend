@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { ComparePanel } from './ComparePanel'
 import { EvidencePanel } from './EvidencePanel'
@@ -6,7 +6,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, type Run, type Vendor } from './recommend'
+import { choosable, closedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, specOf, stateOf, usedUp, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, type Rfq } from './rfq'
 import { useTask } from './useTask'
@@ -53,6 +53,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const box = useRef<HTMLDivElement>(null)
+  const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
 
   useEffect(() => {
@@ -65,6 +66,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     const onError = (show: (failed: boolean) => void) => (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      inside.current = !!box.current?.contains(document.activeElement)
       show(true)
     }
     void ready.then(() => {
@@ -72,6 +74,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
       ({ runs, selectedVendorIds }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         const next = runs[0] ?? null
         const old = edits.current !== before // 조회하는 동안 고르거나 재확인함
         setRun((now) => old && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next)
@@ -95,6 +98,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       return api<{ rfq: Rfq | null; closedReason?: string; closedAt?: string }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })
     }).then(
       ({ rfq, ...line }) => {
+        inside.current = !!box.current?.contains(document.activeElement)
         setClosed(closedOf(line))
         setRfq(answered.current.slice(known).reduce(repliedTo, rfq))
         setRfqFailed(false)
@@ -107,6 +111,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
     })
     return () => stop.abort()
   }, [lineId, changes, tries])
+  // 다시 읽은 뒤 초점이 있던 버튼이나 칸이 사라졌으면 카드로 옮김. 무엇이 바뀌어 사라졌는지 가리지 않게 그릴 때마다 봄
+  useLayoutEffect(() => {
+    if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
+    inside.current = false
+  })
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
@@ -260,7 +269,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       )}
       {pickable && (
         <div role="status">
-          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
+          <p>{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
           {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
         </div>
       )}
@@ -313,10 +322,12 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onSign
       }} onSignedOut={onSignedOut} />}
       {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
+        reload() // 그사이 온 회신과 견적이 표에도 나오게 함
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {comparing && <ComparePanel empNo={empNo} lineId={lineId} frozen={readOnly || !!closed} onGone={reload} onClose={() => {
         setComparing(false)
+        reload()
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
       {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {
