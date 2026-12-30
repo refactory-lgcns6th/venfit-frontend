@@ -1,7 +1,11 @@
 import { goneOf, type Channel, type Gone } from './api.ts'
 
 export type RequestRow = { erpPrNo: string; status: string; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
+export type LineStage = Pick<RequestRow, 'stage' | 'onHold'>
 export type StageRead = { prNo: string; row?: RequestRow; failed?: boolean; gone?: Gone } // failed인데 row가 있으면 앞서 읽은 것
+
+// U-020의 단계는 가장 늦은 품목의 것이라, 품목을 알면 U-022의 단계와 보류로 바꿈
+export const lineRowOf = (row?: RequestRow, line?: LineStage) => row && line ? { ...row, stage: line.stage, onHold: line.onHold } : row
 
 // 다시 읽지 못했을 때 같은 구매요청의 앞 결과를 남김. 볼 수 없게 됐으면 남기지 않음
 export const missedOf = (old: StageRead | undefined, prNo: string, code = ''): StageRead => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missedOf, stagesOf, statusNow, type RequestRow } from './stages.ts'
+import { lineRowOf, missedOf, stagesOf, statusNow, type RequestRow } from './stages.ts'
 
 test('구매 담당자는 끝난 단계의 다음이 지금 단계임', () => {
   assert.equal(stagesOf('BUYER', 'REGISTERED', null)!.done, 0)
@@ -26,6 +26,13 @@ test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 
   assert.equal(statusNow(at('RESULT_WAIT', 1), at('CORRECTION_WAIT', 1)), 'RESULT_WAIT')
   assert.equal(statusNow(undefined, at('CANCELLED', 1)), 'CANCELLED')
   assert.equal(statusNow(at('CONFIRM_WAIT', 1)), 'CONFIRM_WAIT')
+})
+
+test('품목을 알면 가장 늦은 품목의 단계 대신 그 품목의 단계와 보류를 보임', () => {
+  const row = { erpPrNo: 'PR-1', status: 'REGISTERED', stage: null, onHold: true, asOf: '' }
+  assert.deepEqual(lineRowOf(row, { stage: 'COMPARE', onHold: false }), { ...row, stage: 'COMPARE', onHold: false })
+  assert.equal(lineRowOf(row), row)
+  assert.equal(lineRowOf(undefined, { stage: 'RFQ', onHold: false }), undefined)
 })
 
 test('다시 읽지 못하면 같은 구매요청의 앞 결과만 남기고, 권한이 없어졌으면 가림', () => {

@@ -56,7 +56,9 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [auditing, setAuditing] = useState(false)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
+  const [reopened] = useState(!!conversationId) // 있던 대화를 엶. 불러와야 품목을 앎
   const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
+  const [moves, setMoves] = useState(0) // 표를 다시 읽은 횟수
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
@@ -296,6 +298,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const isWaiting = (purchaseRequestId = '') => ![undefined, ...EDITABLE, ...FINAL].includes(statusOf(purchaseRequestId))
   // 연결된 구매요청이 있으면 그 단계를 보여 줌. 여러 건이거나 연결을 확인하지 못했으면 어느 것의 단계인지 알 수 없음
   const linked = summary?.linkStatus === 'LINKED' && summary.prNos.length === 1 ? summary.prNos[0] : undefined
+  const staged = channel === 'BUYER' && reopened && !reads ? undefined : linked // 품목을 알기 전에 다른 품목의 단계를 보이지 않음
   const asking = summary?.prNos.length ? undefined : statusOf(lines.flatMap((l) => l.drafts ?? []).at(-1))
   const freshOf = ({ purchaseRequestId, purchaseRequestLineId }: { purchaseRequestId?: string; purchaseRequestLineId: string }) => {
     const d = draftLines[purchaseRequestLineId]?.purchaseRequestId ?? purchaseRequestId ?? ''
@@ -312,7 +315,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {summary && <h1>{titleOf(summary)}</h1>}
           {summary === null && <p className="top-note" role="status">대화 정보를 불러오지 못했어요.</p>}
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
-          <StageBar channel={channel} status={asking} prNo={linked} changes={turns + holds} onSignedOut={onSignedOut} />
+          <StageBar key={lineId} channel={channel} status={asking} prNo={staged} lineId={lineId} changes={turns + reads + holds + moves} onSignedOut={onSignedOut} />
           {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setAuditing(true)}>업무 기록</button>}
         </header>
       )}
@@ -323,7 +326,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <UnlinkedReplies empNo={me.empNo} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <CodeMappings onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onReread={() => setMoves((n) => n + 1)} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
