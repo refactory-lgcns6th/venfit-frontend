@@ -13,7 +13,7 @@ export type Targets = {
 }
 
 export const EXCLUDED: Record<string, string> = {
-  ERP_UNREGISTERED: 'ERP 거래처 등록 필요',
+  ERP_UNREGISTERED: 'ERP 거래처 등록 확인 필요',
   NO_VALID_QUOTE: '유효한 견적 없음',
   ERP_NOT_READY: 'ERP에서 받을 수 없는 상태',
   SUPPLIER_UNAVAILABLE: 'ERP에서 거래할 수 없는 업체',

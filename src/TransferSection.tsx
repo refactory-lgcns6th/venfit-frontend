@@ -126,7 +126,7 @@ export function TransferSection({ lineId, onSignedOut }: { lineId: string; onSig
       {!!list?.length && <AfterQuotes lineId={lineId} latest={list[0].draftId} round={round} active={active} locked={!!busy} onChanged={() => { setSaid(undefined); setTries((n) => n + 1) }} onSignedOut={onSignedOut} />}
       {!!addable.length && (
         <div>
-          <p>ERP 거래처로 등록되지 않아 보내지 않은 업체가 있어요. 그사이 등록됐으면 추가로 보낼 수 있어요.</p>
+          <p>ERP 거래처로 등록된 것을 확인하지 못해 보내지 않은 업체가 있어요. 그사이 확인됐으면 추가로 보낼 수 있어요.</p>
           {addable.map((v) => <p key={v.rfqVendorId}><button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void add(v.rfqVendorId)}>{v.vendorName} 추가로 보낼 목록 만들기</button></p>)}
         </div>
       )}
