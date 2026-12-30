@@ -265,6 +265,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const working = dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
   const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
+  const canFind = !!run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late
   const canDig = !!run && diggable(run) && !readOnly && !closed && !working && !more.task && dig.stuck?.text !== DIG_LIMIT
   const canRerun = !!run && rerunnable(run) && !readOnly && !closed && !working && !more.task && !failed // 다시 추천한 결과를 못 읽었으면 같은 조건을 또 보내지 않게 함
   const blocked = !!run && needsAck(run)
@@ -331,7 +332,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
       ))}
       {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}{askLink(v)}</span>)}</p>}
       {sent.some((v) => v.replied) && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setComparing(true)}>견적 비교하기</button>}
-      {!readOnly && !closed && !!extendable(rfq).length && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setExtending(true)}>회신 기한 늘리기</button>}
+      {!readOnly && !closed && !!extendable(rfq).length && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setExtending(true)}>{extendable(rfq).some((v) => v.overdue) ? '회신 마감 처리하기' : '회신 기한 늘리기'}</button>}
       {/* 삭제로 끝난 업무는 대화가 읽기 전용이 되지만 통지 메일은 보낼 수 있음 */}
       {closed && rfq && !!noticesOf(rfq).length && <NoticeSection empNo={empNo} rfq={rfq} busy={rfqBusy} onOpen={(m) => setMail({ ...m, what: '통지' })} onChanged={reload} onSignedOut={onSignedOut} />}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
@@ -362,7 +363,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {[{ by: DIG, stuck: dig.stuck }, { by: RERUN, stuck: rerun.stuck }].map(({ by, stuck }) => stuck && !hidden && (stuck.text !== WORK[by].halted || working === by) && <p className="err" key={by}>{stuck.text}</p>)}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
-      {run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
+      {canFind && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {canDig && <>
         <p className="note">{DIG_NOTE}</p>
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
@@ -392,7 +393,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         reload()
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {
+      {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onSearchMore={canFind ? () => findMore(run) : undefined} onClose={() => {
         setExtending(false)
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}

@@ -134,7 +134,7 @@ const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품�
 type Rfq = { rfqId: string; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; deadlines: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; reads: number; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : []), deadlines: new Map(n === 1025 ? [[4, new Date(Date.now() - 86400_000).toISOString()]] : []), readyAt: 0, ids: [], reads: 0 }
+  const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : []), deadlines: new Map([1002, 1025].includes(n) ? [[n === 1002 ? 5 : 4, new Date(Date.now() - 86400_000).toISOString()]] : []), readyAt: 0, ids: [], reads: 0 }
   rfqs.set(n, rfq)
   if (rfq.ids.length && Date.now() >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -616,22 +616,24 @@ createServer(async (req, res) => {
     return json(202, { data: { draftIds: rfqVendorIds.map((id) => `d-${n + 9000}-${id.slice(3)}`), taskRunId: rfq.taskRunId } })
   }
 
-  // U-063. 연장만 함. 사유에 '선정'을 쓰면 그사이 업체를 정한 것으로 봄
+  // U-063. 연장이 아니면 업체는 그대로임. 사유에 '선정'을 쓰면 그사이 업체를 정한 것으로 봄
   const decision = url.pathname.match(/^\/api\/v1\/rfqs\/([^/]+)\/deadline-decisions$/)
   if (decision && req.method === 'POST') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     if (!req.headers['idempotency-key']) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
-    const { rfqVendorIds, newDeadlineAt, reason } = await readJson(req) as { rfqVendorIds: string[]; newDeadlineAt: string; reason: string }
+    const { action, rfqVendorIds, newDeadlineAt, reason } = await readJson(req) as { action: string; rfqVendorIds: string[]; newDeadlineAt: string; reason: string }
     await wait(400)
     const rfq = [...rfqs.values()].find((r) => r.rfqId === decision[1])
     const ids = rfqVendorIds.map((id) => Number(id.slice(3)))
     if (!rfq || ids.some((id) => !rfq.made.has(id))) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
     if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
     if (reason.includes('선정')) return fail('ALREADY_SELECTED', '이미 업체 선정이 끝난 품목행입니다.')
-    if (ids.some((id) => new Date(newDeadlineAt) <= new Date(rfq.deadlines.get(id) ?? rfq.replyDeadline))) return fail('INVALID_DUE_DATE', '새 회신 기한은 지금과 업체의 기존 기한보다 뒤여야 합니다.')
-    for (const id of ids) {
+    const extending = action === 'EXTEND'
+    if (action === 'REVIEW_RECEIVED' && ids.some((id) => new Date(rfq.deadlines.get(id) ?? rfq.replyDeadline) > new Date())) return fail('VALIDATION_FAILED', '견적요청을 보내지 않았거나 회신 기한이 지나지 않은 업체가 있습니다.')
+    if (extending && ids.some((id) => new Date(newDeadlineAt) <= new Date(rfq.deadlines.get(id) ?? rfq.replyDeadline))) return fail('INVALID_DUE_DATE', '새 회신 기한은 지금과 업체의 기존 기한보다 뒤여야 합니다.')
+    for (const id of extending ? ids : []) {
       rfq.deadlines.set(id, new Date(newDeadlineAt).toISOString())
       if (['NO_REPLY', 'REPLY_CHECK_WAIT', 'DEADLINE_DECISION_WAIT'].includes(rfq.made.get(id)!)) rfq.made.set(id, 'REPLY_WAIT')
     }

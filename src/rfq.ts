@@ -83,6 +83,9 @@ export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors 
   }
 })
 
+// U-063. 견적서를 받은 업체가 있어야 받은 견적으로 진행할 수 있음
+export const quotedAny = (rfq: Rfq) => rfq.vendors.some((v) => ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status))
+
 // 새 기한은 지금과 고른 업체의 기한보다 모두 뒤여야 함
 export function earliestDay(deadlines: (string | undefined)[], now = new Date()) {
   const last = Math.max(now.getTime(), ...deadlines.map((d) => d ? Date.parse(d) : 0))

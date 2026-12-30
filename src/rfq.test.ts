@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, quotedAny, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -71,6 +71,11 @@ test('메일을 보냈고 끝나지 않은 업체만 회신 기한을 늘리고,
   assert.match(list[0].text, /^미회신 · 2026년 12월 27일.*까지 · 기한 지남$/)
   assert.equal(list[2].text, '회신 대기 · 회신 기한 없음')
   assert.deepEqual(extendable(null), [])
+})
+
+test('견적서를 받은 업체가 있을 때만 받은 견적으로 진행함', () => {
+  for (const status of ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED']) assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, status))), true, status)
+  assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, 'REPLY_CHECK_WAIT'), vendor(3, 'REPLIED_NO_QUOTE'), vendor(4, 'DECLINED'))), false)
 })
 
 test('새 회신 기한은 지금과 고른 업체의 기한보다 모두 뒤인 첫날부터 고름', () => {
