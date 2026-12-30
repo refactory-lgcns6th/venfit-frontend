@@ -208,6 +208,8 @@ a { color: inherit; text-decoration: none; }
 .choice:focus { outline: none; }
 .choice ul { margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); overflow: hidden; }
 .choice li + li { border-top: 1px solid var(--line-soft); }
+.choice li > div { padding: 11px 16px; }
+.choice ul + p { margin-top: 14px; }
 .choice li button { width: 100%; padding: 11px 16px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .choice li button:hover { background: var(--accent-tint); }
 .choice li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
