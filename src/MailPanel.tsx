@@ -23,6 +23,7 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
   const path = `/mail-drafts/${encodeURIComponent(draftId)}`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 닫기 전에 고치던 값
   const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
+  const [reviewing, setReviewing] = useState(false) // 법률 검토의 새 결과를 보기 전에는 승인하지 못함
   const [said, setSaid] = useState<{ text: string; error?: boolean; revoking?: boolean }>()
   const box = useRef<HTMLDialogElement>(null)
   const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
@@ -265,9 +266,9 @@ export function MailPanel({ empNo, name, what = '견적요청', draftId, readOnl
               <h3>본문</h3>
               <p className="mail-text">{mail.body}</p>
             </section>
-            {legalOf(mail).shown && <LegalSection key={mail.draftVersionId} empNo={empNo} path={path} mail={mail} writable={writable && !editing} locked={locked || state === 'failed'} onChanged={() => setTries((n) => n + 1)} onSaid={setSaid} onAck={(note) => void ackLegal(mail, note)} onSignedOut={onSignedOut} />}
+            {legalOf(mail).shown && <LegalSection key={mail.draftVersionId} empNo={empNo} path={path} mail={mail} writable={writable && !editing} locked={locked || state === 'failed'} onReviewing={setReviewing} onChanged={() => setTries((n) => n + 1)} onSaid={setSaid} onAck={(note) => void ackLegal(mail, note)} onSignedOut={onSignedOut} />}
             {writable && !editing && notice.needsAck && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void acknowledge(mail)}>내용을 확인했어요</button>}
-            {writable && !editing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
+            {writable && !editing && !reviewing && notice.sendable && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => confirm('이 메일을 보낼까요?', `${mail.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => void approve(mail))}>승인하고 보내기</button>}
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-pri" disabled={locked || state === 'failed'} onClick={() => void check(last)}>발송 결과 확인</button>}
             {!readOnly && notice.waiting && last && <button type="button" className="btn btn-sec" disabled={locked || state === 'failed'} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => void decide('revoke', `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
             {editable && !editing && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setEdit(editOf(mail)); setSaid(undefined); body.current!.focus(); body.current!.scrollTop = 0 }}>고치기</button>}
