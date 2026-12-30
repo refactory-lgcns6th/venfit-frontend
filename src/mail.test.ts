@@ -134,6 +134,7 @@ test('단가를 낮춰 달라는 메일은 법률 근거를 검토하고 사유�
   assert.deepEqual([of({ status: 'ACK_WAIT', legalReview: review }).needsAck, of({ status: 'ACK_WAIT', legalReview: review }).sendable], [true, false])
   assert.deepEqual([of({ legalReview: review }).acked, of({ legalReview: review }).sendable], [true, true])
   assert.deepEqual([of({ legalReview: review }).asking, of({ legalReview: review }).needsAck], [false, false])
+  assert.deepEqual([of({}), of({ legalReview: review }), of({ status: 'ACK_WAIT', legalReview: review }), of({ status: 'DONE', legalReview: review }), of({ legalReview: review, priceCutRequested: false })].map((x) => x.again), [false, true, true, false, false])
   assert.equal(of({ legalReview: { ...review, reviewRating: 'OK', requiresRiskAck: false } }).acked, false)
   assert.equal(of({ status: 'CLOSED' }).shown, false)
   assert.deepEqual(factsOf([{ name: 'targetAmount', value: '180000.00' }, { name: 'targetDeliveryDate', value: '2027-01-15' }, { name: 'quotedQty', value: '100.000' }, { name: 'paymentTerms', value: '월말' }]).map((f) => `${f.label} ${f.value}`), ['목표 금액 180,000원', '목표 납기일 2027년 1월 15일', '수량 100', '결제 조건 월말'])
