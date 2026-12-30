@@ -185,6 +185,6 @@ test('앞선 추천과 비교해 달라진 조건과 업체의 앞뒤 순위를 
   const c = (criterionKey: string, text?: string) => ({ criterionKey, criterionSource: 'BUYER_ADDED', isRequired: false, text })
   const v = (vendorId: number, rank: number) => ({ ...vendor, vendorId, rank })
   const { added, removed, vendors } = changesOf(run({ criteria: [c('A', '가'), c('B', '나')], vendors: [v(1, 1), v(2, 2)] }), run({ criteria: [c('A', '가'), c('C', '다'), c('D')], vendors: [v(2, 1), v(3, 2)] }))
-  assert.deepEqual([added, removed].map((l) => l.map((x) => x.text)), [['다'], ['나']]) // 문구가 없는 조건은 이름을 말할 수 없음
+  assert.deepEqual([added, removed].map((l) => l.map((x) => x.name)), [['다', '담당자가 추가한 조건'], ['나']]) // 문구가 없어도 달라진 것은 알림
   assert.deepEqual(vendors.map((x) => [x.vendorId, x.before?.rank, x.now?.rank]), [[2, 2, 1], [3, undefined, 2], [1, 1, undefined]])
 })

@@ -10,8 +10,8 @@ export function RunCompare({ before, now, chosen, onStay }: Props) {
   return (
     <details>
       <summary onClick={onStay}>이전 추천과 비교</summary>
-      {added.map((c) => <p key={c.criterionKey}>더한 조건: {c.text} <span className="note">{c.isRequired ? '필수' : '참고'}</span></p>)}
-      {removed.map((c) => <p key={c.criterionKey}>뺀 조건: {c.text} <span className="note">{c.isRequired ? '필수' : '참고'}</span></p>)}
+      {added.map((c) => <p key={c.criterionKey}>더한 조건: {c.name} <span className="note">{c.isRequired ? '필수' : '참고'}</span></p>)}
+      {removed.map((c) => <p key={c.criterionKey}>뺀 조건: {c.name} <span className="note">{c.isRequired ? '필수' : '참고'}</span></p>)}
       {!added.length && !removed.length && <p>조건은 이전과 같아요.</p>}
       {vendors.length ? (
         <div className="tbl-wrap">
