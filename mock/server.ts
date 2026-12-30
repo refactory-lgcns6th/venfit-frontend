@@ -8,7 +8,7 @@
 // '되묻기'가 든 문장은 어느 구매요청인지 고르기
 // '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'은 질문을 찾지 못하고, '동의 잠김'은 이어진 초안을 고칠 수 없고, '동의 보존'은 보존 기간이 지남
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
-// PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, 번호를 3으로 나눈 나머지가 0이면 보류
+// PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, PR-2026-1007과 1019는 보류 중
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
 // 업체 데이터 적용 상태는 MOCK_MIRROR=none, failed로 고름
 // 첫 화면의 할 일은 MOCK_BRIEFING=empty, partial, error로 고름
@@ -86,7 +86,7 @@ const runOf = (n: number) => {
   const none = { result: 'NONE', vendors: [] }
   if (n === 1002) return { ...run, shownRounds: moreShown() ? 2 : 1, hasMore: !moreShown(), vendors: moreShown() ? [...all, ...['가온정공', '다온테크'].map((vendorName, i) => ({ ...all[2], evalCandidateId: `m${i}`, vendorId: 11 + i, vendorName, rank: 6 + i, shownRound: 2, reason: '같은 조건에서 다음 순위로 평가됨' }))] : all }
   if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
-  if (n === 1007 && !searched.has(n)) { searched.add(n); return { ...run, status: 'EVALUATING', result: null, exclusions: [], vendors: [] } } // 다음 조회부터 끝나 있음
+  if (n === 1007 && (heldAt.has(n) || !searched.has(n))) { searched.add(n); return { ...run, status: 'EVALUATING', result: null, exclusions: [], vendors: [] } } // 다음 조회부터 끝나 있음
   if (n === 1010) return { ...run, ...none }
   if (n === 1011) return { ...run, ...none, result: 'LOOKUP_FAILED', exclusions: [] }
   if (n === 1014) return { ...run, ...none, status: 'STOPPED', result: null, exclusions: [] }
@@ -94,11 +94,24 @@ const runOf = (n: number) => {
 }
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
 // U-044도 새 실행이라 같은 목록에 둠. 문구에 '실패'가 있으면 끝까지 하지 못하고, '모호'가 있으면 모든 업체에서 판단하지 못함. 나머지 조건은 첫째 업체만 맞지 않음
+const heldAt = new Map<number, number>([[1007, Date.now()], [1019, Date.now()]]) // 보류한 품목과 시각. 재개할 때까지 작업의 시계가 멈춤
+const clock = (n: number) => heldAt.get(n > 6000 ? n - 5000 : n) ?? Date.now() // 재문의는 번호에 5000을 더해 둠
+const resumeWork = (n: number) => {
+  const pausedFor = Date.now() - clock(n)
+  heldAt.delete(n)
+  for (const job of [...digs.get(n) ?? [], ...[n, n + 5000].flatMap((k) => rfqs.get(k) ?? []), ...n === 1002 ? [more] : []]) if (job.readyAt > Date.now() - pausedFor) job.readyAt += pausedFor
+}
+// 하던 일은 멈추고, 보류한 뒤 받은 일은 시작하지 않음
+const taskOf = (n: number, operationId: string, { readyAt, stopped }: { readyAt: number; stopped?: boolean }, takes: number) => {
+  const held = heldAt.has(n > 6000 ? n - 5000 : n) && readyAt > clock(n)
+  const status = held ? readyAt - takes < clock(n) ? 'STOPPED' : 'PENDING' : clock(n) < readyAt ? 'RUNNING' : stopped ? 'FAILED' : 'DONE'
+  return { data: { operationId, kind: 'TASK_RUN', status, ...(status === 'STOPPED' && { error: 'BUYER_HOLD' }), updatedAt: new Date().toISOString() } }
+}
 type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[]; conditions?: { text: string; isRequired: boolean }[]; removes?: string[] }
 const digs = new Map<number, Dig[]>()
 const dugOf = (n: number, before = false) => {
   const run = runOf(n)
-  const done = (digs.get(n) ?? []).filter((d) => !d.stopped && Date.now() >= d.readyAt).slice(0, before ? -1 : undefined)
+  const done = (digs.get(n) ?? []).filter((d) => !d.stopped && clock(n) >= d.readyAt).slice(0, before ? -1 : undefined)
   if (!run || !done.length) return run
   const found = (vendorId: number, i: number) => done.some((d) => !d.conditions && (!d.targets.length || d.targets.some((t) => t.vendorId === vendorId && t.metaCodes.includes(`M${i}`))))
   const vendors = (run.vendors.length ? run : runOf(1000)!).vendors.map((v) => ({ ...v, judgments: (v.judgments as ReturnType<typeof judge>).map((j, i) => j.verdict === 'UNKNOWN' && i !== 3 && found(v.vendorId as number, i) ? { ...j, verdict: 'MET' } : j) }))
@@ -113,7 +126,7 @@ const dugOf = (n: number, before = false) => {
   return { ...next, result: kept.length ? 'RECOMMENDED' : 'NONE', criteria: [...run.criteria.filter((c) => !removed.includes(c.criterionKey)), ...added], exclusions, vendors: kept }
 }
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 5초 걸림
-const moreShown = () => Date.now() >= more.readyAt
+const moreShown = () => clock(1002) >= more.readyAt
 const searched = new Set<number>()
 const mailStatus: Record<string, string> = { REPLY_WAIT: 'DONE', REPLY_CHECK_WAIT: 'DONE', SEND_RESULT_WAIT: 'EXECUTING', QUOTED: 'DONE', QUOTE_REVIEW: 'DONE', NO_REPLY: 'DONE', REPLIED_NO_QUOTE: 'DONE', ENDED: 'CLOSED' }
 const sentState: Record<string, string> = { SUCCEEDED: 'REPLY_WAIT', FAILED: 'DRAFT_APPROVAL_WAIT', REJECTED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', NOT_PROCESSED: 'DRAFT_APPROVAL_WAIT' }
@@ -135,7 +148,7 @@ const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
   const rfq = rfqs.get(n) ?? { rfqId: randomUUID(), conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map(n === 1002 ? [[3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : []), deadlines: new Map(n === 1025 ? [[4, new Date(Date.now() - 86400_000).toISOString()]] : []), readyAt: 0, ids: [], reads: 0 }
   rfqs.set(n, rfq)
-  if (rfq.ids.length && Date.now() >= rfq.readyAt) {
+  if (rfq.ids.length && clock(n) >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
       rfq.made.set(id, 'DRAFT_APPROVAL_WAIT')
       targets.get(n)?.delete(id)
@@ -367,7 +380,7 @@ createServer(async (req, res) => {
         }
       }
       if (text.includes('알림')) notify(Date.now())
-      if (/보류|재개/.test(text)) for (const target of text.includes('두 품목') ? [id, randomUUID()] : [id]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target, scope: text.includes('전체') ? 'PR' : 'LINE' })
+      if (/보류|재개/.test(text)) for (const target of text.includes('두 품목') ? [id, randomUUID()] : [lineIdsOf(id)[0] ?? id]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target, scope: text.includes('전체') ? 'PR' : 'LINE' })
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
         if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
@@ -436,6 +449,9 @@ createServer(async (req, res) => {
     const line = hold[1] === 'purchase-request-lines'
     const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
+    const n = Number(hold[2]!.match(/^line-(\d+)$/)?.[1])
+    if (n && hold[3] === 'resume') resumeWork(n)
+    else if (n && !heldAt.has(n)) heldAt.set(n, Date.now())
     return json(200, { data })
   }
 
@@ -447,8 +463,8 @@ createServer(async (req, res) => {
     const n = Number(recommendation[1])
     if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
     const last = digs.get(n)?.at(-1)
-    const digging = last && (last.stopped || Date.now() < last.readyAt)
-    const run = digging ? { ...runOf(n), evalRunId: last.taskRunId, trigger: last.conditions ? 'ADDED_CONDITION' : 'EVIDENCE_REQUEST', status: Date.now() < last.readyAt ? 'COLLECTING' : 'FAILED', result: null, noneReason: null, exclusions: [], hasMore: false, vendors: [] } : dugOf(n)
+    const digging = last && (last.stopped || clock(n) < last.readyAt)
+    const run = digging ? { ...runOf(n), evalRunId: last.taskRunId, trigger: last.conditions ? 'ADDED_CONDITION' : 'EVIDENCE_REQUEST', status: clock(n) < last.readyAt ? 'COLLECTING' : 'FAILED', result: null, noneReason: null, exclusions: [], hasMore: false, vendors: [] } : dugOf(n)
     const past = last && dugOf(n, !digging) // 앞선 실행 가운데 끝난 것 하나
     rfqOf(n)
     return json(200, { data: { runs: [run, past?.status === 'DONE' && past.result !== 'LOOKUP_FAILED' && past].filter(Boolean), selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
@@ -536,7 +552,7 @@ createServer(async (req, res) => {
     let i = list.findIndex((d) => d.key === key)
     if (i < 0) {
       if (!again && list.filter((d) => !d.conditions).length >= 2) return fail('METADATA_LIMIT_REACHED', '품목행의 근거 수집 횟수를 모두 사용했습니다.')
-      i = list.push({ key, taskRunId: randomUUID(), readyAt: Date.now() + 5000, stopped: again ? conditions!.some((c) => c.text.includes('실패')) : targets.length === 1 && targets[0].vendorId === 3, targets, ...(again && { conditions, removes }) }) - 1
+      i = list.push({ key, taskRunId: randomUUID(), readyAt: clock(n) + 5000, stopped: again ? conditions!.some((c) => c.text.includes('실패')) : targets.length === 1 && targets[0].vendorId === 3, targets, ...(again && { conditions, removes }) }) - 1
       digs.set(n, list)
     }
     return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - list.slice(0, i + 1).filter((d) => !d.conditions).length + (again ? 0 : 1) } })
@@ -546,19 +562,19 @@ createServer(async (req, res) => {
   const operation = url.pathname.match(/^\/api\/v1\/operations\/([^/]+)$/)
   if ((nextPage && req.method === 'POST') || (operation && req.method === 'GET')) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const drafting = operation && [...rfqs.values()].find((r) => r.taskRunId === operation[1])
+    const drafting = operation && [...rfqs].find(([, r]) => r.taskRunId === operation[1])
     const negoTask = operation && [...negoMails].find(([, m]) => m.taskRunId === operation[1])
     if (negoTask) return json(200, { data: { operationId: operation[1], kind: 'TASK_RUN', status: Date.now() < negoTask[1].readyAt ? 'RUNNING' : negoWritten(negoTask[0])!.status === 'WRITING' ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
     if (operation?.[1] === proposing.taskRunId) {
       propose()
       return json(200, { data: { operationId: proposing.taskRunId, kind: 'TASK_RUN', status: proposing.ids.length ? 'RUNNING' : 'DONE', updatedAt: new Date().toISOString() } })
     }
-    const digTask = operation && [...digs.values()].flat().find((d) => d.taskRunId === operation[1])
-    if (digTask) return json(200, { data: { operationId: digTask.taskRunId, kind: 'TASK_RUN', status: Date.now() < digTask.readyAt ? 'RUNNING' : digTask.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
-    if (drafting) return json(200, { data: { operationId: drafting.taskRunId, kind: 'TASK_RUN', status: Date.now() < drafting.readyAt ? 'RUNNING' : drafting.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
+    const digTask = operation && [...digs].flatMap(([n, list]) => list.map((d) => ({ n, d }))).find(({ d }) => d.taskRunId === operation[1])
+    if (digTask) return json(200, taskOf(digTask.n, operation[1], digTask.d, 5000))
+    if (drafting) return json(200, taskOf(drafting[0], operation[1], drafting[1], 3000))
     const reviewing = operation && [...legals.values()].find((r) => r.taskRunId === operation[1])
     if (reviewing) return json(200, { data: { operationId: reviewing.taskRunId, kind: 'TASK_RUN', status: Date.now() < reviewing.readyAt ? 'RUNNING' : reviewing.rating ? 'DONE' : 'FAILED', updatedAt: new Date().toISOString() } })
-    if (operation) return operation[1] === more.taskRunId ? json(200, { data: { operationId: more.taskRunId, kind: 'TASK_RUN', status: moreShown() ? 'DONE' : 'RUNNING', updatedAt: new Date().toISOString() } }) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
+    if (operation) return operation[1] === more.taskRunId ? json(200, taskOf(1002, more.taskRunId, more, 5000)) : fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     await wait(300)
@@ -569,7 +585,7 @@ createServer(async (req, res) => {
     if (!more.key) {
       more.key = key
       more.taskRunId = randomUUID()
-      more.readyAt = Date.now() + 5000
+      more.readyAt = clock(1002) + 5000
     }
     return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
   }
@@ -589,7 +605,7 @@ createServer(async (req, res) => {
     if (!key || !missingFields?.length) return fail('VALIDATION_FAILED', '다시 물어볼 견적 항목을 선택해 주세요.')
     if (missingFields.includes('paymentTerms')) return fail('SEND_LIMIT_REACHED', '이 업체에 보낼 수 있는 횟수를 모두 썼습니다.')
     const rfq = rfqOf(n + 5000)
-    if (rfq.key !== key) [rfq.key, rfq.taskRunId, rfq.readyAt, rfq.ids, rfq.stopped] = [key, randomUUID(), Date.now() + 3000, [vendorId], missingFields.includes('moq')]
+    if (rfq.key !== key) [rfq.key, rfq.taskRunId, rfq.readyAt, rfq.ids, rfq.stopped] = [key, randomUUID(), clock(n) + 3000, [vendorId], missingFields.includes('moq')]
     askedFor = missingFields
     return json(202, { data: { draftId: `d-${n + 5000}-${vendorId}`, taskRunId: rfq.taskRunId } })
   }
@@ -654,7 +670,7 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), ...(state === 'NEGOTIATING' ? [] : extraOf(n, vendorId, 3000)), ...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: n % 3 === 2, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: heldAt.has(n), ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
@@ -675,7 +691,7 @@ createServer(async (req, res) => {
     if (conditions && n === 1002) return fail('RFQ_ALREADY_SENT', '이미 보낸 견적요청의 구매 조건은 바꿀 수 없습니다.')
     rfq.key = key
     rfq.taskRunId = randomUUID()
-    rfq.readyAt = Date.now() + 3000
+    rfq.readyAt = clock(n) + 3000
     rfq.ids = vendorIds
     rfq.replyDeadline = replyDeadline
     if (conditions) rfq.conditions = conditions
@@ -1505,7 +1521,7 @@ createServer(async (req, res) => {
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
     const purchaseRequestId = known?.purchaseRequestId ?? randomUUID()
     listed.set(purchaseRequestId, n)
-    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: n % 3 === 2, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: heldAt.has(n + 1000), ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   if (/^\/api\/v1\/purchase-requests\/[^/]+\/audit-trail$/.test(url.pathname) && req.method === 'GET') {

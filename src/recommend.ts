@@ -56,9 +56,9 @@ const SPEC = { VERIFIED: '모두 일치', PARTIAL: '일부 일치', NOT_MATCHED:
 export const DIG = 'EVIDENCE_REQUEST'
 export const RERUN = 'ADDED_CONDITION'
 // 담당자가 요청해 새로 평가하는 일
-export const WORK: Record<string, { running: string; halted: string; done: string }> = {
-  [DIG]: { running: '확인 안 된 조건을 조사하고 있어요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.', done: '조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.' },
-  [RERUN]: { running: '바꾼 조건으로 다시 추천하고 있어요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.', done: '바꾼 조건으로 다시 추천했어요. 바뀐 추천 결과를 확인해 주세요.' },
+export const WORK: Record<string, { running: string; held: string; halted: string; done: string }> = {
+  [DIG]: { running: '확인 안 된 조건을 조사하고 있어요.', held: '보류 중이에요. 재개하면 확인 안 된 조건을 이어서 조사해요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.', done: '조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.' },
+  [RERUN]: { running: '바꾼 조건으로 다시 추천하고 있어요.', held: '보류 중이에요. 재개하면 바꾼 조건으로 이어서 추천해요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.', done: '바꾼 조건으로 다시 추천했어요. 바뀐 추천 결과를 확인해 주세요.' },
 }
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
@@ -87,13 +87,13 @@ export function changesOf(before: Run, now: Run) {
 }
 
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
-export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
+export function stateOf(run?: Run, onHold = false): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
-  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger].running, wait: true }
+  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger][onHold ? 'held' : 'running'], wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
-  if (run.status !== 'DONE') return { text: '업체를 찾고 있어요.', wait: true }
+  if (run.status !== 'DONE') return { text: onHold ? '보류 중이에요. 재개하면 이어서 업체를 찾아요.' : '업체를 찾고 있어요.', wait: true }
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
