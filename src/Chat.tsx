@@ -16,6 +16,7 @@ import { piecesOf, type Asked, type Target } from './target'
 import { CodeMappings } from './CodeMappings'
 import { UnlinkedReplies } from './UnlinkedReplies'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
+import { UsagePanel } from './UsagePanel'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['구매요청을 새로 등록하고 싶어요', '내 구매요청 진행 상황을 알려 주세요'],
@@ -54,6 +55,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
   const [auditing, setAuditing] = useState(false)
+  const [metering, setMetering] = useState(false)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [reopened] = useState(!!conversationId) // 있던 대화를 엶. 불러와야 품목을 앎
@@ -317,9 +319,11 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {!!summary?.prNos.length && <span>{linkOf(summary)}</span>}
           <StageBar key={lineId} channel={channel} status={asking} prNo={staged} lineId={lineId} changes={turns + reads + holds + moves} onSignedOut={onSignedOut} />
           {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setAuditing(true)}>업무 기록</button>}
+          {channel === 'BUYER' && linked && lineId && <button type="button" className="btn btn-sec" onClick={() => setMetering(true)}>AI 사용량</button>}
         </header>
       )}
       {auditing && linked && lineId && <AuditPanel me={me} prNo={linked} lineId={lineId} onClose={() => setAuditing(false)} onSignedOut={onSignedOut} />}
+      {metering && linked && lineId && <UsagePanel prNo={linked} lineId={lineId} onClose={() => setMetering(false)} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <div className="hello"><span className="ai-mark" aria-hidden="true" /><h2>{me.displayName}님, 안녕하세요</h2></div>}
