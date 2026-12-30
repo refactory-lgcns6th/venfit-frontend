@@ -25,7 +25,10 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     name: v.vendorName ?? '업체명 없음',
     text: (removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중') + (v.needsBuyerReply ? ' · 답변 필요' : ''), // 메일을 거절해도 업체 상태는 그대로임
     draftId: draft?.draftId,
-    reinquiry: v.drafts.findLast((d) => d.kind === 'REINQUIRY_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED'),
+    followUps: Object.entries({ REINQUIRY_MAIL: '재문의', NEGOTIATION_MAIL: '협상' }).flatMap(([kind, what]) => {
+      const last = v.drafts.findLast((d) => d.kind === kind && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+      return last ? [{ draftId: last.draftId, what, unsent: !['EXECUTING', 'DONE'].includes(last.status) }] : []
+    }),
     rfqVendorId: v.rfqVendorId,
     needsReply: v.needsBuyerReply,
     unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
