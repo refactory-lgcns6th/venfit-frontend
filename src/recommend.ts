@@ -17,6 +17,7 @@ export type Vendor = {
 }
 type Source = { evidenceId: string; sourceUrl?: string | null; locator?: string | null; capturedAt?: string | null; snippet?: string | null; referenceDate?: string | null; checkedAt?: string | null }
 export type Evidence = {
+  vendorNameAtEvaluation?: string
   bizStatus: string | null
   bizStatusAsOf: string | null
   erpTradingStatus: string | null
@@ -24,7 +25,7 @@ export type Evidence = {
   itemMatch: { internalName: string; vendorRaw: string } | null
   specMatches: { specName: string; requested: string | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
   judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; appliesTo?: unknown; validUntil?: string | null; evidences: Source[] }[]
-  unknownItems: { criterionKey: string; reason: string; needed: string | null }[]
+  unknownItems: { criterionKey: string; reason: string; needed?: string }[]
 }
 export type Run = {
   evalRunId: string
@@ -152,6 +153,14 @@ const UNKNOWN: Record<string, string> = {
   SEARCH_ERROR: '찾는 중 오류가 남', CONFLICT: '자료끼리 내용이 다름', LIMIT_REACHED: '정해진 탐색 한도에 닿음', GRAPH_UNAVAILABLE: '스펙을 대조하지 못함',
 }
 
+const NEEDED = new Map([
+  ['company_name', '업체명'], ['business_no', '사업자등록번호'], ['business_status', '영업 상태'], ['headquarters_address', '본사 주소'], ['site_address', '사업장 주소'],
+  ['product_spec', '제품 규격'], ['supply_kind', '공급 형태'], ['manufacturing_process', '제조·가공 공정'], ['processable_material', '가공할 수 있는 소재'],
+  ['production_equipment_type', '생산설비 종류'], ['production_equipment_spec', '생산설비 사양'], ['inspection_equipment', '검사설비'],
+  ['management_certification', '경영시스템 인증'], ['product_certification', '제품 인증'],
+  ['revenue', '매출액'], ['operating_profit', '영업이익'], ['total_assets', '자산총계'], ['total_liabilities', '부채총계'], ['total_equity', '자본총계'],
+])
+
 // 조건 문구와 필수인지는 표를 만든 U-040에만 있음. 문구가 없으면 조건을 넣은 곳으로 구분함
 export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor, criteria: Run['criteria']) {
   const known = new Set(judgments.map((j) => j.criterionKey))
@@ -162,7 +171,7 @@ export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendo
       criterionKey: j.criterionKey,
       label: (criteria.find((c) => c.criterionKey === j.criterionKey)?.text || SOURCE[j.criterionSource] || '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
       verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
-      missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, unknown.needed && `필요한 것: ${unknown.needed}`].filter(Boolean).join(' · '),
+      missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, NEEDED.has(unknown.needed!) && `필요한 자료: ${NEEDED.get(unknown.needed!)}`].filter(Boolean).join(' · '),
     }
   })
 }
