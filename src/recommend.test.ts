@@ -156,11 +156,19 @@ test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 
   assert.match(stateOf(again({ status: 'EVALUATING' }))!.text, /다시 추천하고/)
 })
 
+test('정상 완료한 추천이 없으면 실패한 재추천의 조건이 아니라 등록 때의 조건을 보여 줌', () => {
+  const [base, mine] = [{ criterionKey: 'A', criterionSource: 'BASE', isRequired: false, text: '공급 역량' }, { criterionKey: 'B', criterionSource: 'BUYER_ADDED', isRequired: true, text: '방문 실사' }]
+  const shown = (change: Partial<Run>) => shownOf([run({ trigger: 'ADDED_CONDITION', criteria: [base, mine], ...change })])!.criteria
+  assert.deepEqual([shown({ status: 'FAILED' }), shown({ result: 'LOOKUP_FAILED' })], [[base], [base]])
+  assert.equal(shownOf([run({ trigger: 'ADDED_CONDITION', status: 'FAILED' })], run({ result: 'LOOKUP_FAILED' }))!.next, undefined) // 조회에 실패한 첫 추천은 보여 줄 앞 결과가 아님
+  assert.deepEqual([shown({ status: 'EVALUATING' }), shown({})], [[base, mine], [base, mine]]) // 진행 중이거나 정상 완료함
+})
+
 test('조건 문구를 받은 끝난 추천에서만 재추천할 수 있음', () => {
   const criteria = [{ criterionKey: 'A', criterionSource: 'BASE', isRequired: false, text: '공급 역량' }]
   assert.deepEqual([run({ criteria }), run({ criteria, result: 'NONE' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: true } })].map(rerunnable), [true, true, true])
-  assert.equal(rerunnable(run({ criteria, trigger: 'ADDED_CONDITION', status: 'FAILED' })), false) // 실패한 실행의 조건은 이어받지 않음
-  assert.deepEqual([run(), run({ criteria, status: 'EVALUATING' }), run({ criteria, result: 'LOOKUP_FAILED' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: false } })].map(rerunnable), [false, false, false, false])
+  assert.deepEqual([run({ criteria, status: 'FAILED' }), run({ criteria, status: 'STOPPED' }), run({ criteria, result: 'LOOKUP_FAILED' })].map(rerunnable), [true, true, true]) // 첫 추천부터 마치지 못함
+  assert.deepEqual([run(), run({ criteria, status: 'EVALUATING' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: false } })].map(rerunnable), [false, false, false])
   const found = { judgments: [{ criterionKey: 'A', criterionSource: 'BASE', verdict: 'MET', reason: null, evidences: [] }], unknownItems: [] } as unknown as Evidence
   assert.equal(judgmentsOf(found, vendor, criteria)[0].label, '공급 역량')
 })

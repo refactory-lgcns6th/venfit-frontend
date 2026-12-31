@@ -7,7 +7,7 @@ import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
 import { forget, RfqForm } from './RfqForm'
-import { choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
+import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { RunCompare } from './RunCompare'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
@@ -295,7 +295,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const mailLink = ({ vendorId, name, draftId }: (typeof sent)[number]) => draftId && <> <button type="button" className="link" aria-label={`${name} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId })}>메일 보기</button></>
   const askLink = ({ vendorId, name, followUps }: (typeof sent)[number]) => followUps.map((f) => <span key={f.what}> <button type="button" className="link" aria-label={`${name} ${f.what} 메일 보기`} aria-haspopup="dialog" onClick={() => setMail({ vendorId, name, draftId: f.draftId, what: f.what })}>{f.what} 메일 보기</button></span>)
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined, held)
-  const state = (closed && outcome?.wait) || (asking && outcome && !outcome.wait && run?.status !== 'DONE') ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
+  const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
@@ -374,7 +374,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !onTrack(more) && !hidden && <p className="err">{more.stuck.text}</p>}
-        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
         {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
         {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}
@@ -388,7 +388,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
       </>}
       {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} onStay={onStay} />}
-      {run?.criteria.some((c) => c.text) && <ConditionSection key={run.evalRunId} empNo={empNo} target={rerunPath} run={run} busy={busy} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
+      {run?.criteria.some((c) => c.text) && <ConditionSection key={`${run.evalRunId} ${broken(run)}`} /* 실패하면 조건이 등록 때로 돌아가 쓰던 글을 다시 읽음 */ empNo={empNo} target={rerunPath} run={run} busy={busy} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
       {/* 누른 뒤 버튼이 사라져도 초점이 카드에 남고, 표가 길어도 위부터 보이게 함 */}
       {(hidden ? hidden.again : failed || state?.wait || more.stuck?.recheck || dig.stuck?.recheck || rerun.stuck?.recheck || (working && !asking) || late || draft.stuck?.recheck || reinquiry.stuck?.recheck || unseen || rfqFailed) && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
       {mail && <MailPanel {...mail} empNo={empNo} readOnly={readOnly && mail.what !== '통지'} closed={mail.what === '통지' ? undefined : closed} onSent={reload} onRemove={pickable && !pending.length && sent.some((v) => v.vendorId === mail.vendorId && v.removable) ? () => {
