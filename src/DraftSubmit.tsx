@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { whenOf } from './conversations'
-import { nameOf, type Draft } from './draft'
+import { lackingOf, nameOf, type Draft } from './draft'
 import { keyFor } from './hold'
 import { WAITING } from './stages'
 import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, type Result } from './submit'
@@ -23,7 +23,7 @@ type Props = {
 export function DraftSubmit({ draft, outdated, locked, editing, result, onResult, onReload, onSaving, onStatus, onSignedOut }: Props) {
   const { purchaseRequestId, versionNo } = draft
   const [pressed, setPressed] = useState<number>() // 요청자가 버튼을 누를 때 보고 있던 버전
-  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
+  const [status, setStatus] = useState<{ text: string; error?: boolean; lacking?: string[] } | null>(null)
   const ask = useRef<HTMLDialogElement>(null) // 취소할지 묻는 창
   const id = useId()
   const keys = useRef(new Map<string, string>())
@@ -61,7 +61,8 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
           onResult(undefined)
           onStatus()
         }
-        setStatus({ text: failed?.message ?? '아직 등록되지 않았어요. 내용을 확인해 주세요.', error: true })
+        const lacking = failed?.code === 'MISSING_REQUIRED' ? lackingOf(next ?? draft, failed.details) : []
+        setStatus({ text: lacking.length ? '등록에 필요한 내용이 빠졌거나 확인되지 않았어요. 아래 내용을 말씀해 주세요.' : failed?.message ?? '아직 등록되지 않았어요. 내용을 확인해 주세요.', error: true, lacking: lacking.length ? lacking : undefined })
       }
     } catch {
       onSignedOut() // 로그인이 끝난 오류만 여기로 옴
@@ -89,7 +90,10 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
         </>}
         {!status && unknown && <p><b>등록 상태를 확인하지 못했어요.</b></p>}
         {changed && (!status || status.error) && <p className="err">초안이 바뀌었어요. 내용을 다시 확인하고 등록해 주세요.</p>}
-        {status && !(status.error && (changed || ENDED[state])) && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+        {status && !(status.error && (changed || ENDED[state] || (status.lacking && pressed !== versionNo))) && <>
+          <p className={status.error ? 'err' : 'note'}>{status.text}</p>
+          {status.lacking?.map((t) => <p key={t} className="note">{t}</p>)}
+        </>}
         {outdated && <p className="err">최신 내용을 불러오지 못했어요. 위 내용은 예전 것일 수 있어요.</p>}
       </div>
       {outdated && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus(); void onReload() }}>다시 불러오기</button>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, upToDate, type Draft } from './draft.ts'
+import { lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -82,4 +82,11 @@ test('되물은 항목은 아직 부족한 것만 남기고, 최신 초안을 �
   assert.deepEqual(stillMissing({ ...draft, lines: [{ ...draft.lines[0], missingFields: [], needsReconfirm: ['requestedQty'] }] }, 'a', asked), ['requestedQty'])
   assert.deepEqual(stillMissing(draft, '삭제한 품목', asked), [])
   assert.deepEqual(stillMissing(undefined, 'a', asked), asked)
+})
+
+test('등록이 거절되면 품목마다 빠진 항목의 이름을 보여 주고, 모르는 품목과 항목은 뺌', () => {
+  const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'READY' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 1, status: 'CONFIRM_WAIT', lines: [{ ...line, lineNo: 1, purchaseRequestLineId: 'a' }, { ...line, lineNo: 2, purchaseRequestLineId: 'b' }] }
+  assert.deepEqual(lackingOf(draft, [{ field: 'specs', lineId: 'a' }, { field: 'erpItemCode', lineId: 'a' }, { field: 'newField', lineId: 'b' }, { field: 'specs', lineId: '삭제한 품목' }, { field: 'confirmedVersionNo' }]), ['1. 볼트: 규격, 품목코드'])
+  assert.deepEqual(lackingOf(draft, []), [])
 })
