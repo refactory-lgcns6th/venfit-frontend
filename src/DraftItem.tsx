@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
-import { amount, editOf, editable, missingOf, nameOf, resultOf, rowsOf, specsOf, type Draft, type DraftEdit, type DraftLine, type Edit } from './draft'
+import { amount, editOf, editable, missingOf, nameOf, resultOf, rowsOf, specsOf, unsureOf, type Draft, type DraftEdit, type DraftLine, type Edit } from './draft'
 import { caughtUp, closedFrom, standingOf } from './submit'
 import { useResult } from './useResult'
 
@@ -65,7 +65,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
       const now = next.lines.find((l) => l.purchaseRequestLineId === lineId)
       // 등록됐거나 ERP에서 삭제된 건은 여기서 지운 것이 아니라 그쪽에서 빠진 것임
       if (!now && !['REGISTERED', 'DELETED'].includes(next.status)) return onRemoved(body ? `${name}: 그사이 초안에서 삭제돼 저장하지 못했어요.` : `${name}: 초안에서 삭제했어요.`)
-      if (now && body && !Object.keys(editOf(now, typed).body ?? body).length) return done()
+      if (now && body && !Object.keys(editOf(now, body).body ?? body).length) return done() // 바꾸지 않고 확인만 한 값도 있어 손댄 칸이 아니라 보낸 값과 비교함
       if (!standingOf(next, false).open) {
         onEdit()
         setStatus(null)
@@ -119,6 +119,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
             {field('requestedQty', '수량', { inputMode: 'decimal', autoFocus: pressed.current })}
             {field('requestedUom', '단위', {})}
             {field('requestedDeliveryDate', '희망 입고일', { type: 'date', min: '2000-01-01', max: '9999-12-31' })}
+            {!!unsureOf(line).length && <p className="note">확인이 필요한 항목({missingOf(unsureOf(line))})은 바꾸지 않고 저장해도 확인한 것으로 처리해요.</p>}
             <p className="note">품목이나 규격은 채팅으로 말씀해 주세요.{only && ' 품목이 하나뿐이면 지우는 대신 돌아가서 초안을 취소해 주세요.'}</p>
             <button type="submit" className="btn btn-pri" disabled={locked || outdated}>저장</button>
             <button type="button" className="btn btn-sec" disabled={locked} onClick={back}>돌아가기</button>
