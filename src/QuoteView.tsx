@@ -78,6 +78,7 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, c
           <div className="reply" key={q.quoteId}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
+            {q.conversionFailure && <p>{q.conversionFailure.message}</p>}
             {waiting(q) && <p className="note">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 창을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onSignedOut={onSignedOut} />}
             {isRead(q) && <dl>{rowsOf(q, seoulNow().slice(0, 10)).map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <span key={i}>{n}</span>)}</dd></div>)}</dl>}
