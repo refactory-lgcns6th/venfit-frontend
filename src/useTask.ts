@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { statusOf } from './task'
 
 type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string; callsLeft?: number; takenAt?: number }
-export type Stuck = { text: string; recheck?: true; lost?: true; paused?: true } // lost면 이미 접수됐을 수도 있음. paused면 담당자가 보류해 재개를 기다림
+export type Stuck = { text: string; recheck?: true; lost?: true; paused?: true; taken?: true } // lost면 이미 접수됐을 수도 있음. paused면 담당자가 보류해 재개를 기다림. taken이면 다른 작업이 이어받아 결과를 기다림
 type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
   halted: string // 끝까지 하지 못함
@@ -52,12 +52,15 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
         const status = await statusOf(() => api('GET', `/operations/${encodeURIComponent(task.taskRunId!)}`, { signal: signal() }), isHeld)
         if (stop.signal.aborted) return
         if (status === 'DONE') return end(task.about)
-        if (status === 'HELD') return setStuck({ text: '업무를 보류해서 멈췄어요. 재개하면 이어서 진행돼요.', recheck: true, paused: true, about: task.about })
+        if (status === 'HELD') {
+          task.takenAt = undefined // 재개하면 또 새 작업이 이어받음
+          return setStuck({ text: '업무를 보류해서 멈췄어요. 재개하면 이어서 진행돼요.', recheck: true, paused: true, about: task.about })
+        }
         if (status === 'TAKEN' && hasResult) {
           if (await hasResult(task.about)) return stop.signal.aborted ? undefined : end(task.about)
           if (stop.signal.aborted) return
           task.takenAt ??= Date.now()
-          if (Date.now() - task.takenAt < TAKEN_LIMIT) return setStuck({ text: `${unsure} 15분이 지난 뒤에도 나오지 않으면 다시 요청할 수 있어요.`, recheck: true, about: task.about })
+          if (Date.now() - task.takenAt < TAKEN_LIMIT) return setStuck({ text: `${unsure} 15분이 지난 뒤에도 나오지 않으면 다시 요청할 수 있어요.`, recheck: true, taken: true, about: task.about })
         }
         if (status !== 'PENDING' && status !== 'RUNNING') {
           setStuck({ ...status === 'TAKEN' && !hasResult ? { text: unsure, recheck: true } : { text: halted }, about: task.about })

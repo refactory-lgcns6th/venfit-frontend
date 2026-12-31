@@ -237,7 +237,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const tasks = [more, dig, rerun, draft, reinquiry]
   const paused = tasks.some((t) => t.stuck?.paused)
   useEffect(() => { if (paused) reload() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
-  useEffect(() => { if (holding?.on === false) for (const t of tasks) if (t.stuck?.paused) t.recheck() }, [holding]) // 재개하면 이어서 확인함
+  useEffect(() => { for (const t of tasks) if (t.stuck?.taken || (t.stuck?.paused && holding?.on === false)) t.recheck() }, [holding]) // 재개했거나, 이어받은 작업의 결과가 표에 나왔을 수 있음
   const begin = () => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
