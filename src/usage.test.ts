@@ -23,6 +23,13 @@ test('쓴 양을 한도와 함께 보이고, 한도가 없거나 비용을 모�
   assert.deepEqual([b.reached, b.calls, b.tokens, b.cost], [undefined, '1회', '15', '확인 안 됨'])
 })
 
+test('한도를 정하지 않았으면 쓴 양만 보임', () => {
+  for (const limits of [null, {}]) {
+    const { total, searched, models: [a] } = usageOf({ ...usage, limits, metadataCalls: [{ purchaseRequestLineId: 'l1', used: 2, limit: null }] }, 'l1')
+    assert.deepEqual([total, searched, a.calls, a.tokens, a.cost], ['$0.50', '2회', '1,200회', '34,210', '$0.0042'])
+  }
+})
+
 test('다른 품목의 조사 횟수는 쓰지 않고, 모르는 중단 사유도 멈춘 것은 알림', () => {
   assert.equal(usageOf(usage, 'l2').searched, undefined)
   assert.equal(usageOf({ ...usage, stopReason: 'NEW' }, 'l1').stop, 'AI 작업이 멈춰 있어요.')

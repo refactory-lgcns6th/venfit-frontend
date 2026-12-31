@@ -5,8 +5,8 @@ type Limit = { calls: number; tokens: number; costUsd: string }
 export type Usage = {
   perModel: { modelId: string; callCount: number; inputTokens: number; outputTokens: number; costUsd: string | number | null; limitReachedAt?: string | null }[]
   totalCostUsd: string | number | null
-  limits: { perModel: Partial<Record<string, Limit>>; totalCostUsd: string }
-  metadataCalls: { purchaseRequestLineId: string; used: number; limit: number }[]
+  limits: { perModel?: Partial<Record<string, Limit>>; totalCostUsd?: string } | null // 한도를 정하지 않은 고객사는 비어 있음
+  metadataCalls: { purchaseRequestLineId: string; used: number; limit: number | null }[]
   stopped: boolean
   stopReason?: string | null
 }
@@ -31,10 +31,10 @@ export function usageOf({ perModel, totalCostUsd, limits, metadataCalls, stopped
   const searched = metadataCalls.find((m) => m.purchaseRequestLineId === lineId)
   return {
     stop: stopped ? STOP[stopReason!] ?? 'AI 작업이 멈춰 있어요.' : undefined,
-    total: withLimit(usd(totalCostUsd), usd(limits.totalCostUsd)),
-    searched: searched && withLimit(`${searched.used}회`, `${searched.limit}회`),
+    total: withLimit(usd(totalCostUsd), limits?.totalCostUsd && usd(limits.totalCostUsd)),
+    searched: searched && withLimit(`${searched.used}회`, searched.limit == null ? undefined : `${searched.limit}회`),
     models: perModel.map((m) => {
-      const limit = limits.perModel[m.modelId]
+      const limit = limits?.perModel?.[m.modelId]
       return {
         id: m.modelId,
         reached: m.limitReachedAt ? `${receivedOf(m.limitReachedAt)}에 한도에 닿음` : undefined,

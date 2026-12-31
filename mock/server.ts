@@ -1551,12 +1551,13 @@ createServer(async (req, res) => {
     if (n === undefined || !(me.roles as string[]).includes('BUYER')) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
     const none = n % 5 === 0 // 추천이 시작되기 전
     const over = n % 5 === 1
+    const unset = n % 5 === 3 // 한도를 정하지 않은 고객사
     const model = (modelId: string, callCount: number, inputTokens: number, outputTokens: number, costUsd: string, more = {}) => ({ modelId, callCount, inputTokens, outputTokens, costUsd, ...more })
     return json(200, { data: {
       perModel: none ? [] : [model('claude-haiku-5-5', 42, 118400, 9230, '0.1646'), model('claude-sonnet-5-6', over ? 60 : 18, 96100, 12050, '0.4691', over && { limitReachedAt: '2026-12-29T05:20:00Z' })],
       totalCostUsd: none ? '0' : '0.6337',
-      limits: { perModel: { 'claude-haiku-5-5': { calls: 200, tokens: 600000, costUsd: '1.00' }, 'claude-sonnet-5-6': { calls: 60, tokens: 400000, costUsd: '2.00' } }, totalCostUsd: '3.00', recommendationTimeSec: 900, concurrentCalls: 3, maxInputTokensPerCall: 16000, metadataCalls: 3, maxMailSendsPerType: 3, maxModelRetries: 2 },
-      metadataCalls: [{ purchaseRequestLineId: `line-${1000 + n}`, used: none ? 0 : over ? 3 : 1, limit: 3 }],
+      limits: unset ? null : { perModel: { 'claude-haiku-5-5': { calls: 200, tokens: 600000, costUsd: '1.00' }, 'claude-sonnet-5-6': { calls: 60, tokens: 400000, costUsd: '2.00' } }, totalCostUsd: '3.00', recommendationTimeSec: 900, concurrentCalls: 3, maxInputTokensPerCall: 16000, metadataCalls: 3, maxMailSendsPerType: 3, maxModelRetries: 2 },
+      metadataCalls: [{ purchaseRequestLineId: `line-${1000 + n}`, used: none ? 0 : over ? 3 : 1, limit: unset ? null : 3 }],
       stopped: over, ...(over && { stopReason: 'MODEL_CALL_LIMIT' }),
     } })
   }
