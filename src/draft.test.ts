@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPicked, lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -11,6 +11,13 @@ test('품목이 같은 행도 번호로 구분하고, 품목명을 모르면 원
   assert.equal(nameOf({ lineNo: 2, rawText: '밸브 10개', itemName: '밸브' }), '2. 밸브')
   assert.equal(nameOf({ lineNo: 3, rawText: '밸브 10개', itemName: null }), '3. 밸브 10개')
   assert.equal(nameOf(undefined), undefined)
+})
+
+test('고른 뒤 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음', () => {
+  const line = { lineStatus: 'READY', erpItemCode: 'V-1', needsReconfirm: ['requestedQty'] }
+  assert.deepEqual([isPicked(line, 'V-1'), isPicked(line, 'V-2'), isPicked(line)], [true, false, false])
+  assert.equal(isPicked({ ...line, needsReconfirm: ['erpItemCode'] }, 'V-1'), false)
+  assert.equal(isPicked({ lineStatus: 'ITEM_UNREGISTERED', erpItemCode: null }), true)
 })
 
 test('고른 뒤 보류와 미등록을 등록 수량과 구분함', () => {
@@ -51,6 +58,13 @@ test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래�
   assert.equal(upToDate(next, 3), next)
   // 버전 2를 못 읽은 채 1을 들고 있던 경우
   assert.equal(upToDate(saveLine({ ...draft, versionNo: 1 }, 2, 'a', saved), 3), undefined)
+})
+
+test('품목을 고르면 품목코드만 남은 답에서 빼고, 수량을 고친 응답의 재확인은 그대로 둠', () => {
+  const line = { purchaseRequestLineId: 'a', lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: 'V-1', lineStatus: 'NEEDS_ANSWER', missingFields: ['erpItemCode', 'requestedDeliveryDate'], needsReconfirm: ['specs', 'erpItemCode'] }
+  const after = (saved: object) => { const { missingFields, needsReconfirm } = saveLine({ purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [line] }, 2, 'a', { versionNo: 3, line: saved }).lines[0]; return [missingFields, needsReconfirm] }
+  assert.deepEqual(after({ erpItemCode: 'V-1', lineStatus: 'NEEDS_ANSWER' }), [['requestedDeliveryDate'], ['specs']])
+  assert.deepEqual(after({ requestedQty: '7.000', missingFields: [], needsReconfirm: ['erpItemCode'] }), [[], ['erpItemCode']])
 })
 
 test('삭제한 품목만 초안에서 뺌', () => {

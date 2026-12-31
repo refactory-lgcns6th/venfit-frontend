@@ -27,17 +27,18 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
   const name = nameOf(line)!
   const mine = editing?.lineId === lineId
   const typed = mine ? editing.typed : {}
-  const [status, setStatus] = useState<{ text: string; error?: boolean; busy?: boolean; wrong?: keyof Edit } | null>(null)
+  const [status, setStatus] = useState<{ text: string; error?: boolean; busy?: boolean; wrong?: keyof Edit; again?: string[] } | null>(null)
   const { box, live } = useResult(!status?.busy && !status?.wrong && status)
   const pressed = useRef(false) // 초안이 갱신돼 카드가 새로 그려질 때는 채팅 입력창의 초점을 빼앗지 않음
   const ask = useRef<HTMLDialogElement>(null) // 삭제할지 묻는 창
   const id = useId()
   const shown = { ...editable(line), ...typed }
   const only = draft.lines.length === 1
+  const again = missingOf(status?.again?.filter((f) => line.needsReconfirm?.includes(f)) ?? []) // 품목을 다시 고르면 빠짐
 
   const done = (fields: string[] = []) => {
     onEdit()
-    setStatus({ text: `고친 내용을 저장했어요.${missingOf(fields) && ` 다시 확인해 주세요: ${missingOf(fields)}`}` })
+    setStatus({ text: '고친 내용을 저장했어요.', again: fields })
   }
 
   // body가 없으면 삭제
@@ -127,7 +128,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
             {!only && <button type="button" className="btn btn-sec" disabled={locked || outdated} onClick={() => ask.current!.showModal()}>품목 삭제</button>}
           </form>
         )}
-        <div ref={live} role="status">{status && (open || outdated) && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}</div>
+        <div ref={live} role="status">{status && (open || outdated) && <p className={status.error ? 'err' : 'note'}>{status.text}{again && ` 다시 확인해 주세요: ${again}`}</p>}</div>
         <dialog ref={ask} aria-labelledby={id}>
           <h2 id={id}>이 품목을 삭제할까요?</h2>
           <p>{[name, specsOf(line.specs), amount(line.requestedQty, line.requestedUom)].filter(Boolean).join(' · ')}</p>

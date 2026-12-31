@@ -62,6 +62,10 @@ export function specsOf(specs: unknown): string {
 
 export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
 
+// 고른 대로 저장돼 있는지. itemCode가 없으면 미등록. 고른 뒤 내용이 바뀌어 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음
+export const isPicked = (line: Pick<DraftLine, 'lineStatus' | 'erpItemCode' | 'needsReconfirm'>, itemCode?: string) =>
+  itemCode ? line.erpItemCode === itemCode && !line.needsReconfirm?.includes('erpItemCode') : line.lineStatus === 'ITEM_UNREGISTERED'
+
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
   const asked = amount(line.requestedQty, line.requestedUom)
@@ -80,10 +84,11 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
 // 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음
 export const upToDate = (draft: Draft | undefined, versionNo: number) => draft && draft.versionNo >= versionNo ? draft : undefined
 
-// 저장 응답(U-011, U-014)을 초안에 합침. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
+// 저장 응답(U-011, U-014)을 초안에 합침. U-014는 남은 답을 돌려주지 않아, 방금 정한 품목코드만 여기서 뺌. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
 export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line?: Partial<DraftLine> }): Draft {
   if (draft.versionNo !== before) return draft
-  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, holdReason: null, ...line } : []) }
+  const rest = (fields?: string[]) => fields?.filter((f) => f !== 'erpItemCode')
+  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, holdReason: null, missingFields: rest(l.missingFields), needsReconfirm: rest(l.needsReconfirm), ...line } : []) }
 }
 
 export type Edit = { requestedQty: string; requestedUom: string; requestedDeliveryDate: string }
