@@ -11,6 +11,7 @@ import { useDownload } from './useDownload'
 
 // 같은 업체의 회신끼리 나누는 상태
 export type Shared = {
+  aimed?: string // 처음에 펼쳐 보일 견적
   reinquiry?: Reinquiry // 다시 물을 수 있는 회신에만 있음
   quotedAt?: string // 견적이 든 회신을 가장 늦게 받은 시각
   fixes: number // 늘면 펼쳐 둔 견적을 모두 다시 읽음
@@ -23,13 +24,15 @@ type Props = Shared & { empNo: string; quoteIds: string[]; late: boolean; label:
 const REREAD = 5000
 
 // 회신에 든 견적판(U-070). 상태가 바뀔 수 있어 펼칠 때마다, 그리고 어느 견적이든 값을 고칠 때마다 읽음
-export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, closed, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
-  const [open, setOpen] = useState(false)
+export function QuoteView({ empNo, aimed, reinquiry, quoteIds, late, label, readOnly, closed, fixes, unsettled, onUnsettled, onFixed, onChanged, onSignedOut }: Props) {
+  const [open, setOpen] = useState(!!aimed && quoteIds.includes(aimed))
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [saved, setSaved] = useState<string>() // 방금 고친 값의 안내
   const toggle = useRef<HTMLButtonElement>(null)
+  const spot = useRef<HTMLDivElement>(null)
+  const landed = useRef(false) // 다시 읽을 때는 보던 자리를 옮기지 않음
   const waiting = (q: Quote) => !closed && isReading(q) // 끝난 업무의 견적은 더 읽지 않음
 
   useEffect(() => {
@@ -56,6 +59,13 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, c
     return () => { stop.abort(); clearTimeout(timer) }
   }, [open, tries, fixes, closed])
 
+  useEffect(() => {
+    if (landed.current || !spot.current) return
+    landed.current = true
+    spot.current.scrollIntoView()
+    spot.current.focus({ preventScroll: true })
+  }, [quotes])
+
   const reread = (text: string, settled?: true) => {
     toggle.current?.focus() // 다시 읽는 동안 칸이 사라짐. 저장하는 동안 창을 닫았으면 없음
     setSaved(text)
@@ -75,7 +85,7 @@ export function QuoteView({ empNo, reinquiry, quoteIds, late, label, readOnly, c
       {open && quotes?.map((q) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (
-          <div className="reply" key={q.quoteId}>
+          <div className="reply" key={q.quoteId} {...(q.quoteId === aimed && { ref: spot, tabIndex: -1 })}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
             {q.conversionFailure && <p>{q.conversionFailure.message}</p>}

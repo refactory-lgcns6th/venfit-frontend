@@ -285,15 +285,21 @@ const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
-type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[]; quoteId?: string; draftId?: string } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
 const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
 const alerts: Alert[] = []
 const streams = new Set<ServerResponse>()
 const alertMode = process.env.MOCK_ALERTS
+const push = (alert: Omit<Alert, 'notificationId' | 'readAt'>) => {
+  alerts.unshift({ notificationId: randomUUID(), readAt: null, ...alert })
+  for (const s of streams) s.write(`event: ${alert.kind}\ndata: {}\n\n`)
+}
+// E-07, E-10. n은 PR 번호 끝자리
+const notifyResult = (n: number, kind: string, message: string, target: { quoteId: string } | { draftId: string }) =>
+  push({ kind, message, targetRef: { purchaseRequestLineIds: [`line-${n}`], ...target }, purchaseRequestId: `pr-${n}`, createdAt: new Date().toISOString() })
 const notify = (at: number) => {
   const [kind, message, i] = kinds[alerts.length % kinds.length]
-  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: i === undefined ? null : { purchaseRequestLineIds: [registered[i].lines[0].purchaseRequestLineId] }, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
-  for (const s of streams) s.write(`event: ${kind}\ndata: {}\n\n`)
+  push({ kind, message, targetRef: i === undefined ? null : { purchaseRequestLineIds: [registered[i].lines[0].purchaseRequestLineId] }, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString() })
 }
 if (!alertMode) for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
 
@@ -1102,6 +1108,7 @@ createServer(async (req, res) => {
     const unlisted = selectionReason.includes('등록') ? receipts.splice(0, 1).map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'ERP_UNREGISTERED' })) : []
     sentToErp.set(`erp-${n}`, { draftId: `erp-${n}`, status, approvedBy: me.empNo, approvedAt: selectedAt, firstExecutedAt: selectedAt, completedAt: status === 'DONE' ? selectedAt : null, receipts, excluded: [...unlisted, ...review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' }))] })
     transfers.set(key, { draftId: `erp-${n}`, selectedAt, status })
+    if (status !== 'DONE') notifyResult(n, 'HUMAN_REVIEW', 'ERP 전송 결과를 확인해 주세요.', { draftId: `erp-${n}` })
     return json(202, { data: transfers.get(key) })
   }
 
@@ -1362,6 +1369,8 @@ createServer(async (req, res) => {
     }
     q.missingFields = [!q.itemMatch.matched && 'itemMatch', !q.quotedQty && 'quotedQty', !q.uom && 'uom', !q.finalAmount && 'finalAmount', !q.deliveryDate && !q.leadTimeDays && 'delivery', !q.deliveryDate && q.leadTimeDays && !q.leadTimeBasis && 'leadTimeBasis'].filter(Boolean)
     q.status = q.missingFields.length || Number(q.quotedQty) !== 100 || q.uom !== 'EA' ? 'INCOMPLETE' : 'VALID'
+    const valid = q.status === 'VALID'
+    notifyResult(q.rfqVendorId === 'rv-3' ? 1025 : 1002, valid ? 'REPLY_STATUS' : 'HUMAN_REVIEW', valid ? '견적 검증이 완료되었습니다.' : '견적을 확인해 주세요.', { quoteId: fixing })
     return json(200, { data: { quoteId: fixing, fieldStatus: q.fieldStatus, missingFields: q.missingFields, status: q.status } })
   }
 
@@ -1570,6 +1579,8 @@ createServer(async (req, res) => {
     await wait(200)
     const asOf = new Date().toISOString()
     if (detail[1]) {
+      const n = Number(detail[1].match(/^pr-(\d+)$/)?.[1])
+      if (n) return json(200, { data: { purchaseRequestId: detail[1], erpPrNo: `PR-2026-${n}`, status: 'REGISTERED', lines: [{ purchaseRequestLineId: `line-${n}`, lineNo: 1, erpItemCode: null, itemName: '육각볼트' }], asOf } })
       const found = registered.find((r) => r.purchaseRequestId === detail[1] && me.roles.length)
       return found ? json(200, { data: { ...found, asOf } }) : fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
     }
