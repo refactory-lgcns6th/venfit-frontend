@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, upToDate, type Draft } from './draft.ts'
+import { lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -82,4 +82,28 @@ test('되물은 항목은 아직 부족한 것만 남기고, 최신 초안을 �
   assert.deepEqual(stillMissing({ ...draft, lines: [{ ...draft.lines[0], missingFields: [], needsReconfirm: ['requestedQty'] }] }, 'a', asked), ['requestedQty'])
   assert.deepEqual(stillMissing(draft, '삭제한 품목', asked), [])
   assert.deepEqual(stillMissing(undefined, 'a', asked), asked)
+})
+
+test('등록이 거절되면 품목마다 빠진 항목의 이름을 보여 주고, 모르는 품목과 항목은 뺌', () => {
+  const line = { rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'READY' }
+  const draft: Draft = { purchaseRequestId: 'p', versionNo: 1, status: 'CONFIRM_WAIT', lines: [{ ...line, lineNo: 1, purchaseRequestLineId: 'a' }, { ...line, lineNo: 2, purchaseRequestLineId: 'b' }] }
+  assert.deepEqual(lackingOf(draft, [{ field: 'specs', lineId: 'a' }, { field: 'erpItemCode', lineId: 'a' }, { field: 'newField', lineId: 'b' }, { field: 'specs', lineId: '삭제한 품목' }, { field: 'confirmedVersionNo' }]), ['1. 볼트: 규격, 품목코드'])
+  assert.deepEqual(lackingOf(draft, []), [])
+})
+
+test('다시 확인해야 하는 항목은 바꾸지 않아도 담고, 비어 있거나 고칠 수 없는 항목은 담지 않음', () => {
+  const line = { requestedQty: '100.000', requestedUom: 'EA', requestedDeliveryDate: null, needsReconfirm: ['requestedQty', 'requestedDeliveryDate', 'erpItemCode'] }
+  assert.deepEqual(unsureOf(line), ['requestedQty'])
+  assert.deepEqual(editOf(line, {}), { body: { requestedQty: '100.000' } })
+  assert.deepEqual(editOf(line, { requestedUom: 'BOX' }), { body: { requestedQty: '100.000', requestedUom: 'BOX' } })
+  assert.deepEqual(editOf(line, { requestedQty: '' }), { wrong: 'requestedQty' })
+  assert.deepEqual(editOf({ ...line, requestedDeliveryDate: '2027-01-15' }, {}), { body: { requestedQty: '100.000', requestedDeliveryDate: '2027-01-15' } })
+})
+
+test('보낸 값과 비교하면 이미 저장된 것과 그사이 바뀐 것을 구분함', () => {
+  const sent = { requestedQty: '100.000' }
+  const line = { requestedQty: '100.000', requestedUom: 'EA', requestedDeliveryDate: null, needsReconfirm: [] as string[] }
+  assert.deepEqual(editOf(line, sent), { body: {} }) // 저장됐는데 응답만 못 받음
+  assert.deepEqual(editOf({ ...line, needsReconfirm: ['requestedQty'] }, sent), { body: sent }) // 아직 확인되지 않음
+  assert.deepEqual(editOf({ ...line, requestedQty: '200.000' }, sent), { body: sent }) // 다른 창에서 수량을 바꿈
 })

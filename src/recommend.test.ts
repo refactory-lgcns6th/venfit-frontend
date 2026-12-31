@@ -64,12 +64,13 @@ test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 �
 })
 
 test('미확인 조건은 판정 목록에 없어도 사유와 함께 나오고 필수 조건을 표시함', () => {
-  const found = { judgments: [{ criterionKey: 'A', criterionSource: 'PR_EXTRA', verdict: 'UNKNOWN', reason: '판단하지 않음', evidences: [] }], unknownItems: [{ criterionKey: 'A', reason: 'CONFLICT', needed: '최신 인증서' }, { criterionKey: 'B', reason: 'NO_RESULT', needed: null }] } as unknown as Evidence
-  const [a, b] = judgmentsOf(found, { ...vendor, judgments: [judge('UNKNOWN', 'A', true)] }, [])
+  const found = { judgments: [{ criterionKey: 'A', criterionSource: 'PR_EXTRA', verdict: 'UNKNOWN', reason: '판단하지 않음', evidences: [] }], unknownItems: [{ criterionKey: 'A', reason: 'CONFLICT', needed: 'product_certification' }, { criterionKey: 'B', reason: 'NO_RESULT' }, { criterionKey: 'C', reason: 'NO_RESULT', needed: 'new_code' }] } as unknown as Evidence
+  const [a, b, c] = judgmentsOf(found, { ...vendor, judgments: [judge('UNKNOWN', 'A', true)] }, [])
   assert.equal(a.label, '이번 요청 조건 · 필수')
-  assert.equal(a.missing, '자료끼리 내용이 다름 · 필요한 것: 최신 인증서')
+  assert.equal(a.missing, '자료끼리 내용이 다름 · 필요한 자료: 제품 인증')
   assert.equal(b.result, '미확인')
   assert.equal(b.missing, '찾아봤지만 자료가 없음')
+  assert.equal(c.missing, '찾아봤지만 자료가 없음') // 모르는 항목 코드는 보여 주지 않음
 })
 
 test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
@@ -142,6 +143,12 @@ test('조사 횟수를 다 쓰면 이유를 알리고, 응답을 못 받으면 �
   assert.ok(digRefusedOf({ code: 'NETWORK', message: '' }).lost)
 })
 
+test('보류한 품목은 진행 중이라고 하지 않고, 끝난 결과의 안내는 바꾸지 않음', () => {
+  for (const r of [run({ status: 'EVALUATING' }), run({ status: 'COLLECTING', trigger: 'EVIDENCE_REQUEST' }), run({ status: 'EVALUATING', trigger: 'ADDED_CONDITION' })]) assert.match(stateOf(r, true)!.text, /^보류 중이에요\. 재개하면/)
+  assert.deepEqual(stateOf(run({ status: 'FAILED' }), true), stateOf(run({ status: 'FAILED' })))
+  assert.equal(stateOf(run(), true), undefined)
+})
+
 test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 줌', () => {
   const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger: 'ADDED_CONDITION', result: null, vendors: [], ...change })
   assert.deepEqual(shownOf([again({ status: 'EVALUATING' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: false })
@@ -150,11 +157,19 @@ test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 
   assert.match(stateOf(again({ status: 'EVALUATING' }))!.text, /다시 추천하고/)
 })
 
+test('정상 완료한 추천이 없으면 실패한 재추천의 조건이 아니라 등록 때의 조건을 보여 줌', () => {
+  const [base, mine] = [{ criterionKey: 'A', criterionSource: 'BASE', isRequired: false, text: '공급 역량' }, { criterionKey: 'B', criterionSource: 'BUYER_ADDED', isRequired: true, text: '방문 실사' }]
+  const shown = (change: Partial<Run>) => shownOf([run({ trigger: 'ADDED_CONDITION', criteria: [base, mine], ...change })])!.criteria
+  assert.deepEqual([shown({ status: 'FAILED' }), shown({ result: 'LOOKUP_FAILED' })], [[base], [base]])
+  assert.equal(shownOf([run({ trigger: 'ADDED_CONDITION', status: 'FAILED' })], run({ result: 'LOOKUP_FAILED' }))!.next, undefined) // 조회에 실패한 첫 추천은 보여 줄 앞 결과가 아님
+  assert.deepEqual([shown({ status: 'EVALUATING' }), shown({})], [[base, mine], [base, mine]]) // 진행 중이거나 정상 완료함
+})
+
 test('조건 문구를 받은 끝난 추천에서만 재추천할 수 있음', () => {
   const criteria = [{ criterionKey: 'A', criterionSource: 'BASE', isRequired: false, text: '공급 역량' }]
   assert.deepEqual([run({ criteria }), run({ criteria, result: 'NONE' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: true } })].map(rerunnable), [true, true, true])
-  assert.equal(rerunnable(run({ criteria, trigger: 'ADDED_CONDITION', status: 'FAILED' })), false) // 실패한 실행의 조건은 이어받지 않음
-  assert.deepEqual([run(), run({ criteria, status: 'EVALUATING' }), run({ criteria, result: 'LOOKUP_FAILED' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: false } })].map(rerunnable), [false, false, false, false])
+  assert.deepEqual([run({ criteria, status: 'FAILED' }), run({ criteria, status: 'STOPPED' }), run({ criteria, result: 'LOOKUP_FAILED' })].map(rerunnable), [true, true, true]) // 첫 추천부터 마치지 못함
+  assert.deepEqual([run(), run({ criteria, status: 'EVALUATING' }), run({ criteria, next: { by: 'ADDED_CONDITION', stopped: false } })].map(rerunnable), [false, false, false])
   const found = { judgments: [{ criterionKey: 'A', criterionSource: 'BASE', verdict: 'MET', reason: null, evidences: [] }], unknownItems: [] } as unknown as Evidence
   assert.equal(judgmentsOf(found, vendor, criteria)[0].label, '공급 역량')
 })
@@ -179,6 +194,6 @@ test('앞선 추천과 비교해 달라진 조건과 업체의 앞뒤 순위를 
   const c = (criterionKey: string, text?: string) => ({ criterionKey, criterionSource: 'BUYER_ADDED', isRequired: false, text })
   const v = (vendorId: number, rank: number) => ({ ...vendor, vendorId, rank })
   const { added, removed, vendors } = changesOf(run({ criteria: [c('A', '가'), c('B', '나')], vendors: [v(1, 1), v(2, 2)] }), run({ criteria: [c('A', '가'), c('C', '다'), c('D')], vendors: [v(2, 1), v(3, 2)] }))
-  assert.deepEqual([added, removed].map((l) => l.map((x) => x.text)), [['다'], ['나']]) // 문구가 없는 조건은 이름을 말할 수 없음
+  assert.deepEqual([added, removed].map((l) => l.map((x) => x.name)), [['다', '담당자가 추가한 조건'], ['나']]) // 문구가 없어도 달라진 것은 알림
   assert.deepEqual(vendors.map((x) => [x.vendorId, x.before?.rank, x.now?.rank]), [[2, 2, 1], [3, undefined, 2], [1, 1, undefined]])
 })

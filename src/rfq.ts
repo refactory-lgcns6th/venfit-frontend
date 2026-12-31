@@ -38,6 +38,12 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
   }
 })
 
+// 업체마다 그 종류의 메일 초안을 다 썼는지. 쓰는 동안에는 초안이 없거나 WRITING임
+export const written = (rfq: Rfq | null, kind: string, ids: (number | string)[]) => ids.every((id) => {
+  const last = rfq?.vendors.find((v) => v.vendorId === id || v.rfqVendorId === id)?.drafts.findLast((d) => d.kind === kind && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+  return !!last && last.status !== 'WRITING'
+})
+
 export const repliedTo = (rfq: Rfq | null, rfqVendorId: string) => rfq && { ...rfq, vendors: rfq.vendors.map((v) => v.rfqVendorId === rfqVendorId ? { ...v, needsBuyerReply: false } : v) }
 
 // 한 곳이라도 보냈으면 구매 조건을 바꿀 수 없음

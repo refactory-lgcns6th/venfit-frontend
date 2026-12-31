@@ -17,6 +17,7 @@ export type Vendor = {
 }
 type Source = { evidenceId: string; sourceUrl?: string | null; locator?: string | null; capturedAt?: string | null; snippet?: string | null; referenceDate?: string | null; checkedAt?: string | null }
 export type Evidence = {
+  vendorNameAtEvaluation?: string
   bizStatus: string | null
   bizStatusAsOf: string | null
   erpTradingStatus: string | null
@@ -24,7 +25,7 @@ export type Evidence = {
   itemMatch: { internalName: string; vendorRaw: string } | null
   specMatches: { specName: string; requested: string | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
   judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; appliesTo?: unknown; validUntil?: string | null; evidences: Source[] }[]
-  unknownItems: { criterionKey: string; reason: string; needed: string | null }[]
+  unknownItems: { criterionKey: string; reason: string; needed?: string }[]
 }
 export type Run = {
   evalRunId: string
@@ -56,44 +57,51 @@ const SPEC = { VERIFIED: '모두 일치', PARTIAL: '일부 일치', NOT_MATCHED:
 export const DIG = 'EVIDENCE_REQUEST'
 export const RERUN = 'ADDED_CONDITION'
 // 담당자가 요청해 새로 평가하는 일
-export const WORK: Record<string, { running: string; halted: string; done: string }> = {
-  [DIG]: { running: '확인 안 된 조건을 조사하고 있어요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.', done: '조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.' },
-  [RERUN]: { running: '바꾼 조건으로 다시 추천하고 있어요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.', done: '바꾼 조건으로 다시 추천했어요. 바뀐 추천 결과를 확인해 주세요.' },
+export const WORK: Record<string, { running: string; held: string; halted: string; done: string }> = {
+  [DIG]: { running: '확인 안 된 조건을 조사하고 있어요.', held: '보류 중이에요. 재개하면 확인 안 된 조건을 이어서 조사해요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.', done: '조사를 마쳤어요. 바뀐 추천 결과를 확인해 주세요.' },
+  [RERUN]: { running: '바꾼 조건으로 다시 추천하고 있어요.', held: '보류 중이에요. 재개하면 바꾼 조건으로 이어서 추천해요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.', done: '바꾼 조건으로 다시 추천했어요. 바뀐 추천 결과를 확인해 주세요.' },
 }
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
+const normal = (run: Run) => run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' // 정상 완료함
+
+// 끝났지만 정상 완료하지 못함
+export const broken = (run: Run) => ended(run) && !normal(run)
+
 // 새로 평가한 결과를 보고 있음
-export const renewed = (run: Run) => run.trigger in WORK && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && !run.next
+export const renewed = (run: Run) => run.trigger in WORK && normal(run) && !run.next
 
 // 근거 조사와 재추천은 새 실행이라, 끝나기 전이나 마치지 못했을 때는 앞 추천을 그대로 보여 줌. 응답에 앞 실행이 없으면 보던 것을 씀
 export function shownOf(runs: Run[], now?: Run | null): Run | null {
   const latest = runs[0] ?? null
   if (!latest || !(latest.trigger in WORK) || renewed(latest)) return latest
-  const before = runs.slice(1).find((r) => r.status === 'DONE') ?? (now?.status === 'DONE' ? now : undefined)
-  return before ? { ...before, next: { by: latest.trigger, stopped: ended(latest) } } : latest
+  const before = runs.slice(1).find(normal) ?? (now && normal(now) ? now : undefined)
+  if (before) return { ...before, next: { by: latest.trigger, stopped: ended(latest) } }
+  // 정상 완료한 추천이 없으면 등록 때의 조건에서 다시 시작함. 뺄 수 있는 것은 담당자가 추가한 조건뿐이라, 실패한 실행에서 그것만 빼면 등록 때의 조건임
+  return broken(latest) ? { ...latest, criteria: latest.criteria.filter((c) => c.criterionSource !== 'BUYER_ADDED') } : latest
 }
 
 // 추천이 0곳이어도 조사할 수 있음. 후보가 아예 없으면 조사할 업체가 없음
 export const diggable = (run: Run) => run.next?.stopped !== false && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
-// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
-export const rerunnable = (run: Run) => run.next?.stopped !== false && run.status === 'DONE' && run.result !== 'LOOKUP_FAILED' && run.criteria.some((c) => c.text)
+// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 없으면 등록 때의 조건에서 시작함. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
+export const rerunnable = (run: Run) => run.next?.stopped !== false && ended(run) && run.criteria.some((c) => c.text)
 
-// 앞선 추천과 달라진 조건과 업체. 지금 표의 순서대로 놓고, 지금 없는 업체는 뒤에 둠
+// 앞선 추천과 달라진 조건과 업체. 문구가 없는 조건은 넣은 곳으로 부름. 지금 표의 순서대로 놓고, 지금 없는 업체는 뒤에 둠
 export function changesOf(before: Run, now: Run) {
-  const only = (a: Run, b: Run) => a.criteria.filter((c) => c.text && !b.criteria.some((x) => x.criterionKey === c.criterionKey))
+  const only = (a: Run, b: Run) => a.criteria.filter((c) => !b.criteria.some((x) => x.criterionKey === c.criterionKey)).map((c) => ({ ...c, name: c.text || SOURCE[c.criterionSource] || '조건' }))
   const find = (run: Run, id: number) => run.vendors.find((v) => v.vendorId === id)
   const all = [...now.vendors, ...before.vendors.filter((v) => !find(now, v.vendorId))]
   return { added: only(now, before), removed: only(before, now), vendors: all.map(({ vendorId, vendorName }) => ({ vendorId, vendorName, before: find(before, vendorId), now: find(now, vendorId) })) }
 }
 
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
-export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
+export function stateOf(run?: Run, onHold = false): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
-  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger].running, wait: true }
+  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger][onHold ? 'held' : 'running'], wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
-  if (run.status !== 'DONE') return { text: '업체를 찾고 있어요.', wait: true }
+  if (run.status !== 'DONE') return { text: onHold ? '보류 중이에요. 재개하면 이어서 업체를 찾아요.' : '업체를 찾고 있어요.', wait: true }
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
@@ -145,6 +153,14 @@ const UNKNOWN: Record<string, string> = {
   SEARCH_ERROR: '찾는 중 오류가 남', CONFLICT: '자료끼리 내용이 다름', LIMIT_REACHED: '정해진 탐색 한도에 닿음', GRAPH_UNAVAILABLE: '스펙을 대조하지 못함',
 }
 
+const NEEDED = new Map([
+  ['company_name', '업체명'], ['business_no', '사업자등록번호'], ['business_status', '영업 상태'], ['headquarters_address', '본사 주소'], ['site_address', '사업장 주소'],
+  ['product_spec', '제품 규격'], ['supply_kind', '공급 형태'], ['manufacturing_process', '제조·가공 공정'], ['processable_material', '가공할 수 있는 소재'],
+  ['production_equipment_type', '생산설비 종류'], ['production_equipment_spec', '생산설비 사양'], ['inspection_equipment', '검사설비'],
+  ['management_certification', '경영시스템 인증'], ['product_certification', '제품 인증'],
+  ['revenue', '매출액'], ['operating_profit', '영업이익'], ['total_assets', '자산총계'], ['total_liabilities', '부채총계'], ['total_equity', '자본총계'],
+])
+
 // 조건 문구와 필수인지는 표를 만든 U-040에만 있음. 문구가 없으면 조건을 넣은 곳으로 구분함
 export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor, criteria: Run['criteria']) {
   const known = new Set(judgments.map((j) => j.criterionKey))
@@ -155,7 +171,7 @@ export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendo
       criterionKey: j.criterionKey,
       label: (criteria.find((c) => c.criterionKey === j.criterionKey)?.text || SOURCE[j.criterionSource] || '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
       verdict: j.verdict, result: VERDICT[j.verdict], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
-      missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, unknown.needed && `필요한 것: ${unknown.needed}`].filter(Boolean).join(' · '),
+      missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, NEEDED.has(unknown.needed!) && `필요한 자료: ${NEEDED.get(unknown.needed!)}`].filter(Boolean).join(' · '),
     }
   })
 }

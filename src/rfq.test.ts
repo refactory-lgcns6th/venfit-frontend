@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, quotedAny, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, type Rfq } from './rfq.ts'
+import { bodyOf, earliestDay, extendable, noticeRefusedOf, noticesOf, quotedAny, reinquiryRefusedOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, needsBuyerReply: false, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -14,6 +14,14 @@ test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 �
 test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
   const rejected = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'd1', kind: 'RFQ_MAIL', status: 'WRITING' }] }
   assert.deepEqual(underway(rfq(rejected, vendor(2, 'DRAFT_APPROVAL_WAIT'))).map((v) => [v.text, v.removable]), [['초안 수정 필요', true], ['초안 승인 대기', true]])
+})
+
+test('업체마다 초안을 다 써야 결과가 나온 것으로 봄', () => {
+  const v = (vendorId: number, ...drafts: [string, string][]) => ({ ...vendor(vendorId, 'DRAFT_APPROVAL_WAIT'), drafts: drafts.map(([kind, status], i) => ({ draftId: `d${i}`, kind, status })) })
+  const now = rfq(v(1, ['RFQ_MAIL', 'APPROVAL_WAIT']), v(2, ['RFQ_MAIL', 'DONE'], ['REINQUIRY_MAIL', 'DONE'], ['REINQUIRY_MAIL', 'WRITING']), v(3, ['RFQ_MAIL', 'CLOSED']))
+  assert.deepEqual([[1], [1, 2], [1, 3], [1, 4]].map((ids) => written(now, 'RFQ_MAIL', ids)), [true, true, false, false])
+  assert.equal(written(now, 'REINQUIRY_MAIL', ['rv2']), false) // 앞서 보낸 재문의를 새 결과로 보지 않음
+  assert.equal(written(null, 'RFQ_MAIL', [1]), false)
 })
 
 test('다시 고른 업체는 닫힌 초안이 아니라 새 초안을 엶', () => {

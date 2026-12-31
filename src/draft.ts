@@ -15,6 +15,12 @@ export const nameOf = (line?: Pick<DraftLine, 'lineNo' | 'rawText' | 'itemName'>
 // 이름을 모르는 항목은 답변 문장이 묻고 있으므로 영문 필드명을 드러내지 않음
 export const missingOf = (fields: string[]) => fields.map((f) => FIELD[f]).filter(Boolean).join(', ')
 
+// 등록이 거절된 품목과 빠진 항목(U-017의 error.details)
+export const lackingOf = (draft: Draft, details: unknown[]) => draft.lines.flatMap((l) => {
+  const fields = missingOf((details as { field: string; lineId?: string }[]).filter((d) => d.lineId === l.purchaseRequestLineId).map((d) => d.field))
+  return fields ? [`${nameOf(l)}: ${fields}`] : []
+})
+
 // 값이 없는 항목과 값은 있지만 다시 확인해야 하는 항목. 두 목록은 겹치지 않음
 const unsettled = (line: Pick<DraftLine, 'missingFields' | 'needsReconfirm'>) => [...line.missingFields ?? [], ...line.needsReconfirm ?? []]
 
@@ -93,14 +99,21 @@ export function qtyOf(text: string) {
   return n || Number(part) ? `${n}.${part.padEnd(3, '0')}` : undefined
 }
 
-// 적은 것 중 지금 초안과 다른 항목만 담음. 비웠거나 잘못 적은 항목이 있으면 그 이름을 돌려줌
-export function editOf(line: Pick<DraftLine, keyof Edit>, typed: Partial<Edit>): { body?: Partial<Edit>; wrong?: keyof Edit } {
+// 고치는 칸 중 값이 있고 다시 확인해야 하는 것
+export function unsureOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>) {
   const now = editable(line)
+  return (Object.keys(now) as (keyof Edit)[]).filter((name) => now[name] && line.needsReconfirm?.includes(name))
+}
+
+// 지금 초안과 다른 항목과, 그대로여도 다시 확인해야 하는 항목을 담음. 비웠거나 잘못 적은 항목이 있으면 그 이름을 돌려줌
+export function editOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>, typed: Partial<Edit>): { body?: Partial<Edit>; wrong?: keyof Edit } {
+  const now = editable(line)
+  const unsure = unsureOf(line)
   const body: Partial<Edit> = {}
-  for (const [name, text] of Object.entries(typed) as [keyof Edit, string][]) {
+  for (const [name, text] of Object.entries({ ...now, ...typed }) as [keyof Edit, string][]) {
     const read = (v: string) => name === 'requestedQty' ? qtyOf(v) : v
     const value = text.trim()
-    if (value === now[name] || (read(value) && read(value) === read(now[name]))) continue
+    if (!unsure.includes(name) && (value === now[name] || (read(value) && read(value) === read(now[name])))) continue
     if (!read(value)) return { wrong: name }
     body[name] = read(value)
   }
