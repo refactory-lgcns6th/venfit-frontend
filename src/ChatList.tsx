@@ -16,7 +16,7 @@ export const follow = (go: () => void) => (e: MouseEvent) => {
 type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
-  turns: number // 답변이 끝날 때마다 늘어남
+  turns: number // 답변이 끝나거나 초안을 등록·취소할 때마다 늘어남
   onInfo: (conversationId: string, info: ConversationSummary | null) => void // 보고 있는 대화의 정보. null이면 불러오지 못함
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
