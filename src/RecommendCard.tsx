@@ -434,6 +434,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
       {transferId && <TransferPanel lineId={lineId} draftId={transferId} held={!!held} onClose={() => {
         setTransferId(undefined)
         reload()
+        if (document.activeElement === document.body) box.current!.focus({ preventScroll: true }) // 읽기 전용 대화에는 돌아갈 입력창이 없음
       }} onSignedOut={onSignedOut} />}
       {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {
         setExtending(false)
