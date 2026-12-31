@@ -1481,16 +1481,19 @@ createServer(async (req, res) => {
       else {
         const recount = 'requestedQty' in change || 'requestedUom' in change
         Object.assign(line, change, { missingFields: line.missingFields.filter((f) => !(f in change)), needsReconfirm: line.needsReconfirm.filter((f) => !(f in change)) })
-        // 단위가 EA가 아니면 환산 근거가 없는 것으로 봄
-        if (recount && line.erpItemCode) Object.assign(line, line.requestedUom === 'EA' ? { lineStatus: 'READY', holdReason: undefined, erpQty: line.requestedQty, erpUom: 'EA' } : { lineStatus: 'QTY_HOLD', holdReason: 'CONVERSION_UNKNOWN', erpQty: null, erpUom: null })
+        // 품목을 다시 골라야 새 수량으로 환산함
+        if (recount && line.erpItemCode) Object.assign(line, { lineStatus: 'NEEDS_ANSWER', holdReason: undefined, erpQty: null, erpUom: null, needsReconfirm: [...line.needsReconfirm.filter((f) => f !== 'erpItemCode'), 'erpItemCode'] })
       }
       settle()
       if (draft.edit === '저장 유실') { draft.edit = undefined; return res.destroy() }
       return json(200, { data: { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo, ...(req.method === 'PATCH' && { line, needsReconfirm: line.needsReconfirm }) } })
     }
-    Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', holdReason: undefined, erpQty: undefined } : line.hold ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', holdReason: 'CONVERSION_UNKNOWN', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: line.missingFields.length || line.needsReconfirm.length ? 'NEEDS_ANSWER' : 'READY', holdReason: undefined, erpQty: line.requestedQty, erpUom: 'EA' })
+    line.needsReconfirm = line.needsReconfirm.filter((f) => f !== 'erpItemCode')
+    // 단위가 EA가 아니면 환산 근거가 없는 것으로 봄
+    Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', holdReason: undefined, erpQty: undefined } : line.hold || line.requestedUom !== 'EA' ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', holdReason: 'CONVERSION_UNKNOWN', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: line.missingFields.length || line.needsReconfirm.length ? 'NEEDS_ANSWER' : 'READY', holdReason: undefined, erpQty: line.requestedQty, erpUom: 'EA' })
     settle()
-    return json(200, { data: { versionNo: draft.versionNo, line } })
+    const { erpItemCode, lineStatus, erpQty, erpUom, holdReason } = line
+    return json(200, { data: { versionNo: draft.versionNo, line: { erpItemCode, lineStatus, ...(erpQty && { erpQty, erpUom }), holdReason } } })
   }
 
   const alert = url.pathname.match(/^\/api\/v1\/notifications(?:\/(stream)|\/([^/]+)\/read)?$/)

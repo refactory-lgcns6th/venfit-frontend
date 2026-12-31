@@ -60,6 +60,13 @@ test('저장한 품목은 바로 앞 버전에만 합치고, 그 뒤로 오래�
   assert.equal(upToDate(saveLine({ ...draft, versionNo: 1 }, 2, 'a', saved), 3), undefined)
 })
 
+test('품목을 고르면 품목코드만 남은 답에서 빼고, 수량을 고친 응답의 재확인은 그대로 둠', () => {
+  const line = { purchaseRequestLineId: 'a', lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: 'V-1', lineStatus: 'NEEDS_ANSWER', missingFields: ['erpItemCode', 'requestedDeliveryDate'], needsReconfirm: ['specs', 'erpItemCode'] }
+  const after = (saved: object) => { const { missingFields, needsReconfirm } = saveLine({ purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [line] }, 2, 'a', { versionNo: 3, line: saved }).lines[0]; return [missingFields, needsReconfirm] }
+  assert.deepEqual(after({ erpItemCode: 'V-1', lineStatus: 'NEEDS_ANSWER' }), [['requestedDeliveryDate'], ['specs']])
+  assert.deepEqual(after({ requestedQty: '7.000', missingFields: [], needsReconfirm: ['erpItemCode'] }), [[], ['erpItemCode']])
+})
+
 test('삭제한 품목만 초안에서 뺌', () => {
   const line = { lineNo: 1, rawText: '볼트', itemName: '볼트', erpItemCode: null, lineStatus: 'READY' }
   const draft: Draft = { purchaseRequestId: 'p', versionNo: 2, status: 'CONFIRM_WAIT', lines: [{ ...line, purchaseRequestLineId: 'a' }, { ...line, purchaseRequestLineId: 'b' }] }
