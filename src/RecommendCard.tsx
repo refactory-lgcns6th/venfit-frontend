@@ -363,7 +363,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!waiting && <p>{waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.</p>}
         {unseen && !hidden && <p>만든 초안이 아직 표에 나오지 않았어요.</p>}
         {draft.stuck && !onTrack(draft) && !hidden && <p className="err">{draft.stuck.text}</p>}
-        {reinquiry.stuck && !hidden && <p className="err">{sent.find((v) => v.rfqVendorId === reinquiry.stuck!.about)?.name ?? '업체'}: {reinquiry.stuck.text}</p>}
+        {reinquiry.stuck && !hidden && <p className={reinquiry.stuck.paused ? undefined : 'err'}>{sent.find((v) => v.rfqVendorId === reinquiry.stuck!.about)?.name ?? '업체'}: {reinquiry.stuck.text}</p>}
         {rfqFailed && !hidden && <p className="err">견적요청 상태를 불러오지 못했어요.{pickable && !!chosen.length && ' 확인한 뒤에 초안을 만들 수 있어요.'}</p>}
       </div>
       {run?.isFallbackModel && !!run.vendors.length && <p className="note">대체 모델이 만든 결과예요. {blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}</p>}
@@ -402,7 +402,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         setMail(undefined)
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}
-      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, recheck: () => { reinquiry.recheck(); reload() }, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
+      {replies && <ReplyPanel {...replies} empNo={empNo} reinquiry={{ ...reinquiry, recheck: () => { reinquiry.recheck(); reload() }, held, made: asked, unsent: sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.followUps.some((f) => f.what === '재문의' && f.unsent)) }} needsReply={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.needsReply)} unsure={sent.some((v) => v.rfqVendorId === replies.rfqVendorId && v.unsure)} readOnly={readOnly} closed={!!closed} onAnswered={() => markReplied(replies.rfqVendorId)} onLinked={reload} onClose={() => {
         setReplies(undefined)
         reload() // 그사이 온 회신과 견적이 표에도 나오게 함
         if (!document.activeElement?.matches('.recommend .link')) box.current!.focus({ preventScroll: true })
