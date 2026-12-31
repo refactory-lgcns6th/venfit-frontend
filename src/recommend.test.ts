@@ -142,6 +142,12 @@ test('조사 횟수를 다 쓰면 이유를 알리고, 응답을 못 받으면 �
   assert.ok(digRefusedOf({ code: 'NETWORK', message: '' }).lost)
 })
 
+test('보류한 품목은 진행 중이라고 하지 않고, 끝난 결과의 안내는 바꾸지 않음', () => {
+  for (const r of [run({ status: 'EVALUATING' }), run({ status: 'COLLECTING', trigger: 'EVIDENCE_REQUEST' }), run({ status: 'EVALUATING', trigger: 'ADDED_CONDITION' })]) assert.match(stateOf(r, true)!.text, /^보류 중이에요\. 재개하면/)
+  assert.deepEqual(stateOf(run({ status: 'FAILED' }), true), stateOf(run({ status: 'FAILED' })))
+  assert.equal(stateOf(run(), true), undefined)
+})
+
 test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 줌', () => {
   const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger: 'ADDED_CONDITION', result: null, vendors: [], ...change })
   assert.deepEqual(shownOf([again({ status: 'EVALUATING' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: false })
