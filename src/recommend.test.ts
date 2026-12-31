@@ -143,6 +143,14 @@ test('조사 횟수를 다 쓰면 이유를 알리고, 응답을 못 받으면 �
   assert.ok(digRefusedOf({ code: 'NETWORK', message: '' }).lost)
 })
 
+test('이미 조사 중이면 다시 확인하게 하고, 보류 중이면 재개한 뒤 요청하게 함', () => {
+  const busy = digRefusedOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })
+  assert.deepEqual([busy.recheck, busy.lost], [true, undefined])
+  const held = digRefusedOf({ code: 'BUYER_HOLD', message: '' })
+  assert.match(held.text, /재개한 뒤/)
+  assert.equal(held.recheck, undefined)
+})
+
 test('보류한 품목은 진행 중이라고 하지 않고, 끝난 결과의 안내는 바꾸지 않음', () => {
   for (const r of [run({ status: 'EVALUATING' }), run({ status: 'COLLECTING', trigger: 'EVIDENCE_REQUEST' }), run({ status: 'EVALUATING', trigger: 'ADDED_CONDITION' })]) assert.match(stateOf(r, true)!.text, /^보류 중이에요\. 재개하면/)
   assert.deepEqual(stateOf(run({ status: 'FAILED' }), true), stateOf(run({ status: 'FAILED' })))
