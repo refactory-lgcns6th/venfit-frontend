@@ -37,10 +37,11 @@ type Props = {
   turns: number
   onCreated: (conversationId: string) => void
   onTurnEnd: () => void
+  onDraftEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -369,7 +370,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                 })}
                 {l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => setSeen((all) => ({ ...all, [d]: now }))} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onDraftEnd() }} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
                 {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) setHolds((n) => n + 1) }} onSignedOut={onSignedOut} />)}

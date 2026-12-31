@@ -3,7 +3,7 @@ import type { Rfq } from './rfq'
 
 export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE' | 'PR' }
 
-// 명세에 type과 target의 값이 없어 에이전트와 맞추기 전까지 이 모양만 받음. 다른 안내는 답변 문장으로 충분함
+// 명세(U-002)에 정한 모양만 받음. 다른 안내는 답변 문장으로 충분함
 export const isHold = (a: { type?: unknown; target?: unknown; scope?: unknown }): a is HoldAction =>
   (a.type === 'HOLD' || a.type === 'RESUME') && typeof a.target === 'string' && (a.scope === 'LINE' || a.scope === 'PR')
 
