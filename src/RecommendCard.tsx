@@ -259,7 +259,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     begin()
     setFound(undefined)
     setFresh(undefined)
-    dig.recheck()
+    if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 다시 추천해도 조사 횟수는 돌아오지 않음
     rerun.start(body, true)
   }
   const recheck = () => {
