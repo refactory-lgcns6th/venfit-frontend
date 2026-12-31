@@ -58,6 +58,7 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
       await api('POST', path, { body: request, idempotencyKey: keyFor(keys, about) })
       keys.delete(about) // 다음 결정은 새 요청임
       write('')
+      onChanged()
       if (action === 'SEARCH_MORE') {
         box.current?.close() // 저장하는 동안 창을 닫았을 수 있음
         return onSearchMore!()
@@ -65,7 +66,6 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
       setResult({ text: extending ? `${chosen.length}곳의 회신 기한을 늘렸어요. 업체에는 따로 알려 주세요.` : '받은 견적으로 진행하기로 했어요. 이 창을 닫고 견적 비교하기를 눌러 주세요.' })
       setPicked([])
       setDay('')
-      onChanged()
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
