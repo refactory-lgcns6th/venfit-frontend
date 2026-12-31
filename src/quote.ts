@@ -9,6 +9,7 @@ export type Quote = {
   versionNo: number
   relation: string
   convertStatus: string
+  conversionFailure?: { code: string; message: string } | null // 지금 고른 PDF를 변환하지 못했을 때만 옴
   status: string
   isLatest: boolean
   isFirstValid: boolean
