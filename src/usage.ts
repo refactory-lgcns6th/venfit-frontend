@@ -1,12 +1,12 @@
 import { receivedOf } from './reply.ts'
 
-type Limit = { calls: number; tokens: number; costUsd: string }
+type Limit = { calls?: number | null; tokens?: number | null; costUsd?: string | null }
 // U-112. 이 화면에서 쓰는 값. 금액은 달러임
 export type Usage = {
   perModel: { modelId: string; callCount: number; inputTokens: number; outputTokens: number; costUsd: string | number | null; limitReachedAt?: string | null }[]
   totalCostUsd: string | number | null
-  limits: { perModel: Partial<Record<string, Limit>>; totalCostUsd: string }
-  metadataCalls: { purchaseRequestLineId: string; used: number; limit: number }[]
+  limits: { perModel?: Partial<Record<string, Limit>>; totalCostUsd?: string | null } | null // 설정을 그대로 보내므로 전부나 일부가 비어 있을 수 있음
+  metadataCalls: { purchaseRequestLineId: string; used: number; limit: number | null }[]
   stopped: boolean
   stopReason?: string | null
 }
@@ -25,23 +25,24 @@ const STOP: Record<string, string> = {
 
 const usd = (v: string | number | null) => v == null ? '확인 안 됨' : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` // 한 번 쓰는 비용이 1센트보다 작음
 const count = (n: number) => n.toLocaleString('ko-KR')
-const withLimit = (used: string, limit?: string) => limit ? `${used} / 한도 ${limit}` : used
+const times = (n: number) => `${count(n)}회`
+const withLimit = <T,>(show: (v: T) => string, used: T, limit?: NonNullable<T> | null) => limit == null ? show(used) : `${show(used)} / 한도 ${show(limit)}`
 
 export function usageOf({ perModel, totalCostUsd, limits, metadataCalls, stopped, stopReason }: Usage, lineId: string) {
   const searched = metadataCalls.find((m) => m.purchaseRequestLineId === lineId)
   return {
     stop: stopped ? STOP[stopReason!] ?? 'AI 작업이 멈춰 있어요.' : undefined,
-    total: withLimit(usd(totalCostUsd), usd(limits.totalCostUsd)),
-    searched: searched && withLimit(`${searched.used}회`, `${searched.limit}회`),
+    total: withLimit(usd, totalCostUsd, limits?.totalCostUsd),
+    searched: searched && withLimit(times, searched.used, searched.limit),
     models: perModel.map((m) => {
-      const limit = limits.perModel[m.modelId]
+      const limit = limits?.perModel?.[m.modelId]
       return {
         id: m.modelId,
         reached: m.limitReachedAt ? `${receivedOf(m.limitReachedAt)}에 한도에 닿음` : undefined,
-        calls: withLimit(`${count(m.callCount)}회`, limit && `${count(limit.calls)}회`),
-        tokens: withLimit(count(m.inputTokens + m.outputTokens), limit && count(limit.tokens)), // 한도는 입력과 출력을 더한 값에 걸림
+        calls: withLimit(times, m.callCount, limit?.calls),
+        tokens: withLimit(count, m.inputTokens + m.outputTokens, limit?.tokens), // 한도는 입력과 출력을 더한 값에 걸림
         split: `입력 ${count(m.inputTokens)} · 출력 ${count(m.outputTokens)}`,
-        cost: withLimit(usd(m.costUsd), limit && usd(limit.costUsd)),
+        cost: withLimit(usd, m.costUsd, limit?.costUsd),
       }
     }),
   }
