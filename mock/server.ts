@@ -36,7 +36,7 @@ let questionDone: string | undefined // 업체 질문에 답변했다고 표시�
 type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
 const summaries = new Map<string, Summary>()
 const paused = new Set<string>()
-type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; needsReconfirm: string[]; holdReason?: string; hold: boolean; specs?: unknown; requestedDeliveryDate?: string | null }
+type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; needsReconfirm: string[]; holdReason?: string; conversionEvidence?: unknown; specs?: unknown; requestedDeliveryDate?: string | null }
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; similar?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const holds = new Map<string, { body: string; data: unknown }>() // Idempotency-Key → 처음 결과
 const deletedTargets = new Set<string>()
@@ -365,13 +365,13 @@ createServer(async (req, res) => {
       const result = text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
       if (result || /빠진|초안/.test(text)) {
         if (drafts.get(id)?.status === 'CANCELLED') drafts.delete(id)
-        const draft: Draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: `${itemName} 200개`, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], needsReconfirm: [], hold: false, specs: { category: ['볼트'], specList: i ? [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }] : [{ specName: '호칭', unit: null, categorical: 'M8' }, { specName: '길이', unit: 'mm', value: 30 }] }, requestedDeliveryDate: null })) }
+        const draft: Draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: `${itemName} 200개`, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], needsReconfirm: [], specs: { category: ['볼트'], specList: i ? [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }] : [{ specName: '호칭', unit: null, categorical: 'M8' }, { specName: '길이', unit: 'mm', value: 30 }] }, requestedDeliveryDate: null })) }
         drafts.set(id, draft)
         draft.versionNo += 1
-        for (const l of draft.lines) l.hold = text.includes('환산')
         if (text.includes('빠진')) for (const l of draft.lines) l.missingFields = ['requestedQty', 'requestedDeliveryDate']
         if (text.includes('재확인')) { draft.status = 'ANSWER_WAIT'; for (const l of draft.lines) l.needsReconfirm = ['requestedQty', 'requestedUom'].filter((f) => !l.missingFields.includes(f)) }
         if (text.includes('완성')) { draft.status = 'CONFIRM_WAIT'; for (const [i, l] of draft.lines.entries()) Object.assign(l, { erpItemCode: `VDF-80${i + 1}`, lineStatus: 'READY', holdReason: undefined, missingFields: [], needsReconfirm: [], requestedDeliveryDate: '2027-01-15', requestedQty: i ? '10.000' : '200.000', requestedUom: i ? 'BOX' : 'EA', erpQty: '200.000', erpUom: 'EA' }) }
+        if (text.includes('환산')) for (const l of draft.lines) Object.assign(l, { requestedQty: '3.000', requestedUom: 'BOX', erpQty: undefined, erpUom: undefined })
         draft.stale = text.includes('늦은') ? 1 : 0
         draft.broken = text.includes('초안 실패')
         draft.submit = ['등록 지연', '등록 거절', '등록 금지', '등록 차단', '등록 누락', '응답 유실'].find((w) => text.includes(w))
@@ -419,7 +419,7 @@ createServer(async (req, res) => {
     await wait(300)
     const first = !asked.consent
     asked.consent ??= consent
-    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom'])], needsReconfirm: [], hold: false, specs: null, requestedDeliveryDate: null })) as Draft['lines'] })
+    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom'])], needsReconfirm: [], specs: null, requestedDeliveryDate: null })) as Draft['lines'] })
     if (first && asked.text.includes('동의 유실')) return res.destroy()
     const { purchaseRequestId, versionNo, lines, status: now } = asked.consent === 'AGREED' ? drafts.get(scope[1]!)! : { lines: [] } as Partial<Draft>
     return json(200, { data: { consent: asked.consent, purchaseRequestId, versionNo, lines, status: now } })
@@ -1465,7 +1465,7 @@ createServer(async (req, res) => {
     const line = draft.lines.find((l) => l.purchaseRequestLineId === pr[2])
     if (!(pr[3] ? ['POST'] : ['PATCH', 'DELETE']).includes(req.method!) || !line) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
-    const { itemCode, unregistered, candidatesChecked, ...change } = req.method === 'DELETE' ? {} as never : await readJson(req) as { itemCode?: string; unregistered?: true; candidatesChecked?: boolean } & Partial<Line>
+    const { itemCode, unregistered, candidatesChecked, manualConversion: manual, ...change } = req.method === 'DELETE' ? {} as never : await readJson(req) as { itemCode?: string; unregistered?: true; candidatesChecked?: boolean; manualConversion?: { quantityPerUnit: string; unit: string } } & Partial<Line>
     await wait(300)
     if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
     if (['SUBMITTING', 'RESULT_WAIT', 'REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('DRAFT_NOT_EDITABLE', '지금은 고칠 수 없는 구매요청입니다.')
@@ -1474,6 +1474,8 @@ createServer(async (req, res) => {
     if (draft.edit === '저장 오류') { draft.edit = undefined; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
     if (draft.edit === '저장 없음') { draft.edit = undefined; return fail('NOT_FOUND', '품목을 찾을 수 없습니다.') }
     if (pr[3] && (!itemCode === !unregistered || (candidatesChecked !== undefined && !unregistered))) return fail('VALIDATION_FAILED', '품목코드와 미등록 중 하나만 보내 주세요.')
+    // 가짜 품목의 주문 단위는 모두 EA임
+    if (manual && (unregistered || line.requestedUom === 'EA' || manual.unit !== 'EA' || !/^\d+\.\d{3}$/.test(manual.quantityPerUnit) || !Number(manual.quantityPerUnit))) return fail('VALIDATION_FAILED', '포장당 수량과 단위를 확인해 주세요.')
     if (unregistered && !candidatesChecked && draft.similar) return fail('ITEM_AMBIGUOUS', 'ERP에 비슷한 품목이 있습니다. 품목을 다시 선택해 주세요.')
     draft.versionNo += 1
     const settle = () => { draft.status = draft.lines.every((l) => l.erpItemCode && l.lineStatus !== 'QTY_HOLD' && !l.missingFields.length && !l.needsReconfirm.length) ? 'CONFIRM_WAIT' : 'ANSWER_WAIT' }
@@ -1483,18 +1485,25 @@ createServer(async (req, res) => {
         const recount = 'requestedQty' in change || 'requestedUom' in change
         Object.assign(line, change, { missingFields: line.missingFields.filter((f) => !(f in change)), needsReconfirm: line.needsReconfirm.filter((f) => !(f in change)) })
         // 품목을 다시 골라야 새 수량으로 환산함
-        if (recount && line.erpItemCode) Object.assign(line, { lineStatus: 'NEEDS_ANSWER', holdReason: undefined, erpQty: null, erpUom: null, needsReconfirm: [...line.needsReconfirm.filter((f) => f !== 'erpItemCode'), 'erpItemCode'] })
+        if (recount && line.erpItemCode) Object.assign(line, { lineStatus: 'NEEDS_ANSWER', holdReason: undefined, erpQty: null, erpUom: null, conversionEvidence: undefined, needsReconfirm: [...line.needsReconfirm.filter((f) => f !== 'erpItemCode'), 'erpItemCode'] })
       }
       settle()
       if (draft.edit === '저장 유실') { draft.edit = undefined; return res.destroy() }
       return json(200, { data: { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo, ...(req.method === 'PATCH' && { line, needsReconfirm: line.needsReconfirm }) } })
     }
     line.needsReconfirm = line.needsReconfirm.filter((f) => f !== 'erpItemCode')
-    // 단위가 EA가 아니면 환산 근거가 없는 것으로 봄
-    Object.assign(line, unregistered ? { erpItemCode: null, lineStatus: 'ITEM_UNREGISTERED', holdReason: undefined, erpQty: undefined } : line.hold || line.requestedUom !== 'EA' ? { erpItemCode: itemCode, lineStatus: 'QTY_HOLD', holdReason: 'CONVERSION_UNKNOWN', erpQty: undefined } : { erpItemCode: itemCode, lineStatus: line.missingFields.length || line.needsReconfirm.length ? 'NEEDS_ANSWER' : 'READY', holdReason: undefined, erpQty: line.requestedQty, erpUom: 'EA' })
+    // 단위가 EA가 아니면 포장당 수량을 받아야 환산함. 주문 수량은 정수만 받음
+    const total = Number(line.requestedQty) * Number(manual?.quantityPerUnit ?? 1)
+    const holdReason = unregistered ? undefined : line.requestedUom !== 'EA' && !manual ? 'CONVERSION_UNKNOWN' : Number.isInteger(total) ? undefined : 'INEXACT_CONVERSION'
+    const converted = !unregistered && !holdReason
+    Object.assign(line, {
+      erpItemCode: itemCode ?? null, holdReason, lineStatus: unregistered ? 'ITEM_UNREGISTERED' : holdReason ? 'QTY_HOLD' : line.missingFields.length || line.needsReconfirm.length ? 'NEEDS_ANSWER' : 'READY',
+      erpQty: converted ? total.toFixed(3) : undefined, erpUom: converted ? 'EA' : undefined,
+      conversionEvidence: converted ? { kind: manual ? 'REQUESTER_ANSWER' : 'ERP_PACK', itemCode, fromUnit: line.requestedUom, toUnit: 'EA', conversionFactor: manual?.quantityPerUnit ?? '1.000' } : undefined,
+    })
     settle()
-    const { erpItemCode, lineStatus, erpQty, erpUom, holdReason } = line
-    return json(200, { data: { versionNo: draft.versionNo, line: { erpItemCode, lineStatus, ...(erpQty && { erpQty, erpUom }), holdReason } } })
+    const { erpItemCode, lineStatus, erpQty, erpUom, conversionEvidence } = line
+    return json(200, { data: { versionNo: draft.versionNo, line: { erpItemCode, lineStatus, erpQty, erpUom, conversionEvidence, holdReason } } })
   }
 
   const alert = url.pathname.match(/^\/api\/v1\/notifications(?:\/(stream)|\/([^/]+)\/read)?$/)
