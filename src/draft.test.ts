@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -75,6 +75,15 @@ test('환산 근거가 없는 보류에만 포장당 수량을 받고, 적은 �
   assert.deepEqual(packOf({ quantityPerUnit: ' 1,200.5 ', unit: ' EA ' }), { pack: { quantityPerUnit: '1200.500', unit: 'EA' } })
   for (const quantityPerUnit of ['', '0', '-1', '1.2345', '백']) assert.deepEqual(packOf({ quantityPerUnit, unit: 'EA' }), { wrong: 'quantityPerUnit' }, quantityPerUnit)
   assert.deepEqual(packOf({ quantityPerUnit: '100', unit: ' ' }), { wrong: 'unit' })
+})
+
+test('적던 포장당 수량은 품목이나 요청 단위가 바뀌면 쓰지 않고, 손대지 않은 단위는 고른 품목을 따름', () => {
+  const line = { purchaseRequestLineId: 'a', erpItemCode: 'B-1', requestedUom: 'BOX' }, items = [{ itemCode: 'B-1', standardName: '볼트', spec: null, orderUnit: 'EA' }]
+  assert.equal(packKey({ ...line }), packKey(line))
+  for (const other of [{ purchaseRequestLineId: 'b' }, { erpItemCode: 'B-2' }, { requestedUom: 'PALLET' }]) assert.notEqual(packKey({ ...line, ...other }), packKey(line))
+  assert.deepEqual(packShown(line), { quantityPerUnit: '', unit: '' })
+  assert.deepEqual(packShown(line, { quantityPerUnit: '100' }, items), { quantityPerUnit: '100', unit: 'EA' })
+  assert.deepEqual(packShown(line, { unit: '' }, items), { quantityPerUnit: '', unit: '' })
 })
 
 test('ERP 포장 기준이나 다른 값으로 환산된 것은 적은 포장당 수량이 저장된 것으로 보지 않음', () => {

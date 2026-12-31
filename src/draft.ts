@@ -111,6 +111,13 @@ export function qtyOf(text: string) {
 
 export type Pack = { quantityPerUnit: string; unit: string } // 요청 단위 하나에 든 수량과 ERP 주문 단위
 
+// 적던 포장당 수량을 찾는 키. 품목이나 요청 단위가 바뀌면 적던 값이 맞지 않음
+export const packKey = (line: Pick<DraftLine, 'purchaseRequestLineId' | 'erpItemCode' | 'requestedUom'>) => JSON.stringify([line.purchaseRequestLineId, line.erpItemCode, line.requestedUom])
+
+// 칸에 보여 줄 값. 손대지 않은 단위는 방금 고른 품목의 ERP 주문 단위를 따르고, 새로고침한 뒤에는 알 수 없어 비움
+export const packShown = (line: Pick<DraftLine, 'erpItemCode'>, typed?: Partial<Pack>, items?: Item[]): Pack =>
+  ({ quantityPerUnit: '', unit: items?.find((i) => i.itemCode === line.erpItemCode)?.orderUnit ?? '', ...typed })
+
 // U-014에 보낼 포장당 수량. 비웠거나 잘못 적은 칸이 있으면 그 이름을 돌려줌
 export function packOf({ quantityPerUnit, unit }: Pack): { pack?: Pack; wrong?: keyof Pack } {
   const qty = qtyOf(quantityPerUnit.trim())

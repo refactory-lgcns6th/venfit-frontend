@@ -13,7 +13,7 @@ type Props = {
   edit?: DraftEdit
   onEdit: (edit?: DraftEdit) => void
   packOf: (line: Draft['lines'][number]) => Pack
-  onPack: (line: Draft['lines'][number], pack?: Pack) => void
+  onPack: (line: Draft['lines'][number], typed?: Partial<Pack>) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void

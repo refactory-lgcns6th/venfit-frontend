@@ -17,8 +17,8 @@ type Props = {
   locked: boolean // 답변을 받는 중이거나 저장하는 중
   editing?: DraftEdit
   onEdit: (edit?: DraftEdit) => void
-  pack: Pack // 적던 포장당 수량
-  onPack: (pack?: Pack) => void
+  pack: Pack // 칸에 보여 줄 포장당 수량
+  onPack: (typed?: Partial<Pack>) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onRemoved: (text: string) => void
@@ -94,6 +94,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
       if (code === 'DRAFT_NOT_EDITABLE') return setStatus({ text: 'ERP의 등록 결과가 확인되지 않아 지금은 고칠 수 없어요. 잠시 뒤 다시 해 주세요.', error: true })
       if (code === 'NOT_FOUND' && !caughtUp(next, draft)) return setStatus({ text: `품목을 찾을 수 없어 ${saving ? '저장' : '삭제'}하지 못했어요. 잠시 뒤 다시 해 주세요.`, error: true })
       if (!saving && next.lines.length === 1) return setStatus({ text: '하나 남은 품목이라 삭제하지 않았어요. 필요 없으면 돌아가서 초안을 취소해 주세요.', error: true })
+      if (now && answer && !packable(now)) return setStatus({ text: '그사이 초안이 바뀌었어요. 내용을 확인해 주세요.', error: true, at: next.versionNo }) // 적는 칸이 없어짐
       setStatus({ text: `그사이 초안이 바뀌었어요. 내용을 확인하고 다시 ${saving ? '저장' : '삭제'}해 주세요.`, error: true })
     } finally {
       onSaving(false)
@@ -126,7 +127,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
   const field = (name: keyof Edit | keyof Pack, label: string, props: React.ComponentProps<'input'>) => (
     <div>
       <label htmlFor={`${id}${name}`}>{label}</label>
-      <input id={`${id}${name}`} value={{ ...shown, ...pack }[name]} readOnly={locked} aria-invalid={status?.wrong === name} autoComplete="off" onChange={(e) => name in pack ? onPack({ ...pack, [name]: e.target.value }) : onEdit({ lineId, typed: { ...typed, [name]: e.target.value } })}
+      <input id={`${id}${name}`} value={{ ...shown, ...pack }[name]} readOnly={locked} aria-invalid={status?.wrong === name} autoComplete="off" onChange={(e) => name in pack ? onPack({ [name]: e.target.value }) : onEdit({ lineId, typed: { ...typed, [name]: e.target.value } })}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} {...props} />
     </div>
   )
