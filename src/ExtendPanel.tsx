@@ -9,6 +9,7 @@ type Action = 'EXTEND' | 'REVIEW_RECEIVED' | 'SEARCH_MORE'
 type Props = { empNo: string; rfq: Rfq; frozen: boolean; busy: boolean; onChanged: () => void; onSearchMore?: () => void; onClose: () => void; onSignedOut: () => void }
 
 const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 저장되게 화면 밖에 둠
+const saves = new Map<string, Promise<void>>() // 저장 중 다시 연 창도 같은 결과를 기다림
 
 const REFUSED: Record<string, string> = {
   INVALID_DUE_DATE: '새 회신 기한은 지금과 고른 업체의 기한보다 뒤여야 해요. 지금 기한을 확인해 주세요.',
@@ -50,18 +51,25 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
   }
   const save = async () => {
     const request = { action, rfqVendorIds: chosen.map((v) => v.rfqVendorId), ...(extending && { newDeadlineAt: endOf(day) }), reason: reason.trim() }
-    const about = path + JSON.stringify(request)
+    const about = empNo + path + JSON.stringify(request)
     setSaving(true)
     setResult(undefined)
     body.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
     try {
-      await api('POST', path, { body: request, idempotencyKey: keyFor(keys, about) })
-      keys.delete(about) // 다음 결정은 새 요청임
+      let pending = saves.get(about)
+      if (!pending) {
+        pending = api('POST', path, { body: request, idempotencyKey: keyFor(keys, about) }).then(() => {
+          keys.delete(about) // 성공한 뒤의 다음 결정은 새 요청임
+          onChanged()
+          if (action === 'SEARCH_MORE') onSearchMore!()
+        }).finally(() => saves.delete(about))
+        saves.set(about, pending)
+      }
+      await pending
       write('')
-      onChanged()
       if (action === 'SEARCH_MORE') {
         box.current?.close() // 저장하는 동안 창을 닫았을 수 있음
-        return onSearchMore!()
+        return
       }
       setResult({ text: extending ? `${chosen.length}곳의 회신 기한을 늘렸어요. 업체에는 따로 알려 주세요.` : '받은 견적으로 진행하기로 했어요. 이 창을 닫고 견적 비교하기를 눌러 주세요.' })
       setPicked([])
