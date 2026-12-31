@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { statusOf } from './task'
 
 type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string; callsLeft?: number; takenAt?: number }
-export type Stuck = { text: string; recheck?: true; lost?: true; paused?: true; taken?: true } // lost면 이미 접수됐을 수도 있음. paused면 담당자가 보류해 재개를 기다림. taken이면 다른 작업이 이어받아 결과를 기다림
+export type Stuck = { text: string; recheck?: true; lost?: true; paused?: true; taken?: true; refused?: true } // lost면 이미 접수됐을 수도 있음. paused면 담당자가 보류해 재개를 기다림. taken이면 다른 작업이 이어받아 결과를 기다림. refused면 접수되지 않음
 type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
   halted: string // 끝까지 하지 못함
@@ -74,7 +74,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const next: Stuck = task.taskRunId ? { text: unsure, recheck: true, lost: e.code === 'NOT_FOUND' ? undefined : true } : refusedOf(e)
-      setStuck({ ...next, about: task.about })
+      setStuck({ ...next, refused: !task.taskRunId && !next.lost || undefined, about: task.about })
       if (!next.lost) end()
     })
     return () => stop.abort()

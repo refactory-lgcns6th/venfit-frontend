@@ -3,7 +3,7 @@ export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | '
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
-  needsReconfirm?: string[]; holdReason?: string | null
+  needsReconfirm?: string[]; holdReason?: string | null; conversionEvidence?: { kind: string; toUnit: string; conversionFactor: string } | null
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
@@ -37,9 +37,14 @@ const HOLD: Record<string, string> = {
   INEXACT_CONVERSION: '요청한 수량이 ERP 단위로 나누어떨어지지 않아 등록을 보류했어요. 주문할 수량을 다시 말씀해 주세요.',
 }
 
+// 요청자가 포장당 수량을 적어 풀 수 있는 보류. 요청한 수량이나 단위가 비어 있으면 그것부터 답해야 함
+export const packable = (line: Pick<DraftLine, 'lineStatus' | 'holdReason' | 'requestedQty' | 'requestedUom'>) =>
+  line.lineStatus === 'QTY_HOLD' && line.holdReason === 'CONVERSION_UNKNOWN' && !!line.requestedQty && !!line.requestedUom
+
 // 고른 뒤 품목행 상태에 따라 요청자가 알아야 할 것
-export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom' | 'holdReason'>) {
+export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom' | 'holdReason' | 'requestedQty' | 'requestedUom'>) {
   if (line.lineStatus === 'ITEM_UNREGISTERED') return 'ERP에 없는 품목이라 구매요청을 아직 등록할 수 없어요. 사내 품목 등록을 마친 뒤 다시 찾아 주세요.'
+  if (packable(line)) return `요청한 단위(${line.requestedUom})를 ERP 주문 단위로 바꿀 근거가 없어 등록을 보류했어요. 초안에 포장당 수량을 적어 주세요.`
   if (line.lineStatus === 'QTY_HOLD') return HOLD[line.holdReason ?? ''] ?? '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
 }
@@ -62,6 +67,10 @@ export function specsOf(specs: unknown): string {
 
 export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
 
+// 고른 대로 저장돼 있는지. itemCode가 없으면 미등록. 고른 뒤 내용이 바뀌어 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음
+export const isPicked = (line: Pick<DraftLine, 'lineStatus' | 'erpItemCode' | 'needsReconfirm'>, itemCode?: string) =>
+  itemCode ? line.erpItemCode === itemCode && !line.needsReconfirm?.includes('erpItemCode') : line.lineStatus === 'ITEM_UNREGISTERED'
+
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
   const asked = amount(line.requestedQty, line.requestedUom)
@@ -80,10 +89,11 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
 // 마지막으로 본 버전보다 오래된 초안은 보여 주지 않음
 export const upToDate = (draft: Draft | undefined, versionNo: number) => draft && draft.versionNo >= versionNo ? draft : undefined
 
-// 저장 응답(U-011, U-014)을 초안에 합침. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
+// 저장 응답(U-011, U-014)을 초안에 합침. U-014는 남은 답을 돌려주지 않아, 방금 정한 품목코드만 여기서 뺌. 품목이 없으면 삭제한 것(U-012). 저장하기 직전 버전이 아니면 다른 품목이 옛 내용일 수 있어 그대로 둠
 export function saveLine(draft: Draft, before: number, lineId: string, { versionNo, line }: { versionNo: number; line?: Partial<DraftLine> }): Draft {
   if (draft.versionNo !== before) return draft
-  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, holdReason: null, ...line } : []) }
+  const rest = (fields?: string[]) => fields?.filter((f) => f !== 'erpItemCode')
+  return { ...draft, versionNo, lines: draft.lines.flatMap((l) => l.purchaseRequestLineId !== lineId ? l : line ? { ...l, erpQty: null, erpUom: null, holdReason: null, missingFields: rest(l.missingFields), needsReconfirm: rest(l.needsReconfirm), ...line } : []) }
 }
 
 export type Edit = { requestedQty: string; requestedUom: string; requestedDeliveryDate: string }
@@ -98,6 +108,25 @@ export function qtyOf(text: string) {
   const n = Number(whole?.replaceAll(',', ''))
   return n || Number(part) ? `${n}.${part.padEnd(3, '0')}` : undefined
 }
+
+export type Pack = { quantityPerUnit: string; unit: string } // 요청 단위 하나에 든 수량과 ERP 주문 단위
+
+// 적던 포장당 수량을 찾는 키. 품목이나 요청 단위가 바뀌면 적던 값이 맞지 않음
+export const packKey = (line: Pick<DraftLine, 'purchaseRequestLineId' | 'erpItemCode' | 'requestedUom'>) => JSON.stringify([line.purchaseRequestLineId, line.erpItemCode, line.requestedUom])
+
+// 칸에 보여 줄 값. 손대지 않은 단위는 방금 고른 품목의 ERP 주문 단위를 따르고, 새로고침한 뒤에는 알 수 없어 비움
+export const packShown = (line: Pick<DraftLine, 'erpItemCode'>, typed?: Partial<Pack>, items?: Item[]): Pack =>
+  ({ quantityPerUnit: '', unit: items?.find((i) => i.itemCode === line.erpItemCode)?.orderUnit ?? '', ...typed })
+
+// U-014에 보낼 포장당 수량. 비웠거나 잘못 적은 칸이 있으면 그 이름을 돌려줌
+export function packOf({ quantityPerUnit, unit }: Pack): { pack?: Pack; wrong?: keyof Pack } {
+  const qty = qtyOf(quantityPerUnit.trim())
+  return !qty ? { wrong: 'quantityPerUnit' } : !unit.trim() ? { wrong: 'unit' } : { pack: { quantityPerUnit: qty, unit: unit.trim() } }
+}
+
+// 적은 포장당 수량대로 저장돼 있는지
+export const isPacked = ({ conversionEvidence: e }: Pick<DraftLine, 'conversionEvidence'>, pack: Pack) =>
+  e?.kind === 'REQUESTER_ANSWER' && e.conversionFactor === pack.quantityPerUnit && e.toUnit === pack.unit
 
 // 고치는 칸 중 값이 있고 다시 확인해야 하는 것
 export function unsureOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>) {

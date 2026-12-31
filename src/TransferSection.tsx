@@ -12,7 +12,7 @@ import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutio
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
-export function TransferSection({ lineId, held, onSignedOut }: { lineId: string; held: boolean; onSignedOut: () => void }) {
+export function TransferSection({ lineId, draftId, held, onSignedOut }: { lineId: string; draftId?: string; /* 처음에 보여 줄 전송 */ held: boolean; onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
   const [busy, setBusy] = useState<string>()
   const [stale, setStale] = useState(false) // 목록을 새로 읽지 못함
@@ -21,6 +21,7 @@ export function TransferSection({ lineId, held, onSignedOut }: { lineId: string;
   const [tries, setTries] = useState(0)
   const [round, setRound] = useState(0)
   const box = useRef<HTMLElement>(null)
+  const aimed = useRef<HTMLDivElement>(null)
   const id = useId()
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export function TransferSection({ lineId, held, onSignedOut }: { lineId: string;
       })
     return () => stop.abort()
   }, [lineId, tries])
+  useEffect(() => { aimed.current?.scrollIntoView({ block: 'nearest' }) }, [!list])
 
   // 성공과 실패 모두 지금 결과를 다시 읽음. work가 돌려준 말이 없으면 읽은 결과로 말함
   const run = async (what: string, { draftId }: Transfer, work: (path: string) => Promise<string | void>, refused: (e: ApiError) => string) => {
@@ -131,7 +133,7 @@ export function TransferSection({ lineId, held, onSignedOut }: { lineId: string;
         </div>
       )}
       {list?.map((t, i) => (
-        <div key={t.draftId}>
+        <div key={t.draftId} ref={t.draftId === draftId ? aimed : undefined}>
           <p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p>
           {!!t.receipts.length && (
             <ul>

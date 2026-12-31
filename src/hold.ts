@@ -29,3 +29,16 @@ export const endedOf = (scope: HoldAction['scope'], detail: Closed & { lines?: C
 export type Hold = { reason?: string }
 // 보류한 사유는 U-022에 없고 메일 초안(U-052)에 품목의 사유로 옴. 통지 메일은 보류와 상관없이 나가므로 뺌
 export const reasonFrom = (rfq: Rfq | null) => rfq?.vendors.flatMap((v) => v.drafts).find((d) => d.kind !== 'NOTICE_MAIL')?.draftId
+
+// 보류나 재개를 누른 것을 이 화면과 다른 탭에 함께 알림
+const HOLDS = 'venfit-holds'
+export function tellHold() {
+  const tabs = new BroadcastChannel(HOLDS)
+  tabs.postMessage('')
+  tabs.close()
+}
+export function onHold(run: () => void) {
+  const tabs = new BroadcastChannel(HOLDS)
+  tabs.onmessage = run
+  return () => tabs.close()
+}

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
-import { cursorAfter, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications'
+import type { Quote } from './quote'
+import { aimOf, cursorAfter, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, type Aim, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
-export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversationId: string) => void; onSignedOut: () => void }) {
+export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversationId: string, aim?: Aim) => void; onSignedOut: () => void }) {
   const [list, setList] = useState<Notification[]>([])
   const [toasts, setToasts] = useState<Notification[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -117,27 +118,32 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
     }
     void find(n)
   }
-  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 다른 화면으로 가면 그만둠
+  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창을 열거나 다른 화면으로 가면 그만둠
   const find = async (n: Notification) => {
     finding.current?.abort()
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
     const here = location.pathname
     const lineId = lineOf(n)
-    const left = () => signal.aborted || location.pathname !== here
+    const left = () => signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]')
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
       const { items, partial } = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
       const found = items.length > 1 && lineId
         ? ownOf(items, await Promise.allSettled(items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))), lineId)
         : items.length === 1 ? items[0] : undefined
+      const aim = found && !partial ? await aimOf(n, async (id) => (await api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal })).rfqVendorId).catch((e) => {
+        const message = messageOf(e)
+        if (!left()) setNotes((all) => [...all, `견적을 열지 못했어요. ${message}`]) // 대화는 엶
+        return undefined
+      }) : undefined
       if (left()) return
       const { erpPrNo } = pr
       if (found && !partial) {
         panel.current!.hidePopover()
         ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
-        onOpen(found.conversationId)
-        return document.querySelector<HTMLElement>('.main textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
+        onOpen(found.conversationId, aim)
+        return document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
       }
       setNotes((all) => [...all, partial ? `${erpPrNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.`
         : items.length ? `${erpPrNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${erpPrNo} 대화를 찾지 못했어요.`])

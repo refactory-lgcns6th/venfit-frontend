@@ -6,16 +6,19 @@ import { EvidencePanel } from './EvidencePanel'
 import { ExtendPanel } from './ExtendPanel'
 import { MailPanel } from './MailPanel'
 import { NoticeSection } from './NoticeSection'
+import type { Aim } from './notifications'
 import { forget, RfqForm } from './RfqForm'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { ReplyPanel } from './ReplyPanel'
 import { RunCompare } from './RunCompare'
+import { TransferPanel } from './TransferPanel'
 import { extendable, noticesOf, reinquiryRefusedOf, rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { useTask, type Stuck } from './useTask'
 
 type Props = {
   empNo: string
   lineId: string
+  aim?: Aim // 누른 알림이 가리키는 것. 누를 때마다 새 값
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
   onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
@@ -34,7 +37,7 @@ const queues = new Map<string, Promise<void>>()
 // 품목마다 마지막으로 본 추천. 새로 평가하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
 const seen = new Map<string, Run>()
 
-export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
@@ -46,8 +49,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const [refused, setRefused] = useState<string[]>([])
   const [shown, setShown] = useState<{ run: Run; vendor: Vendor }>() // 근거를 보는 업체. 표가 바뀌어도 누른 때의 결과를 보여 줌
   const [mail, setMail] = useState<{ vendorId: number; name: string; draftId: string; what?: string }>() // 메일을 보는 업체
-  const [replies, setReplies] = useState<{ rfqId: string; rfqVendorId: string; name: string }>() // 회신을 보는 업체
+  const [replies, setReplies] = useState<{ rfqId: string; rfqVendorId: string; name: string; quoteId?: string }>() // 회신을 보는 업체
   const [comparing, setComparing] = useState(false)
+  const [transferId, setTransferId] = useState<string>() // 결과를 보는 ERP 전송
   const [extending, setExtending] = useState(false)
   const [asked, setAsked] = useState<string>() // 방금 재문의 초안을 만든 업체
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
@@ -61,6 +65,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
   const answered = useRef<string[]>([]) // 답변을 마친 업체. 저장하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
+  const aimed = useRef<Aim>(undefined) // 이미 연 알림
   const box = useRef<HTMLDivElement>(null)
   const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}`
@@ -131,6 +136,17 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     if (inside.current && document.activeElement === document.body) box.current!.focus({ preventScroll: true })
     inside.current = false
   })
+
+  // 알림이 가리키는 견적이나 ERP 전송을 엶. 견적은 업체를 알아야 해 견적요청을 읽을 때까지 기다림
+  useEffect(() => {
+    if (!aim || aimed.current === aim || busy || rfqBusy || hidden) return
+    const vendor = 'quoteId' in aim ? rfq?.vendors.find((v) => v.rfqVendorId === aim.rfqVendorId) : undefined
+    if ('quoteId' in aim && !vendor) return
+    aimed.current = aim
+    if (document.querySelector('dialog[open]')) return // 기다리는 사이 연 창과 거기 쓰던 값을 그대로 둠
+    if ('draftId' in aim) setTransferId(aim.draftId)
+    else setReplies({ rfqId: rfq!.rfqId, rfqVendorId: aim.rfqVendorId, name: vendor!.vendorName ?? '업체명 없음', quoteId: aim.quoteId })
+  }, [aim, busy, rfqBusy, hidden, rfq])
 
   // 저장하는 동안 누른 것도 버리지 않고 차례로 저장함
   const save = (what: Pending, name: string, work: (signal: AbortSignal) => Promise<void>) => {
@@ -252,12 +268,14 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     begin()
     setFound(undefined)
     setFresh(undefined)
+    rerun.recheck() // 앞서 실패한 안내를 지움
     dig.start({ targets }, true)
   }
   const recommendAgain = (body: unknown) => {
     begin()
     setFound(undefined)
     setFresh(undefined)
+    if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 다시 추천해도 조사 횟수는 돌아오지 않음
     rerun.start(body, true)
   }
   const recheck = () => {
@@ -286,6 +304,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const working = dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
   const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
   const canFind = !!run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late
+  const doing = working === DIG ? dig : rerun // 다른 화면에서 요청한 일이라 거절됐으면 그 일도 함께 알림
   const canDig = !!run && diggable(run) && !readOnly && !closed && !working && !more.task && dig.stuck?.text !== DIG_LIMIT
   const canRerun = !!run && rerunnable(run) && !readOnly && !closed && !working && !more.task && !failed // 다시 추천한 결과를 못 읽었으면 같은 조건을 또 보내지 않게 함
   const blocked = !!run && needsAck(run)
@@ -375,7 +394,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !onTrack(more) && !hidden && <p className="err">{more.stuck.text}</p>}
-        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && (onTrack(doing) || doing.stuck?.refused) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
         {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
         {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}
@@ -412,6 +431,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         setComparing(false)
         reload()
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
+      }} onSignedOut={onSignedOut} />}
+      {transferId && <TransferPanel lineId={lineId} draftId={transferId} held={!!held} onClose={() => {
+        setTransferId(undefined)
+        reload()
+        if (document.activeElement === document.body) box.current!.focus({ preventScroll: true }) // 읽기 전용 대화에는 돌아갈 입력창이 없음
       }} onSignedOut={onSignedOut} />}
       {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onSearchMore={canFind ? () => findMore(run) : undefined} onClose={() => {
         setExtending(false)

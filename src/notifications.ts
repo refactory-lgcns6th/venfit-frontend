@@ -13,7 +13,14 @@ export const KINDS: Record<string, string> = {
   HUMAN_REVIEW: '확인이 필요한 일',
   UNROUTED_EVENT: '연결할 곳을 찾지 못한 일',
 }
-export type Notification = { notificationId: string; kind: string; message: string; targetRef?: { purchaseRequestLineIds?: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
+export type Notification = { notificationId: string; kind: string; message: string; targetRef?: { purchaseRequestLineIds?: string[]; quoteId?: string; draftId?: string } | null; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
+
+// 알림을 눌러 대화와 함께 열 견적(U-070)이나 ERP 전송(U-097). 회신 창은 업체마다 있어 견적의 업체도 알아야 함
+export type Aim = { quoteId: string; rfqVendorId: string } | { draftId: string }
+export async function aimOf({ targetRef }: Pick<Notification, 'targetRef'>, vendorOf: (quoteId: string) => Promise<string>): Promise<Aim | undefined> {
+  if (targetRef?.quoteId) return { quoteId: targetRef.quoteId, rfqVendorId: await vendorOf(targetRef.quoteId) }
+  return targetRef?.draftId ? { draftId: targetRef.draftId } : undefined
+}
 
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 

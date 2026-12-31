@@ -6,10 +6,10 @@ import type { Reinquiry } from './ReinquiryForm'
 import { linkedAt, newestFirst, notesOf, quotedAt, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
 
-type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; reinquiry: Reinquiry; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
+type Props = { empNo: string; rfqId: string; rfqVendorId: string; name: string; quoteId?: string; /* 처음에 펼칠 견적 */ reinquiry: Reinquiry; needsReply: boolean; unsure: boolean; readOnly: boolean; closed: boolean; onAnswered: () => void; onLinked: () => void; onClose: () => void; onSignedOut: () => void }
 
 // U-059
-export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsReply, unsure, readOnly, closed, onAnswered, onLinked, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, quoteId, reinquiry, needsReply, unsure, readOnly, closed, onAnswered, onLinked, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
@@ -17,6 +17,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsRe
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
   const [fixes, setFixes] = useState(0) // 한 견적을 고치면 다른 견적의 상태도 바뀔 수 있음
   const [unsettled, setUnsettled] = useState(false)
+  const [aimed, setAimed] = useState(quoteId)
   const box = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
@@ -63,6 +64,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsRe
     setLinked(typeof to === 'string' ? to : !to ? '이미 연결됐거나 후보에서 빠진 회신이에요.' : to.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
     setAnswer({}) // 질문으로 연결하면 답변이 다시 필요해짐
     setUnsettled(false)
+    setAimed(undefined)
     setReplies(undefined)
     setTries((n) => n + 1)
     onLinked()
@@ -89,7 +91,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, reinquiry, needsRe
         {needsReply && !readOnly && !!replies && !answer.done && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
         {failed && (!failed.gone || failed.gone.again) && <button type="button" className="btn btn-sec" onClick={() => { body.current!.focus({ preventScroll: true }); setLinked(undefined); setTries((n) => n + 1) }}>다시 확인</button>}
         {!!replies?.length && <ul>{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} closed={closed} shared={{
-          reinquiry, quotedAt: quotedAt(replies), fixes, unsettled, onUnsettled: () => setUnsettled(true),
+          aimed, reinquiry, quotedAt: quotedAt(replies), fixes, unsettled, onUnsettled: () => setUnsettled(true),
           onFixed: (settled) => {
             if (settled) setUnsettled(false)
             setFixes((n) => n + 1)

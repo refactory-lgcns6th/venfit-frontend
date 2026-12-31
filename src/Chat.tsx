@@ -6,11 +6,12 @@ import { Composer } from './Composer'
 import type { ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
-import { missingOf, nameOf, saveLine, stillMissing, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice } from './draft'
-import { isHold, pressable, type HoldAction } from './hold'
+import { missingOf, nameOf, packKey, packShown, saveLine, stillMissing, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
+import { isHold, onHold, pressable, tellHold, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { linkOf, titleOf, type ConversationSummary } from './conversations'
+import type { Aim } from './notifications'
 import { RecommendCard } from './RecommendCard'
 import { StageBar } from './StageBar'
 import { EDITABLE, FINAL, statusNow } from './stages'
@@ -33,6 +34,7 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
+  aim?: Aim // 누른 알림이 가리키는 것
   summary?: ConversationSummary | null // 없으면 찾는 중, null이면 불러오지 못함
   turns: number
   onCreated: (conversationId: string) => void
@@ -41,7 +43,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, aim, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -53,6 +55,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [unread, setUnread] = useState<Record<string, string | undefined>>({}) // 최신 내용을 불러오지 못한 초안의 오류 코드
   const [veiled, setVeiled] = useState<Record<string, boolean>>({}) // 볼 수 없어 가린 초안. 읽힐 때까지 드러내지 않음
+  const [packs, setPacks] = useState<Record<string, Partial<Pack> | undefined>>({}) // 적던 포장당 수량. 손댄 칸만 담음
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
@@ -62,9 +65,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [reopened] = useState(!!conversationId) // 있던 대화를 엶. 불러와야 품목을 앎
-  const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
+  const [holds, setHolds] = useState(0) // 이 탭이나 다른 탭에서 보류나 재개를 누른 횟수
   const [moves, setMoves] = useState(0) // 표를 다시 읽은 횟수
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
+  useEffect(() => onHold(() => setHolds((n) => n + 1)), [])
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
@@ -346,7 +350,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <UnlinkedReplies empNo={me.empNo} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <CodeMappings onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onReread={() => setMoves((n) => n + 1)} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} aim={aim} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onReread={() => setMoves((n) => n + 1)} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>
@@ -370,10 +374,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                 })}
                 {l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}
                 {/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}
-                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onDraftEnd() }} onSignedOut={onSignedOut} />)}
+                {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} packOf={(line) => packShown(line, packs[packKey(line)], lastChoice.get(line.purchaseRequestLineId)?.items)} onPack={(line, p) => setPacks((all) => ({ ...all, [packKey(line)]: p && { ...all[packKey(line)], ...p } }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onDraftEnd() }} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
-                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) setHolds((n) => n + 1) }} onSignedOut={onSignedOut} />)}
+                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) tellHold() }} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}
