@@ -7,7 +7,7 @@ import type { ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
 import { missingOf, nameOf, saveLine, stillMissing, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice } from './draft'
-import { isHold, pressable, type HoldAction } from './hold'
+import { isHold, onHold, pressable, tellHold, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { linkOf, titleOf, type ConversationSummary } from './conversations'
@@ -62,9 +62,10 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [reads, setReads] = useState(0) // 대화를 불러온 횟수
   const [reopened] = useState(!!conversationId) // 있던 대화를 엶. 불러와야 품목을 앎
-  const [holds, setHolds] = useState(0) // 보류나 재개를 누른 횟수
+  const [holds, setHolds] = useState(0) // 이 탭이나 다른 탭에서 보류나 재개를 누른 횟수
   const [moves, setMoves] = useState(0) // 표를 다시 읽은 횟수
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
+  useEffect(() => onHold(() => setHolds((n) => n + 1)), [])
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
@@ -373,7 +374,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
                 {l.drafts?.map((d) => lastDraftOf.get(d) === l && <DraftCard key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked} edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))} onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving} onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onDraftEnd() }} onSignedOut={onSignedOut} />)}
                 {l.choices?.map((c, i) => <ItemChoiceCard key={i} choice={c} purchaseRequestId={draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId} line={draftLines[c.purchaseRequestLineId]} stale={lastChoice.get(c.purchaseRequestLineId) !== c} ended={isEnded(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} waiting={isWaiting(draftLines[c.purchaseRequestLineId]?.purchaseRequestId ?? c.purchaseRequestId)} draft={freshOf(c)} locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut} />)}
                 {/* 걸러 낸 뒤의 순번을 key로 쓰면 앞 카드의 상태를 물려받음 */}
-                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) setHolds((n) => n + 1) }} onSignedOut={onSignedOut} />)}
+                {l.holds?.map((h, i) => pressable(l.holds!).includes(h) && <HoldCard key={i} empNo={me.empNo} action={h} stale={lastHold.get(`${h.scope} ${h.target}`) !== h} locked={locked} onSaving={(on) => { setSaving(on); if (!on) tellHold() }} onSignedOut={onSignedOut} />)}
                 {l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}
                 {l.note && <p className="note">{l.note}</p>}
               </div></div>)}

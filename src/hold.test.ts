@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedOf, isHold, keyFor, pathOf, pressable, reasonFrom, type HoldAction } from './hold.ts'
+import { endedOf, isHold, keyFor, onHold, pathOf, pressable, reasonFrom, tellHold, type HoldAction } from './hold.ts'
 import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
@@ -42,4 +42,15 @@ test('보류한 사유는 통지 메일이 아닌 초안에서 읽음', () => {
   const rfq = (...kinds: string[]) => ({ vendors: [{ drafts: [] }, { drafts: kinds.map((kind) => ({ draftId: `d-${kind}`, kind, status: 'DONE' })) }] }) as unknown as Rfq
   assert.equal(reasonFrom(rfq('NOTICE_MAIL', 'RFQ_MAIL')), 'd-RFQ_MAIL')
   assert.deepEqual([reasonFrom(rfq('NOTICE_MAIL')), reasonFrom(null)], [undefined, undefined])
+})
+
+test('보류나 재개를 누르면 열려 있는 화면마다 알리고, 닫은 화면에는 알리지 않음', async () => {
+  let gone = 0
+  onHold(() => gone++)()
+  const stops: (() => void)[] = []
+  const heard = [0, 1].map(() => new Promise<void>((done) => stops.push(onHold(done))))
+  tellHold()
+  await Promise.all(heard)
+  for (const stop of stops) stop()
+  assert.equal(gone, 0)
 })
