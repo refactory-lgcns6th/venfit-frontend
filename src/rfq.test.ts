@@ -81,6 +81,12 @@ test('메일을 보냈고 끝나지 않은 업체만 회신 기한을 늘리고,
   assert.deepEqual(extendable(null), [])
 })
 
+test('기한이 지나도 회신 대기와 확인 대기 업체는 연장만 가능함', () => {
+  const statuses = ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT']
+  const vendors = statuses.map((status, i) => ({ ...vendor(i + 1, status, '2026-12-20T00:00:00Z'), replyDeadline: '2026-12-27T14:59:59Z' }))
+  assert.deepEqual(extendable(rfq(...vendors), now).map((v) => v.overdue), [false, false, true, true])
+})
+
 test('견적서를 받은 업체가 있을 때만 받은 견적으로 진행함', () => {
   for (const status of ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED']) assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, status))), true, status)
   assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, 'REPLY_CHECK_WAIT'), vendor(3, 'REPLIED_NO_QUOTE'), vendor(4, 'DECLINED'))), false)

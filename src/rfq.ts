@@ -85,7 +85,7 @@ export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors 
   return {
     rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', deadline: v.replyDeadline ?? undefined,
     text: `${STATUS[v.status] ?? '진행 중'} · ${v.replyDeadline ? `${receivedOf(v.replyDeadline)}까지${late ? ' · 기한 지남' : ''}` : '회신 기한 없음'}`,
-    overdue: late && ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 기한이 지났는데 회신이 없음
+    overdue: late && ['NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 회신 대기·확인 대기는 미회신으로 확정하지 않음
   }
 })
 

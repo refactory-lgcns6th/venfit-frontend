@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
-import { keyFor } from './hold'
+import type { ApiError } from './api'
+import { saveDecision, type Action } from './deadline'
 import { unsure } from './mail'
 import { earliestDay, endOf, extendable, quotedAny, type Rfq } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
 
-type Action = 'EXTEND' | 'REVIEW_RECEIVED' | 'SEARCH_MORE'
 type Props = { empNo: string; rfq: Rfq; frozen: boolean; busy: boolean; onChanged: () => void; onSearchMore?: () => void; onClose: () => void; onSignedOut: () => void }
-
-const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 저장되게 화면 밖에 둠
-const saves = new Map<string, Promise<void>>() // 저장 중 다시 연 창도 같은 결과를 기다림
 
 const REFUSED: Record<string, string> = {
   INVALID_DUE_DATE: '새 회신 기한은 지금과 고른 업체의 기한보다 뒤여야 해요. 지금 기한을 확인해 주세요.',
@@ -50,23 +46,13 @@ export function ExtendPanel({ empNo, rfq, frozen, busy, onChanged, onSearchMore,
     keepUnsent(empNo, path, text)
   }
   const save = async () => {
-    const request = { action, rfqVendorIds: chosen.map((v) => v.rfqVendorId), ...(extending && { newDeadlineAt: endOf(day) }), reason: reason.trim() }
-    const about = empNo + path + JSON.stringify(request)
+    const request = { action, rfqVendorIds: chosen.map((v) => v.rfqVendorId), ...(extending && { newDeadlineAt: endOf(day) }), reason }
     setSaving(true)
     setResult(undefined)
     body.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
     try {
-      let pending = saves.get(about)
-      if (!pending) {
-        pending = api('POST', path, { body: request, idempotencyKey: keyFor(keys, about) }).then(() => {
-          keys.delete(about) // 성공한 뒤의 다음 결정은 새 요청임
-          onChanged()
-          if (action === 'SEARCH_MORE') onSearchMore!()
-        }).finally(() => saves.delete(about))
-        saves.set(about, pending)
-      }
-      await pending
-      write('')
+      await saveDecision(empNo, path, request, onChanged, onSearchMore)
+      setReason('')
       if (action === 'SEARCH_MORE') {
         box.current?.close() // 저장하는 동안 창을 닫았을 수 있음
         return
