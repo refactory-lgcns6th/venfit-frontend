@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cursorAfter, merge, searchOf, stack, titleOf, type Notification } from './notifications.ts'
+import { cursorAfter, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -35,8 +35,17 @@ test('새 알림은 뒤에 붙고, 누르려는 동안에는 있던 것을 밀�
 
 test('알림이 한 품목을 가리킬 때만 그 품목의 대화를 찾음', () => {
   const pr = { erpPrNo: 'PR-1', lines: [{ purchaseRequestLineId: 'l1', erpItemCode: 'A-1', itemName: '볼트' }, { purchaseRequestLineId: 'l2', erpItemCode: null, itemName: '너트' }] }
-  const of = (...ids: string[]) => searchOf({ targetRef: { purchaseRequestLineIds: ids } }, pr)
+  const of = (...ids: string[]) => searchOf(lineOf({ targetRef: { purchaseRequestLineIds: ids } }), pr)
   assert.deepEqual(of('l1'), { prNo: 'PR-1', itemName: '볼트', itemCode: 'A-1' })
   assert.deepEqual(of('l2'), { prNo: 'PR-1', itemName: '너트' })
-  assert.deepEqual([of('l1', 'l2'), of('l9'), searchOf({ targetRef: {} }, pr), searchOf({}, pr)], Array(4).fill({ prNo: 'PR-1' }))
+  assert.deepEqual([of('l1', 'l2'), of('l9'), searchOf(lineOf({ targetRef: {} }), pr), searchOf(lineOf({}), pr)], Array(4).fill({ prNo: 'PR-1' }))
+})
+
+test('이름이 겹쳐 대화가 여러 개면 알림의 품목행과 같은 대화 하나만 고름', () => {
+  const read = (...ids: string[]) => ({ status: 'fulfilled' as const, value: { currentStatus: ids.map((purchaseRequestLineId) => ({ purchaseRequestLineId })) } })
+  const failed = { status: 'rejected' as const, reason: null }
+  assert.equal(ownOf(['a', 'b'], [read('l1'), read('l2')], 'l2'), 'b')
+  assert.equal(ownOf(['a', 'b'], [failed, read('l2')], 'l2'), 'b')
+  assert.equal(ownOf(['a', 'b'], [read('l1', 'l2'), read('l3')], 'l2'), undefined) // 여러 품목의 대화는 고르지 않음
+  assert.equal(ownOf(['a', 'b'], [read('l2'), read('l2')], 'l2'), undefined)
 })

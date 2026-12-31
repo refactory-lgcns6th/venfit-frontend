@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, apiPage, type ApiError } from './api'
+import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
-import { cursorAfter, KINDS, merge, searchOf, stack, titleOf, type Notification } from './notifications'
+import { cursorAfter, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
@@ -123,16 +123,20 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
     const here = location.pathname
+    const lineId = lineOf(n)
     const left = () => signal.aborted || location.pathname !== here
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
-      const { items, partial } = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(n, pr))}`, { signal })
+      const { items, partial } = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
+      const found = items.length > 1 && lineId
+        ? ownOf(items, await Promise.allSettled(items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))), lineId)
+        : items.length === 1 ? items[0] : undefined
       if (left()) return
       const { erpPrNo } = pr
-      if (items.length === 1 && !partial) {
+      if (found && !partial) {
         panel.current!.hidePopover()
         ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
-        onOpen(items[0].conversationId)
+        onOpen(found.conversationId)
         return document.querySelector<HTMLElement>('.main textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
       }
       setNotes((all) => [...all, partial ? `${erpPrNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.`

@@ -1,3 +1,5 @@
+import type { Conversation } from './api'
+
 // 이벤트 이름과 알림 종류가 같음(U-032)
 export const KINDS: Record<string, string> = {
   NEW_PR: '새 구매요청',
@@ -16,10 +18,19 @@ export type Notification = { notificationId: string; kind: string; message: stri
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 
 // 품목마다 대화가 따로 있어, 알림이 한 품목을 가리키면 그 품목의 대화만 찾음(U-003)
-export function searchOf({ targetRef }: Pick<Notification, 'targetRef'>, pr: { erpPrNo: string; lines: { purchaseRequestLineId: string; erpItemCode: string | null; itemName: string }[] }) {
-  const ids = targetRef?.purchaseRequestLineIds
-  const line = ids?.length === 1 ? pr.lines.find((l) => l.purchaseRequestLineId === ids[0]) : undefined
+export const lineOf = ({ targetRef }: Pick<Notification, 'targetRef'>) => targetRef?.purchaseRequestLineIds?.length === 1 ? targetRef.purchaseRequestLineIds[0] : undefined
+export function searchOf(lineId: string | undefined, pr: { erpPrNo: string; lines: { purchaseRequestLineId: string; erpItemCode: string | null; itemName: string }[] }) {
+  const line = pr.lines.find((l) => l.purchaseRequestLineId === lineId)
   return { prNo: pr.erpPrNo, ...(line && { itemName: line.itemName }), ...(line?.erpItemCode && { itemCode: line.erpItemCode }) }
+}
+
+// 이름이 겹치는 품목이 있어 여러 개가 나오면 대화마다 읽은 품목행(U-004)으로 하나를 고름
+export function ownOf<T>(items: T[], reads: PromiseSettledResult<Pick<Conversation, 'currentStatus'>>[], lineId: string) {
+  const own = items.filter((_, i) => {
+    const r = reads[i]
+    return r.status === 'fulfilled' && r.value.currentStatus.length === 1 && r.value.currentStatus[0].purchaseRequestLineId === lineId
+  })
+  return own.length === 1 ? own[0] : undefined
 }
 
 // 최근 순으로 둠. 읽음 처리보다 늦게 온 옛 응답이 다시 안 읽음으로 되돌리지 않게 함
