@@ -201,9 +201,10 @@ export function evidenceOf(e: Source) {
 }
 
 // 추가 후보를 요청하지 못한 이유. lost면 이미 찾기 시작했을 수도 있어 같은 키로 다시 보냄
-export const findingOf = ({ code, message }: { code: unknown; message: string }): { text: string; lost?: true; recheck?: true } =>
+export const findingOf = ({ code, message, details }: { code: unknown; message: string; details?: unknown[] }): { text: string; lost?: true; recheck?: true } =>
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '추가 후보 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
     : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천 업체를 찾고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
+    : code === 'VALIDATION_FAILED' && (details as { field?: string }[] | undefined)?.some((d) => d.field === 'evalRunId') ? { text: '추가로 추천할 업체가 없어요. 지금까지 추천한 업체와 고른 업체는 그대로예요.' }
     : { text: message }
 
 export const DIG_NOTE = '품목마다 3번까지 조사할 수 있고, 벤핏이 추천하면서 스스로 조사한 횟수도 포함돼요.'
@@ -218,6 +219,7 @@ export const digRefusedOf = ({ code, message }: { code: unknown; message: string
 // 다시 추천해 달라고 하지 못한 이유
 export const rerunRefusedOf = (e: { code: unknown; message: string }) => {
   const why = findingOf(e)
+  if (e.code === 'RECOMMENDATION_IN_PROGRESS') return { ...why, text: '앞선 추천이나 조사가 끝나지 않아 다시 추천하지 않았어요. 적어 둔 조건은 남아 있으니 끝난 뒤 다시 요청해 주세요.' }
   return why.lost ? { ...why, text: '다시 추천해 달라는 요청이 전해졌는지 확인하지 못했어요.' } : why
 }
 
