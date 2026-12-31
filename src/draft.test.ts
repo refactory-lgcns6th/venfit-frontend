@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPicked, lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -11,6 +11,13 @@ test('품목이 같은 행도 번호로 구분하고, 품목명을 모르면 원
   assert.equal(nameOf({ lineNo: 2, rawText: '밸브 10개', itemName: '밸브' }), '2. 밸브')
   assert.equal(nameOf({ lineNo: 3, rawText: '밸브 10개', itemName: null }), '3. 밸브 10개')
   assert.equal(nameOf(undefined), undefined)
+})
+
+test('고른 뒤 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음', () => {
+  const line = { lineStatus: 'READY', erpItemCode: 'V-1', needsReconfirm: ['requestedQty'] }
+  assert.deepEqual([isPicked(line, 'V-1'), isPicked(line, 'V-2'), isPicked(line)], [true, false, false])
+  assert.equal(isPicked({ ...line, needsReconfirm: ['erpItemCode'] }, 'V-1'), false)
+  assert.equal(isPicked({ lineStatus: 'ITEM_UNREGISTERED', erpItemCode: null }), true)
 })
 
 test('고른 뒤 보류와 미등록을 등록 수량과 구분함', () => {
