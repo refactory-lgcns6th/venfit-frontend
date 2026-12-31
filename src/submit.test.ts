@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { cancelDraft, caughtUp, closedFrom, standingOf, submissionOf, submitDraft } from './submit.ts'
+import { cancelDraft, caughtUp, closedFrom, missingFrom, standingOf, submissionOf, submitDraft } from './submit.ts'
 
 const { fetch } = globalThis
 afterEach(() => { globalThis.fetch = fetch })
@@ -69,6 +69,13 @@ test('고칠 수 없다는 답을 받으면 바뀐 초안을 기다리되, 정�
   assert.equal(closedFrom(at('CONFIRM_WAIT'))!(at('CONFIRM_WAIT')), false)
   assert.equal(closedFrom(at('CONFIRM_WAIT'))!(at('CANCELLED')), true)
   assert.equal(closedFrom(at('CORRECTION_WAIT')), undefined)
+})
+
+test('품목을 찾을 수 없다는 답을 받으면 바뀐 초안을 기다리되, 세 번 읽어도 그대로면 받아들임', () => {
+  const at = (versionNo: number) => ({ purchaseRequestId: 'p', versionNo, status: 'CONFIRM_WAIT', lines: [] })
+  const same = missingFrom(at(1))
+  assert.deepEqual([same(at(1)), same(at(1)), same(at(1)), same(at(1))], [false, false, true, true])
+  assert.equal(missingFrom(at(1))(at(2)), true)
 })
 
 test('거절된 뒤 다른 창에서 등록하거나 취소하면 앞선 거절을 버림', () => {

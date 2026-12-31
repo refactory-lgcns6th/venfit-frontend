@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { amount, editOf, editable, missingOf, nameOf, resultOf, rowsOf, specsOf, unsureOf, type Draft, type DraftEdit, type DraftLine, type Edit } from './draft'
-import { caughtUp, closedFrom, standingOf } from './submit'
+import { caughtUp, closedFrom, missingFrom, standingOf } from './submit'
 import { useResult } from './useResult'
 
 const WRONG: Record<keyof Edit, string> = { requestedQty: '수량은 0보다 큰 숫자로 적어 주세요. 소수는 3자리까지 쓸 수 있어요.', requestedUom: '단위를 적어 주세요.', requestedDeliveryDate: '희망 입고일을 골라 주세요.' }
@@ -60,7 +60,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (!['VERSION_MISMATCH', 'NOT_FOUND', 'DRAFT_NOT_EDITABLE', 'LAST_LINE'].includes(code)) return setStatus({ text: message, error: true })
       // 앞선 요청이 됐는데 응답만 못 받았을 수도 있어 먼저 확인하고, 아니면 자동으로 다시 저장하지 않음
-      const next = await onReload(code === 'DRAFT_NOT_EDITABLE' ? closedFrom(draft) : code === 'LAST_LINE' ? undefined : (d) => caughtUp(d, draft))
+      const next = await onReload(code === 'DRAFT_NOT_EDITABLE' ? closedFrom(draft) : code === 'LAST_LINE' ? undefined : code === 'NOT_FOUND' ? missingFrom(draft) : (d) => caughtUp(d, draft))
       if (!next) return setStatus({ text: body ? '저장하지 못했어요.' : '삭제하지 못했어요.', error: true })
       const now = next.lines.find((l) => l.purchaseRequestLineId === lineId)
       // 등록됐거나 ERP에서 삭제된 건은 여기서 지운 것이 아니라 그쪽에서 빠진 것임
@@ -72,6 +72,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
         return onRemoved(`${name}: 그사이 고칠 수 없게 돼 ${body ? '저장' : '삭제'}하지 못했어요.`)
       }
       if (code === 'DRAFT_NOT_EDITABLE') return setStatus({ text: 'ERP의 등록 결과가 확인되지 않아 지금은 고칠 수 없어요. 잠시 뒤 다시 해 주세요.', error: true })
+      if (code === 'NOT_FOUND' && !caughtUp(next, draft)) return setStatus({ text: `품목을 찾을 수 없어 ${body ? '저장' : '삭제'}하지 못했어요. 잠시 뒤 다시 해 주세요.`, error: true })
       if (!body && next.lines.length === 1) return setStatus({ text: '하나 남은 품목이라 삭제하지 않았어요. 필요 없으면 돌아가서 초안을 취소해 주세요.', error: true })
       setStatus({ text: `그사이 초안이 바뀌었어요. 내용을 확인하고 다시 ${body ? '저장' : '삭제'}해 주세요.`, error: true })
     } finally {

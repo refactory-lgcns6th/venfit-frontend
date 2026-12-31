@@ -375,7 +375,7 @@ createServer(async (req, res) => {
         draft.stale = text.includes('늦은') ? 1 : 0
         draft.broken = text.includes('초안 실패')
         draft.submit = ['등록 지연', '등록 거절', '등록 금지', '등록 차단', '등록 누락', '응답 유실'].find((w) => text.includes(w))
-        draft.edit = ['저장 오류', '저장 유실'].find((w) => text.includes(w))
+        draft.edit = ['저장 오류', '저장 유실', '저장 없음'].find((w) => text.includes(w))
         draft.cancel = ['취소 오류', '이미 등록', '취소 지연', '취소 유실'].find((w) => text.includes(w))
         event('draft.updated', { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo })
         draft.conflict = text.includes('충돌')
@@ -1470,6 +1470,7 @@ createServer(async (req, res) => {
     if (req.headers['if-match'] !== String(draft.versionNo)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
     if (req.method === 'DELETE' && draft.lines.length === 1) return fail('LAST_LINE', '마지막 품목은 지울 수 없습니다. 초안을 취소해 주세요.')
     if (draft.edit === '저장 오류') { draft.edit = undefined; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
+    if (draft.edit === '저장 없음') { draft.edit = undefined; return fail('NOT_FOUND', '품목을 찾을 수 없습니다.') }
     draft.versionNo += 1
     if (!pr[3]) {
       if (req.method === 'DELETE') draft.lines = draft.lines.filter((l) => l !== line)

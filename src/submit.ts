@@ -40,6 +40,9 @@ export const caughtUp = (next: Draft, shown: Draft, now?: Submission) =>
 // 고칠 수 없다는 답을 받은 뒤 기다릴 것. 정정 대기는 ERP 처리 결과가 불명확하면 상태가 그대로여도 거절됨
 export const closedFrom = (shown: Draft) => shown.status === 'CORRECTION_WAIT' ? undefined : (next: Draft) => caughtUp(next, shown)
 
+// 품목을 찾을 수 없다는 답을 받은 뒤 기다릴 것. 세 번 읽어도 그대로면 더 바뀔 것이 없다고 보고 받아들임
+export const missingFrom = (shown: Draft, left = 3) => (next: Draft) => caughtUp(next, shown) || --left <= 0
+
 export type Result = Submission & { versionNo: number; failed?: ApiError; cancelling?: boolean }
 
 export const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
