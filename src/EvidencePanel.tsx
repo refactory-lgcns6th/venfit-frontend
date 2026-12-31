@@ -65,6 +65,7 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, bu
         {found && judgments && (
           <>
             <dl>
+              <div><dt>평가 당시 업체명</dt><dd>{found.vendorNameAtEvaluation ?? '확인 안 됨'}</dd></div>
               <div><dt>영업 상태</dt><dd>{found.bizStatus ?? '확인 안 됨'}{found.bizStatusAsOf && <span>{whenOf(found.bizStatusAsOf)} 확인</span>}</dd></div>
               <div><dt>ERP 거래</dt><dd>{ERP[found.erpTradingStatus ?? ''] ?? '확인 안 됨'}</dd></div>
               {found.itemMatch && <div><dt>비교한 품목</dt><dd>{found.itemMatch.internalName}<span>업체 표기: {found.itemMatch.vendorRaw}</span></dd></div>}

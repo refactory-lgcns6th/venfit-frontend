@@ -64,12 +64,13 @@ test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 �
 })
 
 test('미확인 조건은 판정 목록에 없어도 사유와 함께 나오고 필수 조건을 표시함', () => {
-  const found = { judgments: [{ criterionKey: 'A', criterionSource: 'PR_EXTRA', verdict: 'UNKNOWN', reason: '판단하지 않음', evidences: [] }], unknownItems: [{ criterionKey: 'A', reason: 'CONFLICT', needed: '최신 인증서' }, { criterionKey: 'B', reason: 'NO_RESULT', needed: null }] } as unknown as Evidence
-  const [a, b] = judgmentsOf(found, { ...vendor, judgments: [judge('UNKNOWN', 'A', true)] }, [])
+  const found = { judgments: [{ criterionKey: 'A', criterionSource: 'PR_EXTRA', verdict: 'UNKNOWN', reason: '판단하지 않음', evidences: [] }], unknownItems: [{ criterionKey: 'A', reason: 'CONFLICT', needed: 'product_certification' }, { criterionKey: 'B', reason: 'NO_RESULT' }, { criterionKey: 'C', reason: 'NO_RESULT', needed: 'new_code' }] } as unknown as Evidence
+  const [a, b, c] = judgmentsOf(found, { ...vendor, judgments: [judge('UNKNOWN', 'A', true)] }, [])
   assert.equal(a.label, '이번 요청 조건 · 필수')
-  assert.equal(a.missing, '자료끼리 내용이 다름 · 필요한 것: 최신 인증서')
+  assert.equal(a.missing, '자료끼리 내용이 다름 · 필요한 자료: 제품 인증')
   assert.equal(b.result, '미확인')
   assert.equal(b.missing, '찾아봤지만 자료가 없음')
+  assert.equal(c.missing, '찾아봤지만 자료가 없음') // 모르는 항목 코드는 보여 주지 않음
 })
 
 test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
