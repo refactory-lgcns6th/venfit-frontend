@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPicked, lackingOf, missingOf, nameOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packOf, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, stillMissing, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -65,6 +65,22 @@ test('품목을 고르면 품목코드만 남은 답에서 빼고, 수량을 고
   const after = (saved: object) => { const { missingFields, needsReconfirm } = saveLine({ purchaseRequestId: 'p', versionNo: 2, status: 'ANSWER_WAIT', lines: [line] }, 2, 'a', { versionNo: 3, line: saved }).lines[0]; return [missingFields, needsReconfirm] }
   assert.deepEqual(after({ erpItemCode: 'V-1', lineStatus: 'NEEDS_ANSWER' }), [['requestedDeliveryDate'], ['specs']])
   assert.deepEqual(after({ requestedQty: '7.000', missingFields: [], needsReconfirm: ['erpItemCode'] }), [[], ['erpItemCode']])
+})
+
+test('환산 근거가 없는 보류에만 포장당 수량을 받고, 적은 값을 소수 3자리로 바꿔 보냄', () => {
+  const line = { lineStatus: 'QTY_HOLD', holdReason: 'CONVERSION_UNKNOWN', requestedQty: '3.000', requestedUom: 'BOX' }
+  assert.equal(packable(line), true)
+  assert.match(resultOf(line), /BOX.*포장당 수량/)
+  for (const other of [{ holdReason: 'UNIT_UNKNOWN' }, { holdReason: 'PRECISION_UNKNOWN' }, { holdReason: 'INEXACT_CONVERSION' }, { lineStatus: 'READY' }, { requestedQty: null }, { requestedUom: null }]) assert.equal(packable({ ...line, ...other }), false, JSON.stringify(other))
+  assert.deepEqual(packOf({ quantityPerUnit: ' 1,200.5 ', unit: ' EA ' }), { pack: { quantityPerUnit: '1200.500', unit: 'EA' } })
+  for (const quantityPerUnit of ['', '0', '-1', '1.2345', '백']) assert.deepEqual(packOf({ quantityPerUnit, unit: 'EA' }), { wrong: 'quantityPerUnit' }, quantityPerUnit)
+  assert.deepEqual(packOf({ quantityPerUnit: '100', unit: ' ' }), { wrong: 'unit' })
+})
+
+test('ERP 포장 기준이나 다른 값으로 환산된 것은 적은 포장당 수량이 저장된 것으로 보지 않음', () => {
+  const pack = { quantityPerUnit: '100.000', unit: 'EA' }, saved = { kind: 'REQUESTER_ANSWER', toUnit: 'EA', conversionFactor: '100.000' }
+  assert.equal(isPacked({ conversionEvidence: saved }, pack), true)
+  for (const e of [undefined, null, { ...saved, kind: 'ERP_PACK' }, { ...saved, toUnit: 'KG' }, { ...saved, conversionFactor: '10.000' }]) assert.equal(isPacked({ conversionEvidence: e }, pack), false)
 })
 
 test('삭제한 품목만 초안에서 뺌', () => {

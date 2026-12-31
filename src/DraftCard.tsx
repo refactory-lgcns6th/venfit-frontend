@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { goneOf } from './api'
-import { nameOf, type Draft, type DraftEdit, type DraftLine } from './draft'
+import { nameOf, type Draft, type DraftEdit, type DraftLine, type Pack } from './draft'
 import { DraftItem } from './DraftItem'
 import { DraftSubmit } from './DraftSubmit'
 import { standingOf, type Result } from './submit'
@@ -12,6 +12,8 @@ type Props = {
   locked: boolean // 답변을 받는 중이거나 저장하는 중
   edit?: DraftEdit
   onEdit: (edit?: DraftEdit) => void
+  packOf: (line: Draft['lines'][number]) => Pack
+  onPack: (line: Draft['lines'][number], pack?: Pack) => void
   onReload: (until?: (d: Draft) => boolean) => Promise<Draft | undefined>
   onSaved: (lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => void
   onSaving: (saving: boolean) => void
@@ -20,7 +22,7 @@ type Props = {
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed: code, hidden, locked, edit, onEdit, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
+export function DraftCard({ draft, failed: code, hidden, locked, edit, onEdit, packOf, onPack, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   const failed = !!code
   const gone = code ? goneOf({ code }, '구매요청 초안을') : undefined
@@ -44,7 +46,7 @@ export function DraftCard({ draft, failed: code, hidden, locked, edit, onEdit, o
       {draft && <div hidden={hidden}>
         <p><b>구매요청 초안</b> <span>품목 {draft.lines.length}개</span></p>
         <ul>
-          {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
+          {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} pack={packOf(l)} onPack={(p) => onPack(l, p)} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
         </ul>
         <div role="status">{removed && <p className="note">{removed}</p>}</div>
         <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onStatus={onStatus} onSignedOut={onSignedOut} />
