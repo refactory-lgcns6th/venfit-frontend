@@ -85,6 +85,8 @@ test('추가 후보 요청의 응답을 받지 못하면 같은 키로 다시 �
   for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.equal(findingOf({ code, message: '' }).lost, true) // 시간 초과는 code가 숫자임
   assert.deepEqual([findingOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })].map((f) => [f.lost, f.recheck]), [[undefined, true]])
   assert.deepEqual(findingOf({ code: 'NOT_FOUND', message: '없음' }), { text: '없음' })
+  assert.match(findingOf({ code: 'VALIDATION_FAILED', message: '', details: [{ field: 'evalRunId' }] }).text, /추가로 추천할 업체가 없어요/)
+  assert.equal(findingOf({ code: 'VALIDATION_FAILED', message: '서버 문장', details: [] }).text, '서버 문장')
 })
 
 test('거래 실적은 최근부터 보여 주고 ERP가 주지 않은 값을 구분함', () => {
@@ -186,6 +188,8 @@ test('재추천 요청의 응답을 받지 못하면 같은 키로 다시 보내
   const lost = rerunRefusedOf({ code: 'NETWORK', message: '' })
   assert.ok(lost.lost && lost.recheck && /다시 추천/.test(lost.text))
   assert.deepEqual(rerunRefusedOf({ code: 'VALIDATION_FAILED', message: '조건 오류' }), { text: '조건 오류' })
+  const busy = rerunRefusedOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })
+  assert.ok(busy.recheck && !busy.lost && /조건은 남아.*끝난 뒤 다시 요청/.test(busy.text))
 })
 
 test('바꾼 조건만 보내고, 이미 반영된 조건은 다시 보내지 않음', () => {

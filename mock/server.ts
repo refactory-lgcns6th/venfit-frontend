@@ -305,7 +305,7 @@ createServer(async (req, res) => {
   const cookies = req.headers.cookie ?? ''
   const loggedIn = cookies.includes('VENFIT_SESSION=mock')
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
-  const fail = (code: string, message: string) => json(status[code], { error: { code, message, details: [], traceId: 'mock' } })
+  const fail = (code: string, message: string, details: unknown[] = []) => json(status[code], { error: { code, message, details, traceId: 'mock' } })
 
   if (handedOver.has(url.pathname.match(/\/(?:line|d)-(\d+)/)?.[1] ?? '')) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
 
@@ -550,13 +550,14 @@ createServer(async (req, res) => {
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
     const { targets = [], conditions, removeCriterionKeys: removes = [] } = await readJson(req) as Partial<Dig> & { removeCriterionKeys?: string[] }
     const again = digPath[2] !== 'evidence-requests'
-    if (again && (!conditions || conditions.some((c) => !c.text || c.text.length > 200) || removes.some((k) => !/^(C4|B)/.test(k)))) return fail('VALIDATION_FAILED', '조건을 확인해 주세요.')
+    if (again && (!conditions || !(conditions.length || removes.length) || conditions.some((c) => !c.text || c.text.length > 200) || removes.some((k) => !/^(C4|B)/.test(k)))) return fail('VALIDATION_FAILED', '조건을 확인해 주세요.')
     if (conditions?.some((c) => c.text.includes('한도'))) return fail('USAGE_LIMIT_REACHED', '이 구매요청에서 쓸 수 있는 사용량을 모두 썼습니다.')
     await wait(300)
     const n = Number(digPath[1])
     const list = digs.get(n) ?? []
     let i = list.findIndex((d) => d.key === key)
     if (i < 0) {
+      if (list.some((d) => clock(n) < d.readyAt)) return fail('RECOMMENDATION_IN_PROGRESS', '추천이 진행 중입니다. 끝난 뒤 다시 요청해 주세요.')
       if (!again && list.filter((d) => !d.conditions).length >= 2) return fail('METADATA_LIMIT_REACHED', '품목행의 근거 수집 횟수를 모두 사용했습니다.')
       i = list.push({ key, taskRunId: randomUUID(), readyAt: clock(n) + 5000, stopped: again ? conditions!.some((c) => c.text.includes('실패')) : targets.length === 1 && targets[0].vendorId === 3, targets, ...(again && { conditions, removes }) }) - 1
       digs.set(n, list)
@@ -586,7 +587,7 @@ createServer(async (req, res) => {
     await wait(300)
     const key = String(req.headers['idempotency-key'] ?? '')
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
-    if (nextPage![1] !== '1002' || (more.key !== key && moreShown())) return fail('NOT_FOUND', '추가로 추천할 업체가 없습니다.')
+    if (nextPage![1] !== '1002' || (more.key !== key && moreShown())) return fail('VALIDATION_FAILED', '추가로 추천할 업체가 없습니다.', [{ field: 'evalRunId' }])
     if (more.key && more.key !== key) return fail('RECOMMENDATION_IN_PROGRESS', '추천이 진행 중입니다.')
     if (!more.key) {
       more.key = key

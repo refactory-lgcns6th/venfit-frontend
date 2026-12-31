@@ -252,12 +252,14 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     begin()
     setFound(undefined)
     setFresh(undefined)
+    rerun.recheck() // 앞서 실패한 안내를 지움
     dig.start({ targets }, true)
   }
   const recommendAgain = (body: unknown) => {
     begin()
     setFound(undefined)
     setFresh(undefined)
+    if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 다시 추천해도 조사 횟수는 돌아오지 않음
     rerun.start(body, true)
   }
   const recheck = () => {
@@ -285,6 +287,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const working = dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
   const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
+  const doing = working === DIG ? dig : rerun // 다른 화면에서 요청한 일이라 거절됐으면 그 일도 함께 알림
   const canDig = !!run && diggable(run) && !readOnly && !closed && !working && !more.task && dig.stuck?.text !== DIG_LIMIT
   const canRerun = !!run && rerunnable(run) && !readOnly && !closed && !working && !more.task && !failed // 다시 추천한 결과를 못 읽었으면 같은 조건을 또 보내지 않게 함
   const blocked = !!run && needsAck(run)
@@ -374,7 +377,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !onTrack(more) && !hidden && <p className="err">{more.stuck.text}</p>}
-        {working && onTrack(working === DIG ? dig : rerun) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && (onTrack(doing) || doing.stuck?.refused) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
         {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
         {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}
