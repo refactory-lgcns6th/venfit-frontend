@@ -11,9 +11,16 @@ export const KINDS: Record<string, string> = {
   HUMAN_REVIEW: '확인이 필요한 일',
   UNROUTED_EVENT: '연결할 곳을 찾지 못한 일',
 }
-export type Notification = { notificationId: string; kind: string; message: string; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
+export type Notification = { notificationId: string; kind: string; message: string; targetRef?: { purchaseRequestLineIds?: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
 
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
+
+// 품목마다 대화가 따로 있어, 알림이 한 품목을 가리키면 그 품목의 대화만 찾음(U-003)
+export function searchOf({ targetRef }: Pick<Notification, 'targetRef'>, pr: { erpPrNo: string; lines: { purchaseRequestLineId: string; erpItemCode: string | null; itemName: string }[] }) {
+  const ids = targetRef?.purchaseRequestLineIds
+  const line = ids?.length === 1 ? pr.lines.find((l) => l.purchaseRequestLineId === ids[0]) : undefined
+  return { prNo: pr.erpPrNo, ...(line && { itemName: line.itemName }), ...(line?.erpItemCode && { itemCode: line.erpItemCode }) }
+}
 
 // 최근 순으로 둠. 읽음 처리보다 늦게 온 옛 응답이 다시 안 읽음으로 되돌리지 않게 함
 export function merge(fresh: Notification[], old: Notification[]) {

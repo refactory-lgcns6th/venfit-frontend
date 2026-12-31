@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cursorAfter, merge, stack, titleOf, type Notification } from './notifications.ts'
+import { cursorAfter, merge, searchOf, stack, titleOf, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -31,4 +31,12 @@ test('새 알림은 뒤에 붙고, 누르려는 동안에는 있던 것을 밀�
   assert.equal(ids(stack([a], [c, b], false)), 'abc')
   assert.equal(ids(stack([a, b], [d, c], false)), 'bcd')
   assert.equal(ids(stack([a, b], [d, c], true)), 'abc')
+})
+
+test('알림이 한 품목을 가리킬 때만 그 품목의 대화를 찾음', () => {
+  const pr = { erpPrNo: 'PR-1', lines: [{ purchaseRequestLineId: 'l1', erpItemCode: 'A-1', itemName: '볼트' }, { purchaseRequestLineId: 'l2', erpItemCode: null, itemName: '너트' }] }
+  const of = (...ids: string[]) => searchOf({ targetRef: { purchaseRequestLineIds: ids } }, pr)
+  assert.deepEqual(of('l1'), { prNo: 'PR-1', itemName: '볼트', itemCode: 'A-1' })
+  assert.deepEqual(of('l2'), { prNo: 'PR-1', itemName: '너트' })
+  assert.deepEqual([of('l1', 'l2'), of('l9'), searchOf({ targetRef: {} }, pr), searchOf({}, pr)], Array(4).fill({ prNo: 'PR-1' }))
 })
