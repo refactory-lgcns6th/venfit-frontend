@@ -252,12 +252,14 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
     begin()
     setFound(undefined)
     setFresh(undefined)
+    rerun.recheck() // 앞서 실패한 안내를 지움
     dig.start({ targets }, true)
   }
   const recommendAgain = (body: unknown) => {
     begin()
     setFound(undefined)
     setFresh(undefined)
+    dig.recheck()
     rerun.start(body, true)
   }
   const recheck = () => {
@@ -375,7 +377,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, onStay, onRere
         {!!added && added > 0 && <p>{added}곳을 더 찾았어요.</p>}
         {late && <p>찾은 업체가 아직 표에 나오지 않았어요.</p>}
         {more.stuck && !onTrack(more) && !hidden && <p className="err">{more.stuck.text}</p>}
-        {working && (onTrack(doing) || (!asking && doing.stuck?.text !== WORK[working].halted)) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
+        {working && (onTrack(doing) || doing.stuck?.refused) && !state?.wait && !hidden && <p>{WORK[working][held ? 'held' : 'running']}{run?.status === 'DONE' && !broken(run) && ' 지금 추천 결과는 그대로 있어요.'}</p>}
         {dig.task && dig.callsLeft !== undefined && !hidden && <p className="note">조사를 요청할 때 남은 횟수는 {dig.callsLeft}번이에요.</p>}
         {rerun.task && rerun.callsLeft === 0 && !hidden && <p className="note">조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.</p>}
         {fresh && run?.trigger === fresh && renewed(run) && !busy && !failed && <p>{WORK[fresh].done}</p>}
