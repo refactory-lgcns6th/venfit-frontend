@@ -61,11 +61,11 @@ for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
 }
 
-// 앞의 셋은 대화가 하나, 둘, 없는 구매요청
-for (const i of [0, 1, 1]) {
+// 첫 구매요청은 품목마다 대화가 하나, 둘째는 한 품목에 대화가 둘, 셋째부터는 없음
+for (const [i, l] of [[0, 0], [0, 1], [1, 0], [1, 0]]) {
   const conversationId = randomUUID()
-  summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[0].itemName }], hasActiveWork: false })
-  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
+  summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[l].itemName }], hasActiveWork: false })
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} ${registered[i].lines[l].itemName} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
 }
 // PR 하나에 연결된 대화는 품목 하나의 대화로 봄. PR-2026-1016만 품목이 둘임
 const lineIdsOf = (conversationId: string) => {
@@ -285,14 +285,14 @@ const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
-type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
 const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
 const alerts: Alert[] = []
 const streams = new Set<ServerResponse>()
 const alertMode = process.env.MOCK_ALERTS
 const notify = (at: number) => {
   const [kind, message, i] = kinds[alerts.length % kinds.length]
-  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: null, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
+  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: i === undefined ? null : { purchaseRequestLineIds: [registered[i].lines[0].purchaseRequestLineId] }, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
   for (const s of streams) s.write(`event: ${kind}\ndata: {}\n\n`)
 }
 if (!alertMode) for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
