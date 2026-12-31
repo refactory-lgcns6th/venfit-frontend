@@ -61,11 +61,11 @@ for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
 }
 
-// 앞의 셋은 대화가 하나, 둘, 없는 구매요청
-for (const i of [0, 1, 1]) {
+// 첫 구매요청은 품목마다 대화가 하나, 둘째는 한 품목에 대화가 둘, 셋째부터는 없음
+for (const [i, l] of [[0, 0], [0, 1], [1, 0], [1, 0]]) {
   const conversationId = randomUUID()
-  summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[0].itemName }], hasActiveWork: false })
-  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
+  summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[l].itemName }], hasActiveWork: false })
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} ${registered[i].lines[l].itemName} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
 }
 // PR 하나에 연결된 대화는 품목 하나의 대화로 봄. PR-2026-1016만 품목이 둘임
 const lineIdsOf = (conversationId: string) => {
@@ -188,7 +188,7 @@ const received = [
 ]
 const quote = (quoteId: string, versionNo: number, more: object): [string, Record<string, unknown>] => [quoteId, { quoteId, mailMessageId: 'm-6', sourceDocId: 'doc-1', sourceSelectionRequired: false, sourceCandidates: [{ rawDocId: 'doc-1', name: '수정 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-2', name: '재질 성적서.pdf', attachmentIndex: 1 }], blockedAttachments: [], rfqVendorId: 'rv-5', versionNo, prevQuoteId: null, relation: 'REVISED', convertStatus: 'CONVERTED', status: 'VALID', isLatest: false, isFirstValid: false, vendorQuoteNo: 'DS-2612-07', rawItemText: '육각볼트 M8 × 30 SUS304', itemMatch: { matched: true, status: 'MATCHED', requestedItem: '육각볼트 M8', rawItemText: '육각볼트 M8 × 30 SUS304', reason: '품목명과 규격이 요청과 같음' }, quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', unitPrice: '1820.00', deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', deliveryRaw: '발주 후 영업일 10일', moq: '100.000', priceTerms: '부가세 별도', paymentTerms: '월말 마감 익월 말 현금', validUntil: '2027-01-31', fieldStatus: { finalAmount: { status: 'VERIFIED' }, leadTimeDays: { status: 'VERIFIED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽 합계' }, leadTimeDays: '1쪽 납기', deliveryRaw: '1쪽 납기' }, missingFields: [], mismatches: [], ...more }]
 const amounts = { name: 'finalAmount', mailValue: '205000.00', mailLocation: '4번째 줄', pdfValue: '208000.00', pdfLocation: '1쪽 합계' }
-const unread = { status: 'REVIEWING', convertStatus: 'PENDING', isLatest: false, isFirstValid: false, vendorQuoteNo: null, rawItemText: null, quotedQty: null, uom: null, finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, priceTerms: null, paymentTerms: null, validUntil: null, fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [] }
+const unread = { status: 'REVIEWING', convertStatus: 'PENDING', conversionFailure: undefined, isLatest: false, isFirstValid: false, vendorQuoteNo: null, rawItemText: null, quotedQty: null, uom: null, finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, priceTerms: null, paymentTerms: null, validUntil: null, fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [] }
 const quotes = new Map([
   quote('q-4', 4, { ...unread, mailMessageId: 'm-7', relation: 'SUPPLEMENT', sourceDocId: null, sourceSelectionRequired: true, sourceCandidates: [{ rawDocId: 'doc-3', name: '보완 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-4', name: '카탈로그.pdf', attachmentIndex: 1 }] }),
   quote('q-1', 1, { mailMessageId: 'm-3', sourceCandidates: [{ rawDocId: 'doc-1', name: '견적서_육각볼트.pdf', attachmentIndex: 0 }], blockedAttachments: [{ name: '단가표.xlsx', reason: 'PDF 파일만 사용할 수 있습니다.' }], relation: 'ORIGINAL', status: 'INCOMPLETE', finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, paymentTerms: null, validUntil: '2026-12-20', fieldStatus: { finalAmount: { status: 'MISMATCH' }, deliveryRaw: { status: 'MISMATCH' }, unitPrice: { status: 'UNVERIFIED' } }, missingFields: ['finalAmount', 'delivery'], mismatches: [amounts, { name: 'deliveryRaw', mailValue: '협의', mailLocation: '5번째 줄', pdfValue: '추후 안내', pdfLocation: '1쪽 납기' }] }),
@@ -285,14 +285,14 @@ const excluded = new Set<string>() // 회신 후보에서 뺀 업체
 const candidatesOf = (mail: { mailMessageId: string; processStatus: string }) => mail.mailMessageId !== 'm-4' || mail.processStatus !== 'LINK_WAIT' ? [] : [{ rfqId: rfqOf(1002).rfqId, rfqVendorId: 'rv-5', vendorName: '동서볼트', purchaseRequestLineId: 'line-1002', clue: '보낸 메일의 회신', conflict: '발신자가 다른 업체' }, { rfqId: 'rfq-other', rfqVendorId: 'rv-other', vendorName: '동서볼트', purchaseRequestLineId: 'line-991', clue: '보낸 사람 주소가 같음' }].filter((c) => !excluded.has(c.rfqVendorId))
 const vendorNames = ['', '한빛정밀', '대성기공', '새론테크', '미래하이텍', '동서볼트', '', '', '', '누리볼트', '', '가온정공', '다온테크']
 const acked = new Map<number, string>() // 대체 모델 결과를 재확인한 시각
-type Alert = { notificationId: string; kind: string; message: string; targetRef: null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
 const kinds: [string, string, number?][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 납품 장소를 물었습니다.', 1], ['RECOMMEND_DONE', '육각볼트 M8 추천이 끝났습니다. 3곳을 찾았습니다.', 2], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
 const alerts: Alert[] = []
 const streams = new Set<ServerResponse>()
 const alertMode = process.env.MOCK_ALERTS
 const notify = (at: number) => {
   const [kind, message, i] = kinds[alerts.length % kinds.length]
-  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: null, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
+  alerts.unshift({ notificationId: randomUUID(), kind, message, targetRef: i === undefined ? null : { purchaseRequestLineIds: [registered[i].lines[0].purchaseRequestLineId] }, ...(i !== undefined && { purchaseRequestId: registered[i].purchaseRequestId }), createdAt: new Date(at).toISOString(), readAt: null })
   for (const s of streams) s.write(`event: ${kind}\ndata: {}\n\n`)
 }
 if (!alertMode) for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
@@ -996,7 +996,7 @@ createServer(async (req, res) => {
     }
     const next = { ...old, ...unread, quoteId, versionNo: isNew ? quotes.size + 1 : old.versionNo, sourceDocId: rawDocId, sourceSelectionRequired: false }
     quotes.set(quoteId, next)
-    setTimeout(() => Object.assign(next, file.name === '카탈로그.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED' } : { status: 'VALID', convertStatus: 'CONVERTED', isLatest: true, rawItemText: '육각볼트 M8 × 30 SUS304', quotedQty: '100.000', uom: 'EA', finalAmount: '179000.00', leadTimeDays: 7, leadTimeBasis: 'CALENDAR_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금' }), 4000)
+    setTimeout(() => Object.assign(next, file.name === '카탈로그.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED', conversionFailure: { code: 'UNREADABLE_PDF', message: '암호가 설정된 PDF라 읽을 수 없습니다. 암호를 푼 파일을 업체에 요청해 주세요.' } } : { status: 'VALID', convertStatus: 'CONVERTED', isLatest: true, rawItemText: '육각볼트 M8 × 30 SUS304', quotedQty: '100.000', uom: 'EA', finalAmount: '179000.00', leadTimeDays: 7, leadTimeBasis: 'CALENDAR_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금' }), 4000)
     return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } })
   }
 

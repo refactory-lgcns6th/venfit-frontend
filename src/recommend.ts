@@ -211,6 +211,8 @@ export const DIG_LIMIT = '이 품목은 조사 횟수를 모두 써서 더 조�
 // 조사를 요청하지 못한 이유
 export const digRefusedOf = ({ code, message }: { code: unknown; message: string }): { text: string; lost?: true; recheck?: true } =>
   typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? { text: '조사 요청이 전해졌는지 확인하지 못했어요.', lost: true, recheck: true }
+    : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천하거나 조사하고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
+    : code === 'BUYER_HOLD' ? { text: '보류 중인 업무라 조사하지 않았어요. 재개한 뒤 다시 요청해 주세요.' }
     : { text: code === 'METADATA_LIMIT_REACHED' ? DIG_LIMIT : message }
 
 // 다시 추천해 달라고 하지 못한 이유
