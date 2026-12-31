@@ -46,6 +46,6 @@ test('이름이 겹쳐 대화가 여러 개면 알림의 품목행과 같은 대
   const failed = { status: 'rejected' as const, reason: null }
   assert.equal(ownOf(['a', 'b'], [read('l1'), read('l2')], 'l2'), 'b')
   assert.equal(ownOf(['a', 'b'], [failed, read('l2')], 'l2'), 'b')
-  assert.equal(ownOf(['a', 'b'], [read('l1', 'l2'), read('l3')], 'l2'), undefined) // 여러 품목의 대화는 고르지 않음
+  assert.equal(ownOf(['a', 'b'], [read('l2', 'l1'), read('l3')], 'l2'), undefined) // 여러 품목의 대화는 고르지 않음
   assert.equal(ownOf(['a', 'b'], [read('l2'), read('l2')], 'l2'), undefined)
 })
