@@ -11,6 +11,7 @@ import { isHold, onHold, pressable, tellHold, type HoldAction } from './hold'
 import { HoldCard } from './HoldCard'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { linkOf, titleOf, type ConversationSummary } from './conversations'
+import type { Aim } from './notifications'
 import { RecommendCard } from './RecommendCard'
 import { StageBar } from './StageBar'
 import { EDITABLE, FINAL, statusNow } from './stages'
@@ -33,6 +34,7 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
+  aim?: Aim // 누른 알림이 가리키는 것
   summary?: ConversationSummary | null // 없으면 찾는 중, null이면 불러오지 못함
   turns: number
   onCreated: (conversationId: string) => void
@@ -41,7 +43,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, aim, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -348,7 +350,7 @@ export function Chat({ me, channel, conversationId, summary, turns, onCreated, o
           {fresh && channel === 'BUYER' && <BriefingList onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <UnlinkedReplies empNo={me.empNo} onSignedOut={onSignedOut} />}
           {fresh && channel === 'BUYER' && <CodeMappings onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onReread={() => setMoves((n) => n + 1)} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} aim={aim} changes={turns + reads + holds} readOnly={phase === 'closed'} onStay={() => { stick.current = false }} onReread={() => setMoves((n) => n + 1)} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>

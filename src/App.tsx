@@ -6,6 +6,7 @@ import type { ConversationSummary } from './conversations'
 import { Login, Notice } from './Login'
 import { MirrorStatus } from './MirrorStatus'
 import { NotificationPanel } from './NotificationPanel'
+import type { Aim } from './notifications'
 import { Shell } from './Shell'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
@@ -19,7 +20,7 @@ const openChat = () => {
 
 export function App() {
   const [state, setState] = useState<State>({ at: 'loading' })
-  const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
+  const [chat, setChat] = useState<{ id?: string; opened: number; aim?: Aim }>({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
   const [createdId, setCreatedId] = useState<string>()
   const [ends, setEnds] = useState(0) // 초안을 등록하거나 취소한 횟수
   const [turns, setTurns] = useState(0)
@@ -40,11 +41,15 @@ export function App() {
     addEventListener('popstate', onMove)
     return () => removeEventListener('popstate', onMove)
   }, [])
-  const open = (id?: string) => {
+  const open = (id?: string, aim?: Aim) => {
     const path = id ? `/chat/${encodeURIComponent(id)}` : '/'
-    if (id && path === location.pathname) return // 보던 대화를 다시 누르면 쓰던 글과 받던 답변을 그대로 둠
+    if (id && path === location.pathname) { // 보던 대화를 다시 누르면 쓰던 글과 받던 답변을 그대로 둠
+      if (!aim) return
+      setTurns((n) => n + 1) // 알림이 온 사이 바뀐 표와 진행 단계를 다시 읽음
+      return setChat((c) => ({ ...c, aim }))
+    }
     if (path !== location.pathname) history.pushState(null, '', path)
-    setChat((c) => ({ id, opened: c.opened + 1 }))
+    setChat((c) => ({ id, opened: c.opened + 1, aim }))
   }
   const onCreated = (empNo: string, id: string) => {
     moveUnsent(empNo, id)
@@ -102,7 +107,7 @@ export function App() {
       error={logoutError}
     >
       {channel
-        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} turns={turns} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onDraftEnd={() => setEnds((n) => n + 1)} onSignedOut={signedOut} />
+        ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} aim={chat.aim} summary={chat.id ? infos[chat.id] : undefined} turns={turns} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onDraftEnd={() => setEnds((n) => n + 1)} onSignedOut={signedOut} />
         : <main className="main"><div className="col home"><div className="hello"><h2>{me.displayName}님, 안녕하세요</h2><p>채팅은 요청자와 구매 담당만 쓸 수 있어요.</p></div></div></main>}
     </Shell>
   )
