@@ -14,6 +14,7 @@ type Options<T> = {
   scope?: string // 같은 경로에서도 따로 볼 작업의 이름
   isHeld?: () => Promise<boolean> // 지금 보류 중인지 새로 읽음. 재개하면 다시 확인할 화면만 줌
   hasResult?: (about: T) => Promise<boolean> // 다른 작업이 이어받아 상태를 볼 수 없을 때 결과가 나왔는지 새로 읽음
+  early?: true // 결과가 작업이 끝나기 전에 나올 수 있어 hasResult를 먼저 봄
 }
 
 // API 경로와 scope마다 하나. 다른 대화에 다녀와도 이어서 확인하고, 응답을 못 받아도 같은 키로 보내 한 번만 하게 카드 밖에 둠
@@ -22,7 +23,7 @@ const tasks = new Map<string, Task<unknown>>()
 const TAKEN_LIMIT = 15 * 60_000 // 추천 작업의 시간 한도. 이어받은 작업이 실패해도 다시 요청할 수 있게 함
 
 // 접수만 하고 결과는 U-116으로 확인하는 작업. 떠났다 돌아오거나 다시 확인하면 멈춘 데부터 이어서 함
-export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut, scope = '', isHeld, hasResult }: Options<T>) {
+export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted, onEnd, onSignedOut, scope = '', isHeld, hasResult, early }: Options<T>) {
   const name = `${path} ${scope}`
   const [task, setTask] = useState(() => tasks.get(name) as Task<T> | undefined)
   const [stuck, setStuck] = useState<Stuck & { about: T }>() // 어느 대상의 작업이었는지 끝난 뒤에도 앎
@@ -49,6 +50,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
         }
       }
       for (;;) {
+        if (early && await hasResult?.(task.about)) return stop.signal.aborted ? undefined : end(task.about)
         const status = await statusOf(() => api('GET', `/operations/${encodeURIComponent(task.taskRunId!)}`, { signal: signal() }), isHeld)
         if (stop.signal.aborted) return
         if (status === 'DONE') return end(task.about)
