@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedOf, isHold, keyFor, onHold, pathOf, pressable, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
+import { alertTargets, endedOf, isHold, keyFor, onHold, pathOf, pressable, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
 import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
@@ -29,6 +29,18 @@ test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
   const first = keyFor(keys, '예산 확인')
   assert.notEqual(keyFor(keys, '일정 변경'), first)
   assert.equal(keyFor(keys, '예산 확인'), first)
+})
+
+test('알림 대상은 품목명 대신 행 ID로 구분하고 조회되지 않은 행은 한 번만 셈', () => {
+  const lines = [
+    { purchaseRequestLineId: 'a', lineNo: 1, itemName: '볼트', onHold: false },
+    { purchaseRequestLineId: 'b', lineNo: 2, itemName: '볼트', onHold: false, closedReason: 'LINE_DELETED' },
+    { purchaseRequestLineId: 'c', lineNo: 3, itemName: '너트', onHold: true },
+  ]
+  const { targets, missing } = alertTargets(lines, ['b', 'c', 'd', 'd'])
+  assert.deepEqual(lines.filter((line) => targets.has(line.purchaseRequestLineId)).map((line) => line.lineNo), [2, 3])
+  assert.equal(missing, 1)
+  assert.equal(alertTargets(lines, []).missing, 0)
 })
 
 test('구매요청이 삭제됐을 때만 구매요청 전체가 끝난 이유로 봄', () => {

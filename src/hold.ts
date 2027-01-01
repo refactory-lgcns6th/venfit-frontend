@@ -7,7 +7,23 @@ export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE
 
 export type HoldDetail = {
   erpPrNo: string
-  lines: (Closed & { purchaseRequestLineId: string; lineNo: number; itemName: string; onHold: boolean })[]
+  asOf?: string
+  lines: (Closed & {
+    purchaseRequestLineId: string
+    lineNo: number
+    itemName: string
+    onHold: boolean
+    stage?: string | null
+    evalRunStatus?: string | null
+  })[]
+}
+
+// 같은 이름의 품목도 행 ID로 구분함. 조회되지 않은 행의 삭제 여부는 알 수 없음.
+export function alertTargets(lines: HoldDetail['lines'], ids: readonly string[]) {
+  const targets = new Set(ids)
+  const found = new Set(lines.map((line) => line.purchaseRequestLineId))
+  const missing = [...targets].filter((id) => !found.has(id)).length
+  return { targets, missing }
 }
 
 // U-021은 두 범위 중 하나만 보류돼도 onHold임. U-023의 최신 기록을 범위마다 한 건씩 읽음.
