@@ -499,7 +499,10 @@ createServer(async (req, res) => {
     const specs = [[{ specName: '호칭', categorical: 'M8' }, 'M8'], [{ specName: '길이', value: 30, unit: 'mm' }, '30mm'], [{ specName: '소재', categorical: 'STS304' }, 'SUS304'], [{ specName: '표면 처리', categorical: '무전해 니켈' }, null]] as const
     return json(200, { data: {
       ...base,
-      specMatches: v.specMatch === 'PENDING' ? [] : specs.map(([requested, rawValue], i) => ({ specName: requested.specName, requested, vendorValue: rawValue && (v.vendorId !== 2 || i) ? { rawValue } : null, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
+      specMatches: specs.map(([requested, value], i) => {
+        const rawValue = v.specMatch === 'PENDING' ? null : value
+        return { specName: requested.specName, requested, vendorValue: rawValue && (v.vendorId !== 2 || i) ? { rawValue } : null, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: !rawValue }
+      }),
       judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { siteRef: '1' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
         { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
