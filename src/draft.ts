@@ -1,5 +1,5 @@
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
-export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
+export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]

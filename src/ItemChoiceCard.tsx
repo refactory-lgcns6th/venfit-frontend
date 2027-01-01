@@ -28,6 +28,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const { box, live } = useResult(done ?? (status?.error && status))
   const name = nameOf(line)
+  const found = choice.result === 'SINGLE' || choice.result === 'MULTIPLE'
 
   const pick = async (item: Item | null) => {
     const id = purchaseRequestId!
@@ -39,7 +40,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     setStatus({ text: '저장하고 있어요.' })
     try {
       const path = `/purchase-requests/${encodeURIComponent(id)}/lines/${encodeURIComponent(choice.purchaseRequestLineId)}/item-selection`
-      const saved = await api<{ versionNo: number; line: DraftLine }>('POST', path, { body: item ? { itemCode: item.itemCode } : { unregistered: true, candidatesChecked: choice.result === 'MULTIPLE' || undefined }, ifMatch: versions.get(id) })
+      const saved = await api<{ versionNo: number; line: DraftLine }>('POST', path, { body: item ? { itemCode: item.itemCode } : { unregistered: true, candidatesChecked: found || undefined }, ifMatch: versions.get(id) })
       onSaved(id, choice.purchaseRequestLineId, saved)
       settle(saved.line)
     } catch (e) {
@@ -79,6 +80,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
     : choice.result === 'FORBIDDEN' ? 'ERP 품목을 조회할 권한이 없어요. ERP 담당자에게 확인해 주세요.'
     : !purchaseRequestId ? LOST
     : choice.result === 'NONE' ? 'ERP에서 맞는 품목을 찾지 못했어요. 이름이나 규격을 더 자세히 말씀해 주시면 다시 찾아볼게요.'
+    : choice.result === 'SINGLE' ? 'ERP에서 품목을 하나 찾았어요. 맞으면 눌러서 골라 주세요.'
     : '맞는 품목을 골라 주세요.'
   return (
     <div className="choice" ref={box} tabIndex={-1} role="group" aria-label={`${name ?? '품목'} 고르기`}>
@@ -89,7 +91,7 @@ export function ItemChoiceCard({ choice, purchaseRequestId, line, stale, ended, 
       {again && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setDone(null); box.current!.focus() }}>다시 고르기</button>}
       {/* 어느 품목인지 보여 줄 수 있을 때만 누르게 함 */}
       {open && choice.result === 'NONE' && name && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => void pick(null)}>ERP 미등록 품목으로 표시</button>}
-      {open && choice.result === 'MULTIPLE' && (
+      {open && found && (
         <>
           <ul>
             {choice.items.map((i) => (
