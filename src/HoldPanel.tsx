@@ -28,9 +28,12 @@ export function HoldPanel({ me, source, changes, locked, onSaving, onClose, onSi
   const [done, setDone] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [loading, setLoading] = useState(true)
+  const waitingForResult = locked || uncertain
 
   useEffect(() => { box.current!.showModal() }, [])
   useEffect(() => {
+    // 다른 탭에서 먼저 갱신해도 재개 응답과 재시도 키를 가진 카드를 유지함.
+    if (waitingForResult) return
     const stop = new AbortController()
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(15_000)])
     setLoading(true)
@@ -59,7 +62,7 @@ export function HoldPanel({ me, source, changes, locked, onSaving, onClose, onSi
       setLoading(false)
     })
     return () => stop.abort()
-  }, [source, changes, tries])
+  }, [source, changes, tries, waitingForResult])
 
   const select = (next?: HoldAction) => {
     body.current!.focus({ preventScroll: true })

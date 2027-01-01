@@ -1593,7 +1593,8 @@ createServer(async (req, res) => {
     if (!known && heldAt.has(n + 1000) && !holdRecords.has(purchaseRequestId)) {
       recordHold(purchaseRequestId, `line-${n + 1000}`, 'HOLD', '예산 확인', new Date(heldAt.get(n + 1000)!).toISOString())
     }
-    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: heldAt.has(n + 1000), ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
+    const onHold = known ? known.lines.some((l) => heldLine(purchaseRequestId, l.purchaseRequestLineId)) : heldAt.has(n + 1000)
+    return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold, ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
   if (/^\/api\/v1\/purchase-requests\/[^/]+\/audit-trail$/.test(url.pathname) && req.method === 'GET') {
