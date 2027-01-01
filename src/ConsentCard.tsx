@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type ApiError } from './api'
-import { qtyText, type ScopeConsent } from './consent'
+import { qtyText, savedOf, type ScopeConsent } from './consent'
 import { useResult } from './useResult'
 
 type Answer = 'AGREED' | 'DECLINED'
@@ -58,7 +58,7 @@ export function ConsentCard({ conversationId, asked, stale, locked, onDraft, onR
         <p><b>접수할 품목</b></p>
         <ul>
           {asked.includedLines.map((l, i) => (
-            <li key={i}><div><b>{l.itemName || l.rawText}</b><span>{qtyText(l)}</span>{l.itemName && l.rawText !== l.itemName && <span>말씀하신 내용: {l.rawText}</span>}</div></li>
+            <li key={i}><div><b>{l.itemName || l.rawText}</b><span>{qtyText(l)}</span>{savedOf(l).map((s) => <span key={s}>{s}</span>)}{l.itemName && l.rawText !== l.itemName && <span>말씀하신 내용: {l.rawText}</span>}</div></li>
           ))}
         </ul>
         <p><b>접수하지 않는 용역</b></p>

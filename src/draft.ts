@@ -1,5 +1,5 @@
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
-export type ItemChoice = { purchaseRequestLineId: string; result: 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
+export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
@@ -56,7 +56,7 @@ export function specsOf(specs: unknown): string {
   if (typeof specs === 'string') return specs
   if (!specs) return ''
   const list = (specs as { specList?: Spec[] }).specList
-  if (!Array.isArray(list)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
+  if (!Array.isArray(list) || list.some((s) => !s?.specName)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
   return list.map(({ specName, unit, value, minValue, maxValue, categorical }) => {
     const u = unit ?? ''
     const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
