@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lineRowOf, missedOf, stagesOf, statusNow, type RequestRow } from './stages.ts'
+import { lineProgress, lineRowOf, missedOf, stagesOf, statusNow, type RequestRow } from './stages.ts'
+
+test('상세는 품목별 마지막 완료 단계와 추천 실패·중단을 구분함', () => {
+  assert.equal(lineProgress({ stage: 'RFQ' }), '견적 요청 완료')
+  assert.equal(lineProgress({ stage: 'ERP_TRANSFER' }), 'ERP 전송 완료')
+  assert.equal(lineProgress({ stage: null, evalRunStatus: 'EVALUATING' }), '업체 추천 진행 중')
+  assert.equal(lineProgress({ stage: null, evalRunStatus: 'FAILED' }), '업체 추천 실패')
+  assert.equal(lineProgress({ stage: null, evalRunStatus: 'STOPPED' }), '업체 추천 중단')
+  assert.equal(lineProgress({ stage: null }), '업체 추천 완료 전')
+  assert.equal(lineProgress({}), '진행 단계를 확인할 수 없어요.')
+})
 
 test('구매 담당자는 끝난 단계의 다음이 지금 단계임', () => {
   assert.equal(stagesOf('BUYER', 'REGISTERED', null)!.done, 0)

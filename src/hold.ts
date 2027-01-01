@@ -1,13 +1,40 @@
 import { closedOf, type Closed } from './recommend.ts'
 import type { Rfq } from './rfq'
-import { apiPage, ApiError } from './api.ts'
+import { apiPage, apiPart, ApiError } from './api.ts'
 import type { AuditRecord } from './audit'
 
 export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE' | 'PR' }
 
 export type HoldDetail = {
   erpPrNo: string
-  lines: (Closed & { purchaseRequestLineId: string; lineNo: number; itemName: string; onHold: boolean })[]
+  asOf?: string
+  lines: (Closed & {
+    purchaseRequestLineId: string
+    lineNo: number
+    itemName: string
+    onHold: boolean
+    stage?: string | null
+    evalRunStatus?: string | null
+  })[]
+}
+
+export async function readDetail(requestId: string, signal: AbortSignal, lineId?: string) {
+  const { data: pr, partial } = await apiPart<HoldDetail>(`/purchase-requests/${encodeURIComponent(requestId)}`, { signal })
+  // 담당에서 빠진 뒤에도 본인 요청이면 U-021이 품목행 ID 없는 요청자용 응답을 돌려줌.
+  if (!pr.lines?.length || pr.lines.some((line) => !line.purchaseRequestLineId || typeof line.onHold !== 'boolean') ||
+    lineId && !pr.lines.some((line) => line.purchaseRequestLineId === lineId)) {
+    throw new ApiError('NOT_FOUND', '')
+  }
+  const holds = await readHolds(requestId, pr, signal)
+  return { requestId, pr, partial, holds }
+}
+
+// 같은 이름의 품목도 행 ID로 구분함. 조회되지 않은 행의 삭제 여부는 알 수 없음.
+export function alertTargets(lines: HoldDetail['lines'], ids: readonly string[]) {
+  const targets = new Set(ids)
+  const found = new Set(lines.map((line) => line.purchaseRequestLineId))
+  const missing = [...targets].filter((id) => !found.has(id)).length
+  return { targets, missing }
 }
 
 // U-021은 두 범위 중 하나만 보류돼도 onHold임. U-023의 최신 기록을 범위마다 한 건씩 읽음.

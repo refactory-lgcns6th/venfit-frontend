@@ -24,6 +24,15 @@ export async function aimOf({ targetRef }: Pick<Notification, 'targetRef'>, vend
 
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 
+export type AlertDetail = { requestId: string; alertLineIds: string[] }
+
+// U-031·U-032. 견적이나 ERP 전송을 가리키는 알림은 품목 수와 관계없이 기존 경로로 엶.
+export function detailOf({ kind, purchaseRequestId, targetRef }: Notification): AlertDetail | undefined {
+  if (kind !== 'NEW_PR' || !purchaseRequestId || targetRef?.quoteId || targetRef?.draftId) return
+  const alertLineIds = targetRef?.purchaseRequestLineIds
+  if (alertLineIds && alertLineIds.length > 1) return { requestId: purchaseRequestId, alertLineIds }
+}
+
 // 대화가 여러 개여도 전송 묶음은 하나로 정해져 있음. 견적 알림은 기존 경로로 엶.
 export function transferFor({ targetRef }: Notification, conversations: number) {
   if (conversations > 1 && !targetRef?.quoteId) return targetRef?.draftId

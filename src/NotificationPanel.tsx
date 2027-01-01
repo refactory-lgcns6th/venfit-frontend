@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
 import type { Quote } from './quote'
-import { aimOf, cursorAfter, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Aim, type Notification } from './notifications'
+import { aimOf, cursorAfter, detailOf, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Aim, type AlertDetail, type Notification } from './notifications'
 import { TransferPanel } from './TransferPanel'
 
 const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
-export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversationId: string, aim?: Aim) => void; onSignedOut: () => void }) {
+export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
+  onOpen: (conversationId: string, aim?: Aim) => void
+  onDetail: (source: AlertDetail) => void
+  onSignedOut: () => void
+}) {
   const [list, setList] = useState<Notification[]>([])
   const [toasts, setToasts] = useState<Notification[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -82,7 +86,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
     mounted.current = new AbortController()
     let stream: EventSource
     let retry: ReturnType<typeof setTimeout>
-    // 이벤트에 무엇이 담기는지 명세에 없어, 오면 목록을 다시 받음. 끊긴 동안 온 알림도 다시 이어질 때 받음
+    // 끊긴 동안 온 알림도 함께 받도록 연결과 이벤트 수신 때 목록을 다시 읽음
     const again = () => void load()
     const connect = () => {
       stream = new EventSource('/api/v1/notifications/stream')
@@ -110,6 +114,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
   }, [open, notes])
 
   const choose = (n: Notification) => {
+    finding.current?.abort()
     setNotes([])
     setToasts((all) => all.filter((t) => t.notificationId !== n.notificationId))
     if (!n.readAt) {
@@ -118,11 +123,17 @@ export function NotificationPanel({ onOpen, onSignedOut }: { onOpen: (conversati
         .then(({ readAt }) => setList((all) => all.map((x) => x.notificationId === n.notificationId ? { ...x, readAt } : x)))
         .catch((e) => { if (!signal.aborted) setNotes((all) => [...all, `읽음으로 바꾸지 못했어요. ${messageOf(e)}`]) })
     }
+    const detail = detailOf(n)
+    if (detail) {
+      panel.current!.hidePopover()
+      button.current!.focus()
+      onDetail(detail)
+      return
+    }
     void find(n)
   }
   // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창을 열거나 다른 화면으로 가면 그만둠
   const find = async (n: Notification) => {
-    finding.current?.abort()
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
     const here = location.pathname

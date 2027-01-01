@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimOf, cursorAfter, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Notification } from './notifications.ts'
+import { aimOf, cursorAfter, detailOf, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -31,6 +31,18 @@ test('새 알림은 뒤에 붙고, 누르려는 동안에는 있던 것을 밀�
   assert.equal(ids(stack([a], [c, b], false)), 'abc')
   assert.equal(ids(stack([a, b], [d, c], false)), 'bcd')
   assert.equal(ids(stack([a, b], [d, c], true)), 'abc')
+})
+
+test('여러 품목의 신규 구매요청만 대화 검색 없이 상세로 연결함', () => {
+  const purchaseRequestLineIds = ['l1', 'l2']
+  const targetRef = { purchaseRequestLineIds }
+  const alert = n({ purchaseRequestId: 'p', targetRef })
+  assert.deepEqual(detailOf(alert), { requestId: 'p', alertLineIds: purchaseRequestLineIds })
+  for (const other of [
+    { targetRef: { purchaseRequestLineIds: ['l1'] } }, { targetRef: null }, { purchaseRequestId: undefined },
+    { kind: 'PR_REGISTERED' }, { kind: 'HUMAN_REVIEW' },
+    { targetRef: { ...targetRef, quoteId: 'q' } }, { targetRef: { ...targetRef, draftId: 'd' } },
+  ]) assert.equal(detailOf({ ...alert, ...other }), undefined)
 })
 
 test('알림이 한 품목을 가리킬 때만 그 품목의 대화를 찾음', () => {

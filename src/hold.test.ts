@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedOf, isHold, keyFor, onHold, pathOf, pressable, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
+import { alertTargets, endedOf, isHold, keyFor, onHold, pathOf, pressable, readDetail, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
 import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
@@ -29,6 +29,43 @@ test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
   const first = keyFor(keys, '예산 확인')
   assert.notEqual(keyFor(keys, '일정 변경'), first)
   assert.equal(keyFor(keys, '예산 확인'), first)
+})
+
+test('부분 조회 후 다시 읽으면 최신 기준 시각을 표시하고 부분 조회 안내를 해제함', async (t) => {
+  const lines = [{ purchaseRequestLineId: 'a', lineNo: 1, itemName: '볼트', onHold: false }]
+  const saved = '2026-12-28T01:00:00Z'
+  const latest = '2026-12-28T01:05:00Z'
+  const responses = [
+    { data: { erpPrNo: 'PR-1', lines, asOf: saved }, meta: { partial: true, failedSources: ['ERP'] } },
+    { data: { erpPrNo: 'PR-1', lines, asOf: latest } },
+  ]
+  t.mock.method(globalThis, 'fetch', async () => Response.json(responses.shift()))
+  const read = () => readDetail('p', new AbortController().signal)
+  const first = await read()
+  assert.equal(first.partial, true)
+  assert.equal(first.pr.asOf, saved)
+  const refreshed = await read()
+  assert.equal(refreshed.partial, false)
+  assert.equal(refreshed.pr.asOf, latest)
+})
+
+test('담당 변경 후 요청자용 응답이 오면 보류 기록을 읽기 전에 상세를 가림', async (t) => {
+  const lines = [{ lineNo: 1, itemName: '볼트', onHold: true }, { lineNo: 2, itemName: '너트', onHold: false }]
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { erpPrNo: 'PR-1', lines } }))
+  await assert.rejects(readDetail('p', new AbortController().signal), { code: 'NOT_FOUND' })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('알림 대상은 품목명 대신 행 ID로 구분하고 조회되지 않은 행은 한 번만 셈', () => {
+  const lines = [
+    { purchaseRequestLineId: 'a', lineNo: 1, itemName: '볼트', onHold: false },
+    { purchaseRequestLineId: 'b', lineNo: 2, itemName: '볼트', onHold: false, closedReason: 'LINE_DELETED' },
+    { purchaseRequestLineId: 'c', lineNo: 3, itemName: '너트', onHold: true },
+  ]
+  const { targets, missing } = alertTargets(lines, ['b', 'c', 'd', 'd'])
+  assert.deepEqual(lines.filter((line) => targets.has(line.purchaseRequestLineId)).map((line) => line.lineNo), [2, 3])
+  assert.equal(missing, 1)
+  assert.equal(alertTargets(lines, []).missing, 0)
 })
 
 test('구매요청이 삭제됐을 때만 구매요청 전체가 끝난 이유로 봄', () => {
