@@ -31,6 +31,24 @@ test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
   assert.equal(keyFor(keys, '예산 확인'), first)
 })
 
+test('부분 조회 후 다시 읽으면 최신 기준 시각을 표시하고 부분 조회 안내를 해제함', async (t) => {
+  const lines = [{ purchaseRequestLineId: 'a', lineNo: 1, itemName: '볼트', onHold: false }]
+  const saved = '2026-12-28T01:00:00Z'
+  const latest = '2026-12-28T01:05:00Z'
+  const responses = [
+    { data: { erpPrNo: 'PR-1', lines, asOf: saved }, meta: { partial: true, failedSources: ['ERP'] } },
+    { data: { erpPrNo: 'PR-1', lines, asOf: latest } },
+  ]
+  t.mock.method(globalThis, 'fetch', async () => Response.json(responses.shift()))
+  const read = () => readDetail('p', new AbortController().signal)
+  const first = await read()
+  assert.equal(first.partial, true)
+  assert.equal(first.pr.asOf, saved)
+  const refreshed = await read()
+  assert.equal(refreshed.partial, false)
+  assert.equal(refreshed.pr.asOf, latest)
+})
+
 test('담당 변경 후 요청자용 응답이 오면 보류 기록을 읽기 전에 상세를 가림', async (t) => {
   const lines = [{ lineNo: 1, itemName: '볼트', onHold: true }, { lineNo: 2, itemName: '너트', onHold: false }]
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { erpPrNo: 'PR-1', lines } }))
