@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './conversations'
+import { specValueOf } from './draft'
 import { TradeHistory } from './TradeHistory'
 import { VendorDetail } from './VendorDetail'
 import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, DIG_NOTE, unknownsOf, type Evidence, type Run, type Vendor } from './recommend'
@@ -68,7 +69,7 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, bu
               <div><dt>평가 당시 업체명</dt><dd>{found.vendorNameAtEvaluation ?? '확인 안 됨'}</dd></div>
               <div><dt>영업 상태</dt><dd>{found.bizStatus ?? '확인 안 됨'}{found.bizStatusAsOf && <span>{whenOf(found.bizStatusAsOf)} 확인</span>}</dd></div>
               <div><dt>ERP 거래</dt><dd>{ERP[found.erpTradingStatus ?? ''] ?? '확인 안 됨'}</dd></div>
-              {found.itemMatch && <div><dt>비교한 품목</dt><dd>{found.itemMatch.internalName}<span>업체 표기: {found.itemMatch.vendorRaw}</span></dd></div>}
+              {found.itemMatch && <div><dt>비교한 품목</dt><dd>{found.itemMatch.internalName}{found.itemMatch.vendorRaw && <span>업체 표기: {found.itemMatch.vendorRaw}</span>}</dd></div>}
             </dl>
             <section>
               <h3>스펙 비교</h3>
@@ -77,7 +78,8 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, bu
                   {found.specMatches.map((s, i) => (
                     <li key={i}>
                       <p><b>{s.specName}</b><span className={`verdict ${s.result}`}>{SPEC_RESULT[s.result]}</span></p>
-                      <p>요청 {s.requested ?? '없음'} · 업체 {s.vendorValue?.rawValue ?? '확인 안 됨'}</p>
+                      <p>요청 {s.requested ? specValueOf(s.requested) : '없음'}{(s.vendorValue || s.result === 'UNKNOWN') && ` · 업체 ${s.vendorValue?.rawValue ?? '확인 안 됨'}`}</p>
+                      {!s.vendorValue && s.result !== 'UNKNOWN' && <p className="note">업체 값이 하나로 남아 있지 않아요. 아래 판정 근거를 확인해 주세요.</p>}
                       {s.reviewRequired && <p className="note">담당자가 한 번 더 확인해야 해요.</p>}
                     </li>
                   ))}
