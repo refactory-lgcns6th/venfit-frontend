@@ -10,12 +10,13 @@ type Props = {
   action: HoldAction
   stale: boolean // 같은 대상의 새 버튼이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중
-  onSaving: (saving: boolean) => void
+  onSaving: (saving: boolean, finished?: boolean) => void
+  inDetail?: boolean
   onSignedOut: () => void
 }
 
 // 보류와 재개는 담당자가 여기서 누를 때만 적용됨(U-121~U-124)
-export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }: Props) {
+export function HoldCard({ empNo, action, stale, locked, onSaving, inDetail, onSignedOut }: Props) {
   const [type, setType] = useState(action.type) // 다음에 누를 일
   const path = pathOf(action, type)
   const [reason, setReason] = useState(() => unsentOf(empNo, path)) // 같은 대상에 쓰다 만 사유
@@ -30,6 +31,7 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
 
   const apply = async () => {
     const why = reason.trim()
+    let finished = false
     onSaving(true)
     keepUnsent(empNo, path, '') // 적용하는 동안 새 카드가 나와도 같은 사유를 또 내지 않게 함
     setStatus({ text: '저장하고 있어요.' })
@@ -39,11 +41,12 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
       setDone({
         title: `${scope} ${verb}함 · ${whenOf(saved.createdAt)}`,
         notes: [`사유: ${why}`, again ? `그사이 내용이 바뀐 ${again}건은 다시 승인해야 진행돼요.` : ''].filter(Boolean),
-        resumable: type === 'HOLD',
+        resumable: type === 'HOLD' && !inDetail,
       })
       setStatus(null)
       setReason('')
       keys.current.clear()
+      finished = true
     } catch (e) {
       const { code, message } = e as ApiError
       const ended = code === 'NOT_RESUMABLE' || code === 'LINE_CLOSED'
@@ -54,9 +57,10 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, onSignedOut }
         // 끝난 업무인지 보류 중이 아닌지는 서버 문장으로만 구분됨
         setDone({ title: message, notes: cause ? [cause] : [], resumable: false })
         setStatus(null)
+        finished = true
       } else setStatus({ text: message, error: true })
     } finally {
-      onSaving(false)
+      onSaving(false, finished)
     }
   }
 

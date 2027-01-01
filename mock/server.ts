@@ -143,6 +143,24 @@ const mails = new Map<string, { versionNo: number; to: string[]; subject: string
 const viewed = new Set<string>() // 근거나 거래 실적을 한 번이라도 조회한 업체
 const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
 const listed = new Map<string, number>() // 목록에서 준 구매요청 ID와 ERP 번호의 끝자리
+const holdRecords = new Map<string, { purchaseRequestLineId?: string; kind: string; createdAt: string; detail: { reason: string } }[]>()
+const held = (requestId: string, lineId?: string) =>
+  holdRecords.get(requestId)?.find((r) => r.purchaseRequestLineId === lineId)?.kind === 'HOLD'
+const heldLine = (requestId: string, lineId: string) => held(requestId) || held(requestId, lineId)
+const linesOf = (requestId: string) => {
+  const pr = registered.find((r) => r.purchaseRequestId === requestId)
+  if (pr) return pr.lines
+  const n = listed.get(requestId)
+  if (n === undefined) return []
+  const number = n + 1000
+  return [{ purchaseRequestLineId: `line-${number}`, lineNo: 1, erpItemCode: null, itemName: '육각볼트', ...closed.get(number) }]
+}
+const requestOf = (lineId: string) => registered.find((r) => r.lines.some((l) => l.purchaseRequestLineId === lineId))?.purchaseRequestId ??
+  [...listed.keys()].find((id) => linesOf(id).some((l) => l.purchaseRequestLineId === lineId))
+const recordHold = (requestId: string, purchaseRequestLineId: string | undefined, kind: string, reason: string, createdAt: string) => {
+  holdRecords.set(requestId, [{ purchaseRequestLineId, kind, detail: { reason }, createdAt }, ...holdRecords.get(requestId) ?? []])
+}
+recordHold(registered[3].purchaseRequestId, registered[3].lines[0].purchaseRequestLineId, 'HOLD', '예산 확인', new Date().toISOString())
 let stageRead: number | undefined // PR-2026-1022의 진행 단계를 마지막으로 준 때
 const handedOver = new Set<string>() // 담당자가 바뀐 품목. 납품 장소에 '담당'을 쓰면 그때 바뀜
 const targets = new Map<number, Set<number>>([[1017, new Set([1, 9])]]) // 품목마다 고른 업체. 9는 표에 없는 업체
@@ -460,11 +478,23 @@ createServer(async (req, res) => {
       return fail('LINE_CLOSED', '끝났거나 삭제된 업무라 보류할 수 없습니다.')
     }
     const line = hold[1] === 'purchase-request-lines'
-    const data = { purchaseRequestId: line ? randomUUID() : hold[2], ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
+    const lineId = line ? hold[2] : undefined
+    const requestId = line ? requestOf(hold[2]) : hold[2]
+    const targets = requestId ? linesOf(requestId).filter((l) => !line || l.purchaseRequestLineId === lineId) : []
+    if (requestId && targets.length) {
+      if (targets.every((l) => closed.has(Number(l.purchaseRequestLineId.slice(5))) || deletedTargets.has(l.purchaseRequestLineId))) {
+        return hold[3] === 'resume' ? fail('NOT_RESUMABLE', '끝났거나 삭제된 업무라 재개할 수 없습니다.') : fail('LINE_CLOSED', '끝났거나 삭제된 업무라 보류할 수 없습니다.')
+      }
+      if (hold[3] === 'resume' && !held(requestId, lineId)) return fail('NOT_RESUMABLE', '보류 중인 업무가 아닙니다.')
+    }
+    const data = { purchaseRequestId: requestId ?? randomUUID(), ...(line && { purchaseRequestLineId: hold[2] }), kind: hold[3].toUpperCase(), scope: line ? 'LINE' : 'PR', createdAt: new Date().toISOString(), ...(hold[3] === 'resume' && { reapprovalDraftIds: [randomUUID()] }) }
     holds.set(key, { body, data })
-    const n = Number(hold[2]!.match(/^line-(\d+)$/)?.[1])
-    if (n && hold[3] === 'resume') resumeWork(n)
-    else if (n && !heldAt.has(n)) heldAt.set(n, Date.now())
+    if (requestId) recordHold(requestId, lineId, data.kind, reason, data.createdAt)
+    for (const target of targets.length ? targets.map((l) => l.purchaseRequestLineId) : [hold[2]]) {
+      const n = Number(target.match(/^line-(\d+)$/)?.[1])
+      if (n && hold[3] === 'resume' && !(requestId && heldLine(requestId, target))) resumeWork(n)
+      else if (n && !heldAt.has(n)) heldAt.set(n, Date.now())
+    }
     return json(200, { data })
   }
 
@@ -1559,8 +1589,11 @@ createServer(async (req, res) => {
     }
     if (handedOver.has(String(n + 1000))) return json(200, { data: [], meta: { nextCursor: null, partial: false } }) // 볼 수 없는 구매요청은 오류가 아니라 빈 목록으로 옴
     const stage = [null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'][Math.floor(n / 3) % 6]
-    const purchaseRequestId = known?.purchaseRequestId ?? randomUUID()
-    listed.set(purchaseRequestId, n)
+    const purchaseRequestId = known?.purchaseRequestId ?? [...listed].find(([, number]) => number === n)?.[0] ?? randomUUID()
+    if (!known) listed.set(purchaseRequestId, n)
+    if (!known && heldAt.has(n + 1000) && !holdRecords.has(purchaseRequestId)) {
+      recordHold(purchaseRequestId, `line-${n + 1000}`, 'HOLD', '예산 확인', new Date(heldAt.get(n + 1000)!).toISOString())
+    }
     return json(200, { data: [{ purchaseRequestId, erpPrNo: prNo, status: n === 1 ? 'DELETED' : 'REGISTERED', registeredAt: '2026-12-20T01:00:00Z', itemNames: [], lineCount: 1, stage, onHold: heldAt.has(n + 1000), ...(n === 1 && { deletedAt: closed.get(1001)!.closedAt }), asOf: new Date().toISOString() }], meta: { nextCursor: null, partial: false } })
   }
 
@@ -1569,10 +1602,15 @@ createServer(async (req, res) => {
     await wait(200)
     const work = (day: number, kind: string, actorKind: string, actor: string, targetType: string, more = {}) => ({ createdAt: `2026-12-${day}T02:00:00Z`, purchaseRequestLineId: url.searchParams.get('purchaseRequestLineId'), kind, actorKind, actor, targetType, targetId: randomUUID(), ...more })
     const older = url.searchParams.has('cursor')
+    const requestId = url.pathname.split('/')[4]
+    const lineId = url.searchParams.get('purchaseRequestLineId')
+    const records = (holdRecords.get(requestId) ?? []).filter((r) => !lineId || !r.purchaseRequestLineId || r.purchaseRequestLineId === lineId)
+      .map((r) => ({ ...r, actorKind: 'USER', actor: me.empNo, targetType: r.purchaseRequestLineId ? 'PURCHASE_REQUEST_LINE' : 'PURCHASE_REQUEST', targetId: r.purchaseRequestLineId ?? requestId }))
+    if (!lineId) return json(200, { data: records, meta: { nextCursor: null } })
     return json(200, {
       data: older
         ? [work(21, 'MAIL_SENT', 'TOOL', 'mail.send', 'MAIL_MESSAGE', { detail: { draft_id: 'd-1002-5', version_no: 1 } }), work(21, 'APPROVED', 'USER', me.empNo, 'APPROVAL', { targetId: 'ap-1002-5', detail: { draft_version_id: 'dv-1002-5-1' } }), work(21, 'DRAFT_CREATED', 'AGENT', 'mail.draft.create', 'DRAFT_VERSION', { detail: { draft_id: 'd-1002-5', version_no: 1 } }), work(21, 'RFQ_TARGET_CONFIRMED', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { vendor_ids: [1, 5] } }), work(20, 'PR_REGISTERED', 'USER', 'M20101', 'PURCHASE_REQUEST', { detail: { erp_pr_no: 'PR-2026-1002' } })]
-        : [work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { targetId: 'q-1', fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { targetId: 'm-3', detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
+        : [...records, work(24, 'HOLD', 'USER', me.empNo, 'PURCHASE_REQUEST_LINE', { detail: { reason: '예산 확인' } }), work(23, 'STATUS_CHANGED', 'USER', me.empNo, 'QUOTE', { targetId: 'q-1', fromStatus: 'INCOMPLETE', toStatus: 'VALID', detail: { action: 'FIELDS_UPDATED', fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED' }] } }), work(22, 'REPLY_RECEIVED', 'EVENT_HANDLER', 'mail.collect', 'MAIL_MESSAGE', { targetId: 'm-3', detail: { vendor_id: 5, rfq_vendor_id: 'rv-5' } })],
       meta: { nextCursor: older ? null : '3' },
     })
   }
@@ -1606,14 +1644,19 @@ createServer(async (req, res) => {
       const n = Number(detail[1].match(/^pr-(\d+)$/)?.[1])
       if (n) return json(200, { data: { purchaseRequestId: detail[1], erpPrNo: `PR-2026-${n}`, status: 'REGISTERED', lines: [{ purchaseRequestLineId: `line-${n}`, lineNo: 1, erpItemCode: null, itemName: '육각볼트' }], asOf } })
       const found = registered.find((r) => r.purchaseRequestId === detail[1] && me.roles.length)
-      return found ? json(200, { data: { ...found, asOf } }) : fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+      const number = listed.get(detail[1])
+      if (!found && number === undefined) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+      const lines = linesOf(detail[1]).map((l) => ({ ...l, onHold: heldLine(detail[1], l.purchaseRequestLineId),
+        ...(deletedTargets.has(l.purchaseRequestLineId) && { closedReason: 'LINE_DELETED', closedAt: asOf }) }))
+      return json(200, { data: { purchaseRequestId: detail[1], erpPrNo: found?.erpPrNo ?? `PR-2026-${1000 + number!}`, status: number === 1 ? 'DELETED' : 'REGISTERED', lines, asOf } })
     }
     const mode = process.env.MOCK_BRIEFING
     if (mode === 'error') return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.')
     const groups: Record<string, unknown[]> = { OVERDUE: [], DUE_TODAY: [], UPCOMING: [], NO_DUE: [] }
     for (const [group, type, i, hours, vendorName] of mode ? [] : tasks) {
       const r = registered[i]
-      groups[group].push({ type, purchaseRequestId: r?.purchaseRequestId ?? 'missing', ...(type !== 'NEW_PR' && { purchaseRequestLineId: r?.lines[0].purchaseRequestLineId ?? 'missing' }), ...(vendorName && { vendorId: '1', vendorName }), ...(hours !== undefined && { dueAt: new Date(Date.now() + hours * 3600_000).toISOString() }), nextAction: null, onHold: type === 'REPLY_ARRIVED' })
+      const onHold = !!r && r.lines.some((line, index) => (type === 'NEW_PR' || index === 0) && heldLine(r.purchaseRequestId, line.purchaseRequestLineId))
+      groups[group].push({ type, purchaseRequestId: r?.purchaseRequestId ?? 'missing', ...(type !== 'NEW_PR' && { purchaseRequestLineId: r?.lines[0].purchaseRequestLineId ?? 'missing' }), ...(vendorName && { vendorId: '1', vendorName }), ...(hours !== undefined && { dueAt: new Date(Date.now() + hours * 3600_000).toISOString() }), nextAction: null, onHold })
     }
     return json(200, { data: { groups, asOf }, meta: { partial: mode === 'partial', failedSources: mode === 'partial' ? ['mail_message'] : [] } })
   }

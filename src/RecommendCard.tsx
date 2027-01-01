@@ -21,6 +21,7 @@ type Props = {
   aim?: Aim // 누른 알림이 가리키는 것. 누를 때마다 새 값
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
+  onDetail?: () => void
   onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
   onReread: () => void // 표를 다시 읽을 때 진행 단계도 다시 읽게 함
   onSignedOut: () => void
@@ -37,7 +38,7 @@ const queues = new Map<string, Promise<void>>()
 // 품목마다 마지막으로 본 추천. 새로 평가하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
 const seen = new Map<string, Run>()
 
-export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, onReread, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onDetail, onStay, onReread, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
@@ -319,7 +320,9 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
   const excluded = run && excludedOf(run)
   return (
     <div className="recommend" ref={box} tabIndex={-1} role="group" aria-label="추천 업체">
-      <p><b>추천 업체</b>{!!run?.vendors.length && <span> {run.vendors.length}곳</span>}</p>
+      <p><b>추천 업체</b>{!!run?.vendors.length && <span> {run.vendors.length}곳</span>}
+        {onDetail && !hidden && <> <button type="button" className="link" aria-haspopup="dialog" onClick={onDetail}>구매요청 상세</button></>}
+      </p>
       <div role="status">
         {hidden && <p className="err">{hidden.text}</p>}
         {run === undefined && !failed && !hidden && <p className="note">추천 결과를 불러오고 있어요.</p>}
