@@ -24,6 +24,11 @@ export async function aimOf({ targetRef }: Pick<Notification, 'targetRef'>, vend
 
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 
+// 대화가 여러 개여도 전송 묶음은 하나로 정해져 있음. 견적 알림은 기존 경로로 엶.
+export function transferFor({ targetRef }: Notification, conversations: number) {
+  if (conversations > 1 && !targetRef?.quoteId) return targetRef?.draftId
+}
+
 // 품목마다 대화가 따로 있어, 알림이 한 품목을 가리키면 그 품목의 대화만 찾음(U-003)
 export const lineOf = ({ targetRef }: Pick<Notification, 'targetRef'>) => targetRef?.purchaseRequestLineIds?.length === 1 ? targetRef.purchaseRequestLineIds[0] : undefined
 export function searchOf(lineId: string | undefined, pr: { erpPrNo: string; lines: { purchaseRequestLineId: string; erpItemCode: string | null; itemName: string }[] }) {

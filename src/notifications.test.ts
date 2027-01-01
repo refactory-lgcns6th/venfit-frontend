@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aimOf, cursorAfter, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
+import { aimOf, cursorAfter, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -39,6 +39,16 @@ test('알림이 한 품목을 가리킬 때만 그 품목의 대화를 찾음', 
   assert.deepEqual(of('l1'), { prNo: 'PR-1', itemName: '볼트', itemCode: 'A-1' })
   assert.deepEqual(of('l2'), { prNo: 'PR-1', itemName: '너트' })
   assert.deepEqual([of('l1', 'l2'), of('l9'), searchOf(lineOf({ targetRef: {} }), pr), searchOf(lineOf({}), pr)], Array(4).fill({ prNo: 'PR-1' }))
+})
+
+test('대화가 여러 개면 ERP 알림의 전송 묶음만 직접 열 수 있음', () => {
+  const targetRef = { purchaseRequestLineIds: ['l1', 'l2'], draftId: 'd1' }
+  const alert = n({ kind: 'HUMAN_REVIEW', purchaseRequestId: 'p', targetRef })
+  assert.equal(transferFor(alert, 2), 'd1')
+  assert.equal(transferFor(alert, 1), undefined)
+  assert.equal(transferFor(alert, 0), undefined)
+  assert.equal(transferFor(n({ targetRef: { ...targetRef, quoteId: 'q1' } }), 2), undefined)
+  assert.equal(transferFor(n({ targetRef: { purchaseRequestLineIds: ['l1', 'l2'] } }), 2), undefined)
 })
 
 test('알림이 견적이나 ERP 전송을 가리키면 함께 열고, 아니면 대화만 엶', async () => {

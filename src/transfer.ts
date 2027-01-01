@@ -1,11 +1,27 @@
 import { whenOf } from './conversations.ts'
-import type { ApiError } from './api'
+import { api, ApiError } from './api.ts'
 import { unsure } from './mail.ts'
 import { EXCLUDED, type Targets } from './select.ts'
 
 // U-097
 export type Receipt = { handoffReceiptId: string; rfqVendorId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
 export type Transfer = { draftId: string; status: string; approvedAt?: string | null; completedAt?: string | null; receipts: Receipt[]; excluded: { rfqVendorId: string; vendorName: string; reason: string }[] }
+
+// 품목이 정해지면 U-022의 전체 이력을, 여러 대화가 연결된 알림에서는 U-097의 해당 묶음만 읽음.
+export async function readTransfers(lineId: string | undefined, draftId: string | undefined, signal: AbortSignal) {
+  const read = async (id: string) => {
+    const result = await api<Transfer>('GET', `/erp-transfers/${encodeURIComponent(id)}`, { signal })
+    if (result.draftId !== id) throw new ApiError('NOT_FOUND', '')
+    return result
+  }
+  if (!lineId) {
+    if (!draftId) throw new ApiError('NOT_FOUND', '')
+    return [await read(draftId)]
+  }
+  const { erpTransfers } = await api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
+  const data = await Promise.all(erpTransfers.map((t) => read(t.draftId)))
+  return data.reverse()
+}
 
 // 백엔드가 전송 직전에 막은 것. ERP가 거절한 것이 아님
 const NOT_SENT: Record<string, string> = {
