@@ -60,7 +60,7 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, inDetail, onS
       if (!ended && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (ended) {
-        const cause = await api<Parameters<typeof endedOf>[1]>('GET', path.slice(0, path.lastIndexOf('/')), { signal: AbortSignal.timeout(10_000) }).then((d) => endedOf(action.scope, d), () => undefined) // 이유를 못 읽어도 결과는 보임
+        const cause = inDetail ? undefined : await api<Parameters<typeof endedOf>[1]>('GET', path.slice(0, path.lastIndexOf('/')), { signal: AbortSignal.timeout(10_000) }).then((d) => endedOf(action.scope, d), () => undefined) // 이유를 못 읽어도 결과는 보임. 상세에는 같은 이유가 이미 나옴
         // 끝난 업무인지 보류 중이 아닌지는 서버 문장으로만 구분됨
         setDone({ title: message, notes: cause ? [cause] : [], resumable: false })
         setStatus(null)
