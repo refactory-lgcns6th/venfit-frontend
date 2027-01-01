@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedOf, isHold, keyFor, onHold, pathOf, pressable, reasonFrom, tellHold, type HoldAction } from './hold.ts'
+import { endedOf, isHold, keyFor, onHold, pathOf, pressable, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
 import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
@@ -42,6 +42,24 @@ test('보류한 사유는 통지 메일이 아닌 초안에서 읽음', () => {
   const rfq = (...kinds: string[]) => ({ vendors: [{ drafts: [] }, { drafts: kinds.map((kind) => ({ draftId: `d-${kind}`, kind, status: 'DONE' })) }] }) as unknown as Rfq
   assert.equal(reasonFrom(rfq('NOTICE_MAIL', 'RFQ_MAIL')), 'd-RFQ_MAIL')
   assert.deepEqual([reasonFrom(rfq('NOTICE_MAIL')), reasonFrom(null)], [undefined, undefined])
+})
+
+test('전체 재개 뒤에도 이전 페이지에 남은 개별 보류를 읽고 이미 재개한 품목은 뺌', async (t) => {
+  const pages = [
+    { data: [{ kind: 'RESUME' }, { kind: 'RESUME', purchaseRequestLineId: 'b' }], meta: { nextCursor: '2' } },
+    { data: [{ kind: 'HOLD' }, { kind: 'HOLD', purchaseRequestLineId: 'a', detail: { reason: '예산 확인' } }, { kind: 'HOLD', purchaseRequestLineId: 'b' }] },
+  ]
+  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(pages[url.endsWith('?cursor=2') ? 1 : 0]))
+  const lines = [
+    { purchaseRequestLineId: 'a', lineNo: 1, itemName: '볼트', onHold: true },
+    { purchaseRequestLineId: 'b', lineNo: 2, itemName: '너트', onHold: false },
+  ]
+  const read = () => readHolds('pr', { erpPrNo: 'PR-1', lines }, new AbortController().signal)
+  const holds = await read()
+  assert.deepEqual([...holds.keys()], ['a'])
+  assert.equal(holds.get('a')?.detail?.reason, '예산 확인')
+  lines[1].onHold = true
+  await assert.rejects(read(), /보류 상태가 바뀌었어요/)
 })
 
 test('보류나 재개를 누르면 열려 있는 화면마다 알리고, 닫은 화면에는 알리지 않음', async () => {

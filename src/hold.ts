@@ -1,7 +1,41 @@
 import { closedOf, type Closed } from './recommend.ts'
 import type { Rfq } from './rfq'
+import { apiPage, ApiError } from './api.ts'
+import type { AuditRecord } from './audit'
 
 export type HoldAction = { type: 'HOLD' | 'RESUME'; target: string; scope: 'LINE' | 'PR' }
+
+export type HoldDetail = {
+  erpPrNo: string
+  lines: (Closed & { purchaseRequestLineId: string; lineNo: number; itemName: string; onHold: boolean })[]
+}
+
+// U-021은 두 범위 중 하나만 보류돼도 onHold임. U-023의 최신 기록을 범위마다 한 건씩 읽음.
+export async function readHolds(requestId: string, detail: HoldDetail, signal: AbortSignal) {
+  const active = detail.lines.filter((line) => !line.closedReason && !line.closedAt)
+  const latest = new Map<string, AuditRecord>()
+  if (!active.some((line) => line.onHold)) return latest
+  const path = `/purchase-requests/${encodeURIComponent(requestId)}/audit-trail`
+  let cursor: string | null = null
+  do {
+    const url: string = cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path
+    const page = await apiPage<AuditRecord>(url, { signal })
+    if (page.partial || (cursor && page.nextCursor === cursor)) throw new ApiError('UNKNOWN', '보류 기록을 모두 확인하지 못했어요.')
+    for (const r of page.items) {
+      if (r.kind !== 'HOLD' && r.kind !== 'RESUME') continue
+      const target = r.purchaseRequestLineId ?? requestId
+      if (!latest.has(target)) latest.set(target, r)
+    }
+    cursor = page.nextCursor
+    // 전체 보류보다 오래된 개별 보류도 남을 수 있음
+    if (latest.has(requestId) && active.every((line) => !line.onHold || latest.has(line.purchaseRequestLineId))) break
+  } while (cursor)
+  for (const [target, record] of latest) if (record.kind === 'RESUME') latest.delete(target)
+  if (active.some((line) => line.onHold !== (latest.has(requestId) || latest.has(line.purchaseRequestLineId)))) {
+    throw new ApiError('UNKNOWN', '보류 상태가 바뀌었어요. 다시 확인해 주세요.')
+  }
+  return latest
+}
 
 // 명세(U-002)에 정한 모양만 받음. 다른 안내는 답변 문장으로 충분함
 export const isHold = (a: { type?: unknown; target?: unknown; scope?: unknown }): a is HoldAction =>

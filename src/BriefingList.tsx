@@ -7,7 +7,7 @@ const FIRST = 5
 type Data = { rows: Row[]; partial: boolean; asOf: string }
 
 // 구매 담당자의 첫 화면(U-030). 누르면 그 내용을 묻는 문장을 보냄
-export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => void; onSignedOut: () => void }) {
+export function BriefingList({ changes, onDetail, onAsk, onSignedOut }: { changes: number; onDetail: (id: string) => void; onAsk: (text: string) => void; onSignedOut: () => void }) {
   const [data, setData] = useState<Data | null>(null)
   const [prs, setPrs] = useState<Record<string, PurchaseRequest | null>>({}) // 없으면 읽는 중, null이면 실패
   const [all, setAll] = useState(false)
@@ -63,7 +63,7 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
   useEffect(() => {
     void load()
     return () => running.current?.abort()
-  }, [])
+  }, [changes])
 
   const shown = data ? all ? data.rows : data.rows.slice(0, FIRST) : []
   const unread = shown.some((r) => prs[r.purchaseRequestId] !== undefined && !describe(r, prs[r.purchaseRequestId]).ask)
@@ -80,7 +80,10 @@ export function BriefingList({ onAsk, onSignedOut }: { onAsk: (text: string) => 
               const pr = prs[r.purchaseRequestId]
               const { label, title, ask } = describe(r, pr)
               const text = <span><b>{title}</b><span>{[title !== label && label, pr?.erpPrNo, r.dueAt && `기한 ${whenOf(r.dueAt)}`, r.onHold && '보류 중', !ask && (pr === undefined ? '구매요청 정보를 불러오는 중' : '구매요청 정보를 불러오지 못함')].filter(Boolean).join(' · ')}</span></span>
-              return <li key={i}>{ask ? <button type="button" onClick={() => onAsk(ask)}>{text}<em>보기</em></button> : <div>{text}</div>}</li>
+              return <li key={i}>
+                {ask ? <button type="button" onClick={() => onAsk(ask)}>{text}<em>보기</em></button> : <div>{text}</div>}
+                {pr && <button type="button" className="link" aria-haspopup="dialog" aria-label={`${pr.erpPrNo} 구매요청 상세`} onClick={() => onDetail(r.purchaseRequestId)}>상세</button>}
+              </li>
             })}
           </ul>
         </Fragment>
