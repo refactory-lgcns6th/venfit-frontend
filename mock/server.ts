@@ -62,13 +62,17 @@ for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트
 }
 
 // 첫 구매요청은 품목마다 대화가 하나, 둘째는 한 품목에 대화가 둘, 셋째부터는 없음
+const conversationLines = new Map<string, string>()
 for (const [i, l] of [[0, 0], [0, 1], [1, 0], [1, 0]]) {
   const conversationId = randomUUID()
+  conversationLines.set(conversationId, registered[i].lines[l].purchaseRequestLineId)
   summaries.set(conversationId, { conversationId, lastActiveAt: new Date(Date.now() - 9 * 86400_000).toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [registered[i].erpPrNo], items: [{ itemCode: `VDF-${200 + i}`, itemName: registered[i].lines[l].itemName }], hasActiveWork: false })
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: `${registered[i].erpPrNo} ${registered[i].lines[l].itemName} 대화예요.`, refs: null, createdAt: new Date().toISOString() }])
 }
 // PR 하나에 연결된 대화는 품목 하나의 대화로 봄. PR-2026-1016만 품목이 둘임
 const lineIdsOf = (conversationId: string) => {
+  const line = conversationLines.get(conversationId)
+  if (line) return [line]
   const prNos = summaries.get(conversationId)?.prNos ?? []
   return prNos.length !== 1 ? [] : prNos[0].endsWith('1016') ? ['line-1016', 'line-1016-2'] : [`line-${prNos[0].slice(-4)}`]
 }
@@ -498,6 +502,12 @@ createServer(async (req, res) => {
     return json(200, { data })
   }
 
+  // 등록된 품목은 UUID를 그대로 돌려주고 모의 추천·견적 처리에서만 품목별 순번을 사용함.
+  const registeredLineId = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/([^/]+)/)?.[1]
+  if (registeredLineId) {
+    const index = registered.flatMap((r) => r.lines).findIndex((l) => l.purchaseRequestLineId === registeredLineId)
+    if (index >= 0) url.pathname = url.pathname.replace(registeredLineId, `line-${2001 + index}`)
+  }
   const recommendation = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation$/)
   if (recommendation && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -718,7 +728,9 @@ createServer(async (req, res) => {
       if (late) rfq.late = true
       const seen = late ? [] : [...rfq.made]
       const vendors = [...seen, ...[...chosen].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: vendorNames[vendorId], status: state, replyDeadline: rfq.deadlines.get(vendorId) ?? rfq.replyDeadline, needsBuyerReply: n === 1002 && vendorId === 5 && !questionDone, drafts: state === 'SELECTED' ? [] : [...negoDrafts(`rv-${vendorId}`), ...(state === 'NEGOTIATING' ? [] : extraOf(n, vendorId, 3000)), ...extraOf(n, vendorId, 5000), ...extraOf(n, vendorId, 9000), { draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: n === 1013 ? 'DONE' : mailStatus[state] ?? (rejects.get(`d-${n}-${vendorId}`) === (mails.get(`d-${n}-${vendorId}`)?.versionNo ?? 1) ? 'WRITING' : 'APPROVAL_WAIT'), sentAt: n === 1013 || ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'QUOTED', 'QUOTE_REVIEW', 'NO_REPLY', 'REPLIED_NO_QUOTE'].includes(state) ? '2026-12-27T02:00:00Z' : null }] }))
-      return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage: lineStage(n), onHold: heldAt.has(n), ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+      const requestId = requestOf(registeredLineId!)
+      const onHold = requestId ? heldLine(requestId, registeredLineId!) : heldAt.has(n)
+      return json(200, { data: { purchaseRequestLineId: registeredLineId, stage: lineStage(n), onHold, ...closed.get(n), erpTransfers: [...sentToErp.values()].filter((t) => [`erp-${n}`, `erp-${n}9`].includes(t.draftId)), rfq: vendors.length ? { rfqId: rfq.rfqId, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
     }
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }

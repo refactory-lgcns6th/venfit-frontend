@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError, goneOf, requestIdOf, type Gone, type Me } from './api'
 import { recordOf } from './audit'
 import { endedOf, readHolds, type HoldAction, type HoldDetail } from './hold'
-import { HoldCard } from './HoldCard'
+import { HoldCard, type HoldResult } from './HoldCard'
 import { receivedOf } from './reply'
 
 type Props = {
@@ -72,10 +72,14 @@ export function HoldPanel({ me, source, changes, locked, onSaving, onClose, onSi
     setDone(false)
   }
   // 응답이 유실되면 같은 카드에서 같은 키로 결과를 다시 확인할 수 있게 둠.
-  const saving = (on: boolean, finished?: boolean) => {
-    setUncertain(!on && !finished)
-    if (finished) setDone(true)
-    onSaving(on, finished)
+  const saving = (on: boolean, result?: HoldResult) => {
+    setUncertain(result === 'retry')
+    if (result === 'denied') {
+      setDetail(undefined)
+      setAction(undefined)
+    }
+    if (result === 'done') setDone(true)
+    onSaving(on, result !== 'retry')
   }
   const showScope = (target: string, name: string, line?: HoldDetail['lines'][number]) => {
     const { pr, holds, requestId } = detail!

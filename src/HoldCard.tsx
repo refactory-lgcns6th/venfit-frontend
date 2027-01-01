@@ -1,16 +1,18 @@
 import { useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { endedOf, keyFor, pathOf, type HoldAction } from './hold'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
+
+export type HoldResult = 'done' | 'retry' | 'denied'
 
 type Props = {
   empNo: string
   action: HoldAction
   stale: boolean // 같은 대상의 새 버튼이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중
-  onSaving: (saving: boolean, finished?: boolean) => void
+  onSaving: (saving: boolean, result?: HoldResult) => void
   inDetail?: boolean
   onSignedOut: () => void
 }
@@ -31,7 +33,7 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, inDetail, onS
 
   const apply = async () => {
     const why = reason.trim()
-    let finished = false
+    let result: HoldResult | undefined
     onSaving(true)
     keepUnsent(empNo, path, '') // 적용하는 동안 새 카드가 나와도 같은 사유를 또 내지 않게 함
     setStatus({ text: '저장하고 있어요.' })
@@ -46,10 +48,15 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, inDetail, onS
       setStatus(null)
       setReason('')
       keys.current.clear()
-      finished = true
+      result = 'done'
     } catch (e) {
       const { code, message } = e as ApiError
       const ended = code === 'NOT_RESUMABLE' || code === 'LINE_CLOSED'
+      if (inDetail && goneOf({ code }, '구매요청을')) {
+        result = 'denied'
+        return
+      }
+      if (code === 'NETWORK' || code === 'UNKNOWN') result = 'retry'
       if (!ended && !unsentOf(empNo, path)) keepUnsent(empNo, path, reason)
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (ended) {
@@ -57,10 +64,10 @@ export function HoldCard({ empNo, action, stale, locked, onSaving, inDetail, onS
         // 끝난 업무인지 보류 중이 아닌지는 서버 문장으로만 구분됨
         setDone({ title: message, notes: cause ? [cause] : [], resumable: false })
         setStatus(null)
-        finished = true
+        result = 'done'
       } else setStatus({ text: message, error: true })
     } finally {
-      onSaving(false, finished)
+      onSaving(false, result)
     }
   }
 
