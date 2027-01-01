@@ -1,12 +1,12 @@
 // 백엔드가 준비되기 전에 화면을 확인하는 가짜 응답. 모양은 API 명세 v0.6을 따름. 이미지에는 들어가지 않음
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
 // 대화에서 '끊김', '한도', '만료', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
-// '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '미등록 비슷한'은 이름이 비슷한 품목이 있어 미등록을 거절함. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
+// '후보', '미등록', '조회 실패', '권한'이 든 문장은 ERP 품목 고르기. '후보 하나'는 후보가 1건이고, '미등록 비슷한'은 이름이 비슷한 품목이 있어 미등록을 거절함. '환산'을 같이 쓰면 수량 보류, '충돌'을 같이 쓰면 저장할 때 초안이 바뀌어 있음. '빠진'은 더 필요한 항목
 // '초안'은 구매요청 초안 카드. '완성'을 같이 쓰면 빠진 것이 없고, '늦은'은 옛 버전이 먼저 조회되고, '초안 실패'는 조회 실패
 // '완성 초안'에 '등록 지연', '등록 거절', '등록 금지', '등록 차단', '등록 누락', '응답 유실', '충돌'을 같이 쓰면 ERP 등록 결과가 그렇게 됨. '등록 금지'는 ERP가, '등록 차단'은 ERP에 보내기 전에 권한이 없다고 거절함. '등록 누락'은 규격이 빠졌다고 거절함
 // '초안'에 '취소 오류', '이미 등록', '취소 지연', '취소 유실'을 같이 쓰면 초안을 취소할 때 그렇게 됨
 // '되묻기'가 든 문장은 어느 구매요청인지 고르기
-// '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'은 질문을 찾지 못하고, '동의 잠김'은 이어진 초안을 고칠 수 없고, '동의 보존'은 보존 기간이 지남
+// '용역'이 든 문장은 용역을 빼고 접수할지 묻기. '모름'을 같이 쓰면 수량과 단위가 비고, '규격'을 같이 쓰면 규격과 빠진 항목이 붙고, '동의 유실'은 저장했지만 첫 응답이 없고, '동의 없음'은 질문을 찾지 못하고, '동의 잠김'은 이어진 초안을 고칠 수 없고, '동의 보존'은 보존 기간이 지남
 // '보류', '전체 보류', '두 품목 보류', '재개'가 든 문장은 보류·재개 버튼. 사유에 '삭제'를 쓰면 보류·재개 거절, '이미'를 쓰면 보류 중이 아니라서 재개 거절
 // PR 번호가 있는 지난 대화는 번호마다 진행 단계가 다름. PR-2026-1001은 삭제됨, PR-2026-1004는 조회 실패, PR-2026-1007과 1019는 보류 중
 // '알림'이 든 문장은 새 알림을 하나 보냄. 처음 알림은 MOCK_ALERTS=empty, partial, error로 고름
@@ -51,7 +51,7 @@ const tasks: [string, string, number, number?, string?][] = [
   ['NO_DUE', 'RECOMMENDATION_FAILED', 4], ['NO_DUE', 'RECOMMENDATION_STOPPED', 5], ['NO_DUE', 'VENDOR_SELECTION_PENDING', 3],
 ]
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
-const consents = new Map<string, { includedLines: { rawText: string; itemName: string; requestedQty: string | null; requestedUom: string | null }[]; text: string; consent?: string }>() // 대화와 턴마다 용역 제외 동의
+const consents = new Map<string, { includedLines: { rawText: string; itemName: string; requestedQty: string | null; requestedUom: string | null; specs?: unknown; missingFields?: string[] }[]; text: string; consent?: string }>() // 대화와 턴마다 용역 제외 동의
 for (const [i, itemName] of ['멈춘 업무 베어링', '삭제된 업무 벨트', ...Array.from({ length: 24 }, (_, n) => `육각볼트 M${n + 4}`)].entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
@@ -369,7 +369,7 @@ createServer(async (req, res) => {
       event('turn.started', { turnId })
       event('intent', { intentKind: 'GENERAL_QUESTION', toolInvocationAllowed: false })
       await wait(700)
-      const result = text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
+      const result = text.includes('후보 하나') ? 'SINGLE' : text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
       if (result || /빠진|초안/.test(text)) {
         if (drafts.get(id)?.status === 'CANCELLED') drafts.delete(id)
         const draft: Draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: `${itemName} 200개`, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], needsReconfirm: [], specs: { category: ['볼트'], specList: i ? [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }] : [{ specName: '호칭', unit: null, categorical: 'M8' }, { specName: '길이', unit: 'mm', value: 30 }] }, requestedDeliveryDate: null })) }
@@ -389,7 +389,7 @@ createServer(async (req, res) => {
         draft.similar = /후보|비슷한/.test(text)
         for (const { purchaseRequestLineId, itemName } of draft.lines) {
           if (/빠진|재확인/.test(text)) event('clarification', { purchaseRequestLineId, fields: ['requestedQty', 'requestedDeliveryDate'] })
-          if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
+          if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'SINGLE' || result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].slice(0, result === 'SINGLE' ? 1 : 3).map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
         }
       }
       if (text.includes('알림')) notify(Date.now())
@@ -403,7 +403,7 @@ createServer(async (req, res) => {
       if (text.includes('되묻기')) event('target.choice', { candidates: registered.slice(0, 3).map((r) => ({ purchaseRequestId: r.purchaseRequestId, erpPrNo: r.erpPrNo, itemNames: r.lines.map((l) => l.itemName) })) })
       if (text.includes('용역')) {
         const unknown = text.includes('모름')
-        const includedLines = [{ rawText: 'M8 볼트 100개', itemName: '육각볼트 M8', requestedQty: '100.000', requestedUom: 'EA' }, { rawText: '모터 한 대', itemName: '모터', requestedQty: unknown ? null : '1.000', requestedUom: unknown ? null : 'EA' }]
+        const includedLines = [{ rawText: 'M8 볼트 100개', itemName: '육각볼트 M8', requestedQty: '100.000', requestedUom: 'EA', ...(text.includes('규격') && { specs: { category: ['볼트'], specList: [{ specName: '호칭', unit: null, categorical: 'M8' }] }, missingFields: ['specs', 'requestedDeliveryDate'] }) }, { rawText: '모터 한 대', itemName: '모터', requestedQty: unknown ? null : '1.000', requestedUom: unknown ? null : 'EA' }]
         consents.set(`${id} ${turnId}`, { includedLines, text })
         event('scope.consent.required', { includedLines, excludedServices: ['모터 설치', '설비 점검'] })
       }
@@ -426,7 +426,7 @@ createServer(async (req, res) => {
     await wait(300)
     const first = !asked.consent
     asked.consent ??= consent
-    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom'])], needsReconfirm: [], specs: null, requestedDeliveryDate: null })) as Draft['lines'] })
+    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom']), ...(l.missingFields?.includes('specs') ? ['specs'] : [])], needsReconfirm: [], specs: l.specs ?? null, requestedDeliveryDate: null })) as Draft['lines'] })
     if (first && asked.text.includes('동의 유실')) return res.destroy()
     const { purchaseRequestId, versionNo, lines, status: now } = asked.consent === 'AGREED' ? drafts.get(scope[1]!)! : { lines: [] } as Partial<Draft>
     return json(200, { data: { consent: asked.consent, purchaseRequestId, versionNo, lines, status: now } })
@@ -483,7 +483,7 @@ createServer(async (req, res) => {
     return json(200, { data: { runs: [run, past?.status === 'DONE' && past.result !== 'LOOKUP_FAILED' && past].filter(Boolean), selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
 
-  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음. 둘째는 평가한 뒤 업체명이 바뀜
+  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음. 둘째는 평가한 뒤 업체명이 바뀌었고, 업체 표기와 호칭의 업체 값이 남아 있지 않음
   const evidence = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/vendors\/(\d+)$/)
   if (evidence && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -495,13 +495,16 @@ createServer(async (req, res) => {
     viewed.add(evidence[0])
     if (v.vendorId === 4 && first) return fail('ERP_UNAVAILABLE', '근거를 불러오지 못했습니다.')
     const judged = v.judgments as ReturnType<typeof judge>
-    const base = { evalCandidateId: v.evalCandidateId, vendorNameAtEvaluation: v.vendorId === 2 ? '한빛볼트' : v.vendorName, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', vendorRaw: 'HEX BOLT M8X30 STS304' }, pastVsRfq: { past: [], toConfirmByRfq: [] } }
+    const base = { evalCandidateId: v.evalCandidateId, vendorNameAtEvaluation: v.vendorId === 2 ? '한빛볼트' : v.vendorName, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', ...(v.vendorId !== 2 && { vendorRaw: 'HEX BOLT M8X30 STS304' }) }, pastVsRfq: { past: [], toConfirmByRfq: ['UNIT_PRICE', 'DELIVERY_DATE', 'AVAILABLE_QTY'] } }
     if (v.vendorId === 5) return json(200, { data: { ...base, vendorNameAtEvaluation: undefined, bizStatus: null, bizStatusAsOf: null, itemMatch: null, specMatches: [], judgments: [], unknownItems: [] } })
-    const specs = [['호칭', 'M8', 'M8'], ['길이', '30 mm', '30mm'], ['소재', 'STS304', 'SUS304'], ['표면 처리', '무전해 니켈', null]]
+    const specs = [[{ specName: '호칭', categorical: 'M8' }, 'M8'], [{ specName: '길이', value: 30, unit: 'mm' }, '30mm'], [{ specName: '소재', categorical: 'STS304' }, 'SUS304'], [{ specName: '표면 처리', categorical: '무전해 니켈' }, null]] as const
     return json(200, { data: {
       ...base,
-      specMatches: v.specMatch === 'PENDING' ? [] : specs.map(([specName, requested, rawValue], i) => ({ specName, requested, vendorValue: rawValue && { rawValue, value: rawValue, unit: null }, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
-      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { site: '1공장' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
+      specMatches: specs.map(([requested, value], i) => {
+        const rawValue = v.specMatch === 'PENDING' ? null : value
+        return { specName: requested.specName, requested, vendorValue: rawValue && (v.vendorId !== 2 || i) ? { rawValue } : null, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: !rawValue }
+      }),
+      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { siteRef: '1' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
         { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
       ] })),
