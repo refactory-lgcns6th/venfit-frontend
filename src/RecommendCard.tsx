@@ -256,7 +256,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
   useEffect(() => { for (const t of tasks) if (t.stuck?.taken || (t.stuck?.paused && holding?.on === false)) t.recheck() }, [holding]) // 재개했거나, 이어받은 작업의 결과가 표에 나왔을 수 있음
   const begin = () => {
     onStay()
-    box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    box.current?.focus({ preventScroll: true }) // 누른 버튼이 사라짐. 마감 결정을 저장하는 동안 다른 대화로 갔으면 카드가 없음
   }
   const findMore = ({ evalRunId, vendors }: Run) => {
     begin()
@@ -303,6 +303,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const working = dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
   const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
+  const canFind = !!run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late
   const doing = working === DIG ? dig : rerun // 다른 화면에서 요청한 일이라 거절됐으면 그 일도 함께 알림
   const canDig = !!run && diggable(run) && !readOnly && !closed && !working && !more.task && dig.stuck?.text !== DIG_LIMIT
   const canRerun = !!run && rerunnable(run) && !readOnly && !closed && !working && !more.task && !failed // 다시 추천한 결과를 못 읽었으면 같은 조건을 또 보내지 않게 함
@@ -370,7 +371,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
       ))}
       {!!run && gone.length > 0 && <p className="note">표에 없는 견적요청 업체: {gone.map((v, i) => <span key={v.vendorId}>{i > 0 && ', '}{v.name} {v.text}{mailLink(v)}{replyLink(v)}{askLink(v)}</span>)}</p>}
       {sent.some((v) => v.replied) && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setComparing(true)}>견적 비교하기</button>}
-      {!readOnly && !closed && !!extendable(rfq).length && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setExtending(true)}>회신 기한 늘리기</button>}
+      {!readOnly && !closed && !!extendable(rfq).length && <button type="button" className="btn btn-sec" aria-haspopup="dialog" onClick={() => setExtending(true)}>{extendable(rfq).some((v) => v.overdue) ? '회신 마감 처리하기' : '회신 기한 늘리기'}</button>}
       {/* 삭제로 끝난 업무는 대화가 읽기 전용이 되지만 통지 메일은 보낼 수 있음 */}
       {closed && rfq && !!noticesOf(rfq).length && <NoticeSection empNo={empNo} rfq={rfq} busy={rfqBusy} onOpen={(m) => setMail({ ...m, what: '통지' })} onChanged={reload} onSignedOut={onSignedOut} />}
       {pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined && (
@@ -401,7 +402,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
         {[{ by: DIG, job: dig }, { by: RERUN, job: rerun }].map(({ by, job: { stuck } }) => stuck && !(held && stuck.paused) && !hidden && (stuck.text !== WORK[by].halted || working === by) && <p className="err" key={by}>{stuck.text}</p>)}
       </div>
       {run?.status === 'DONE' && !!run.vendors.length && !run.hasMore && <p className="note">같은 조건에서 더 추천할 업체는 없어요.</p>}
-      {run && choosable(run) && run.hasMore && !readOnly && !closed && !working && !more.task && !more.stuck?.recheck && !late && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
+      {canFind && <button type="button" className="btn btn-sec" disabled={busy} onClick={() => findMore(run)}>추가 후보 찾기</button>}
       {canDig && <>
         <p className="note">{DIG_NOTE}</p>
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>
@@ -436,7 +437,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onStay, o
         reload()
         if (document.activeElement === document.body) box.current!.focus({ preventScroll: true }) // 읽기 전용 대화에는 돌아갈 입력창이 없음
       }} onSignedOut={onSignedOut} />}
-      {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onClose={() => {
+      {extending && rfq && <ExtendPanel empNo={empNo} rfq={rfq} frozen={readOnly || !!closed} busy={rfqBusy} onChanged={reload} onSearchMore={canFind ? () => findMore(run) : undefined} onClose={() => {
         setExtending(false)
         if (!document.activeElement?.matches('.recommend .btn')) box.current!.focus({ preventScroll: true })
       }} onSignedOut={onSignedOut} />}

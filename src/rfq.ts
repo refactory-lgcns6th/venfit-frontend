@@ -85,9 +85,12 @@ export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors 
   return {
     rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', deadline: v.replyDeadline ?? undefined,
     text: `${STATUS[v.status] ?? '진행 중'} · ${v.replyDeadline ? `${receivedOf(v.replyDeadline)}까지${late ? ' · 기한 지남' : ''}` : '회신 기한 없음'}`,
-    overdue: late && ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 기한이 지났는데 회신이 없음
+    overdue: late && ['NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 회신 대기·확인 대기는 미회신으로 확정하지 않음
   }
 })
+
+// U-063. 견적서를 받은 업체가 있어야 받은 견적으로 진행할 수 있음
+export const quotedAny = (rfq: Rfq) => rfq.vendors.some((v) => ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status))
 
 // 새 기한은 지금과 고른 업체의 기한보다 모두 뒤여야 함
 export function earliestDay(deadlines: (string | undefined)[], now = new Date()) {
