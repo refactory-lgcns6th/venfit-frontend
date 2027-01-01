@@ -49,7 +49,14 @@ export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
 }
 
-type Spec = { specName: string; unit?: string | null; value?: unknown; minValue?: unknown; maxValue?: unknown; categorical?: unknown }
+export type Spec = { specName: string; unit?: string | null; value?: unknown; minValue?: unknown; maxValue?: unknown; categorical?: unknown }
+
+export function specValueOf({ unit, value, minValue, maxValue, categorical }: Spec) {
+  const u = unit ?? ''
+  const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
+  const one = categorical ?? value
+  return range || (one == null ? '값 없음' : `${one}${u}`)
+}
 
 // 명세(T-03)의 모양이 아니면 등록될 내용을 숨기지 않게 받은 그대로 보여 줌
 export function specsOf(specs: unknown): string {
@@ -57,12 +64,7 @@ export function specsOf(specs: unknown): string {
   if (!specs) return ''
   const list = (specs as { specList?: Spec[] }).specList
   if (!Array.isArray(list) || list.some((s) => !s?.specName)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
-  return list.map(({ specName, unit, value, minValue, maxValue, categorical }) => {
-    const u = unit ?? ''
-    const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
-    const one = categorical ?? value
-    return `${specName} ${range || (one == null ? '값 없음' : `${one}${u}`)}`
-  }).join(' · ')
+  return list.map((s) => `${s.specName} ${specValueOf(s)}`).join(' · ')
 }
 
 export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''

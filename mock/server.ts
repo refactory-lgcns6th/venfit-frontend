@@ -482,7 +482,7 @@ createServer(async (req, res) => {
     return json(200, { data: { runs: [run, past?.status === 'DONE' && past.result !== 'LOOKUP_FAILED' && past].filter(Boolean), selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
 
-  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음. 둘째는 평가한 뒤 업체명이 바뀜
+  // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패, 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음. 둘째는 평가한 뒤 업체명이 바뀌었고, 업체 표기와 호칭의 업체 값이 남아 있지 않음
   const evidence = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation\/vendors\/(\d+)$/)
   if (evidence && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -494,13 +494,16 @@ createServer(async (req, res) => {
     viewed.add(evidence[0])
     if (v.vendorId === 4 && first) return fail('ERP_UNAVAILABLE', '근거를 불러오지 못했습니다.')
     const judged = v.judgments as ReturnType<typeof judge>
-    const base = { evalCandidateId: v.evalCandidateId, vendorNameAtEvaluation: v.vendorId === 2 ? '한빛볼트' : v.vendorName, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', vendorRaw: 'HEX BOLT M8X30 STS304' }, pastVsRfq: { past: [], toConfirmByRfq: [] } }
+    const base = { evalCandidateId: v.evalCandidateId, vendorNameAtEvaluation: v.vendorId === 2 ? '한빛볼트' : v.vendorName, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', ...(v.vendorId !== 2 && { vendorRaw: 'HEX BOLT M8X30 STS304' }) }, pastVsRfq: { past: [], toConfirmByRfq: ['UNIT_PRICE', 'DELIVERY_DATE', 'AVAILABLE_QTY'] } }
     if (v.vendorId === 5) return json(200, { data: { ...base, vendorNameAtEvaluation: undefined, bizStatus: null, bizStatusAsOf: null, itemMatch: null, specMatches: [], judgments: [], unknownItems: [] } })
-    const specs = [['호칭', 'M8', 'M8'], ['길이', '30 mm', '30mm'], ['소재', 'STS304', 'SUS304'], ['표면 처리', '무전해 니켈', null]]
+    const specs = [[{ specName: '호칭', categorical: 'M8' }, 'M8'], [{ specName: '길이', value: 30, unit: 'mm' }, '30mm'], [{ specName: '소재', categorical: 'STS304' }, 'SUS304'], [{ specName: '표면 처리', categorical: '무전해 니켈' }, null]] as const
     return json(200, { data: {
       ...base,
-      specMatches: v.specMatch === 'PENDING' ? [] : specs.map(([specName, requested, rawValue], i) => ({ specName, requested, vendorValue: rawValue && { rawValue, value: rawValue, unit: null }, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: i === 2 })),
-      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { site: '1공장' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
+      specMatches: specs.map(([requested, value], i) => {
+        const rawValue = v.specMatch === 'PENDING' ? null : value
+        return { specName: requested.specName, requested, vendorValue: rawValue && (v.vendorId !== 2 || i) ? { rawValue } : null, result: rawValue ? 'MATCH' : 'UNKNOWN', reviewRequired: !rawValue }
+      }),
+      judgments: judged.map(({ isRequired: _, ...j }, i) => ({ ...j, reason: j.verdict === 'UNKNOWN' ? '인증서를 찾지 못해 판단하지 않음' : j.verdict === 'UNMET' ? '같은 품목을 납품한 실적이 없음' : '카탈로그의 규격이 요청과 같음', ...(i === 1 && { validUntil: '2027-06-30', appliesTo: { siteRef: '1' } }), evidences: j.verdict === 'UNKNOWN' ? [] : [
         { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
       ] })),

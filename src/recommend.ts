@@ -1,4 +1,5 @@
 import { whenOf } from './conversations.ts'
+import type { Spec as AskedSpec } from './draft.ts'
 import { receivedOf } from './reply.ts'
 
 type Verdict = 'MET' | 'UNMET' | 'UNKNOWN'
@@ -22,8 +23,8 @@ export type Evidence = {
   bizStatusAsOf: string | null
   erpTradingStatus: string | null
   isRefreshing: boolean
-  itemMatch: { internalName: string; vendorRaw: string } | null
-  specMatches: { specName: string; requested: string | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
+  itemMatch: { internalName: string; vendorRaw?: string } | null
+  specMatches: { specName: string; requested: AskedSpec | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
   judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; appliesTo?: unknown; validUntil?: string | null; evidences: Source[] }[]
   unknownItems: { criterionKey: string; reason: string; needed?: string }[]
 }
