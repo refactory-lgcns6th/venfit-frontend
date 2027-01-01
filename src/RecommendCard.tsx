@@ -206,6 +206,7 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onDetail,
     refusedOf: findingOf,
     onEnd: (done) => { setFound(done); reload() },
     onSignedOut, isHeld,
+    early: true, // 접수할 때 다음 업체가 정해짐
     hasResult: async ({ evalRunId, before }) => {
       const { runs } = await api<{ runs: Run[] }>('GET', `${path}/recommendation`, { signal: AbortSignal.timeout(10_000) })
       const now = runs.find((r) => r.evalRunId === evalRunId)
@@ -269,13 +270,15 @@ export function RecommendCard({ empNo, lineId, aim, changes, readOnly, onDetail,
     begin()
     setFound(undefined)
     setFresh(undefined)
-    rerun.recheck() // 앞서 실패한 안내를 지움
+    more.recheck() // 앞서 실패한 안내를 지움
+    rerun.recheck()
     dig.start({ targets }, true)
   }
   const recommendAgain = (body: unknown) => {
     begin()
     setFound(undefined)
     setFresh(undefined)
+    more.recheck()
     if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 다시 추천해도 조사 횟수는 돌아오지 않음
     rerun.start(body, true)
   }
