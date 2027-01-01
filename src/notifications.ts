@@ -1,11 +1,11 @@
 import type { Conversation } from './api'
 
-// 이벤트 이름과 알림 종류가 같음(U-032)
+// 이벤트 이름과 알림 종류가 같음(U-032). RECOMMEND_DONE은 추천이 실패하거나 중단돼도 옴
 export const KINDS: Record<string, string> = {
   NEW_PR: '새 구매요청',
   PR_REGISTERED: '구매요청 등록',
   PR_DELETED: '구매요청 삭제',
-  RECOMMEND_DONE: '업체 추천 완료',
+  RECOMMEND_DONE: '업체 추천 결과',
   REPLY_STATUS: '견적 회신 현황',
   BUYER_REPLY_NEEDED: '답변이 필요한 업체 질문',
   SEND_LIMIT_REACHED: '메일 발송 한도 도달',
