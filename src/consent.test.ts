@@ -16,3 +16,8 @@ test('동의하면 저장될 규격과 빠진 항목을 보여 주고, 두 값�
   assert.deepEqual(savedOf({ missingFields: ['specs'] }), ['규격: 확인 필요'])
   assert.deepEqual([savedOf({}), savedOf({ specs: null, missingFields: null }), savedOf({ missingFields: ['requestedQty', 'requestedUom'] })], [[], [], []])
 })
+
+test('형식이 틀린 규격과 빠진 항목이 와도 멈추지 않고, 규격은 받은 그대로 보여 줌', () => {
+  assert.deepEqual(savedOf({ specs: { specList: [null] }, missingFields: 'specs' as never }), ['규격: {"specList":[null]}'])
+  assert.deepEqual(savedOf({ specs: { specList: [{ value: 1 }] }, missingFields: [null] as never }), ['규격: {"specList":[{"value":1}]}'])
+})

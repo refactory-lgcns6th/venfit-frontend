@@ -16,7 +16,7 @@ export function qtyText({ requestedQty: qty, requestedUom: uom }: Pick<ScopeCons
 
 // 동의하면 초안에 그대로 저장되는 규격과 빠진 항목. 두 값이 없는 예전 질문은 빈 목록. 수량과 단위는 qtyText가 알림
 export function savedOf({ specs, missingFields }: Pick<ScopeConsent['includedLines'][number], 'specs' | 'missingFields'>) {
-  const missing = missingFields ?? []
+  const missing = Array.isArray(missingFields) ? missingFields : [] // 백엔드가 형식을 검사하기 전의 값이라 틀려도 화면이 깨지지 않게 함
   const spec = [specsOf(specs), missing.includes('specs') && '확인 필요'].filter(Boolean).join(' · ')
   const rest = missingOf(missing.filter((f) => !['specs', 'requestedQty', 'requestedUom'].includes(f)))
   return [spec && `규격: ${spec}`, rest && `더 필요한 항목: ${rest}`].filter(Boolean)
