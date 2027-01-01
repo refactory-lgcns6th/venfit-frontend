@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alertTargets, endedOf, isHold, keyFor, onHold, pathOf, pressable, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
+import { alertTargets, endedOf, isHold, keyFor, onHold, pathOf, pressable, readDetail, readHolds, reasonFrom, tellHold, type HoldAction } from './hold.ts'
 import type { Rfq } from './rfq.ts'
 
 test('범위에 따라 품목행과 구매요청 API를 나눠 부름', () => {
@@ -29,6 +29,13 @@ test('사유가 같을 때만 같은 중복 방지 키를 씀', () => {
   const first = keyFor(keys, '예산 확인')
   assert.notEqual(keyFor(keys, '일정 변경'), first)
   assert.equal(keyFor(keys, '예산 확인'), first)
+})
+
+test('담당 변경 후 요청자용 응답이 오면 보류 기록을 읽기 전에 상세를 가림', async (t) => {
+  const lines = [{ lineNo: 1, itemName: '볼트', onHold: true }, { lineNo: 2, itemName: '너트', onHold: false }]
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { erpPrNo: 'PR-1', lines } }))
+  await assert.rejects(readDetail('p', new AbortController().signal), { code: 'NOT_FOUND' })
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('알림 대상은 품목명 대신 행 ID로 구분하고 조회되지 않은 행은 한 번만 셈', () => {

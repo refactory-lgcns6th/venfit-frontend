@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { apiPart, ApiError, goneOf, requestIdOf, type Gone, type Me } from './api'
+import { type ApiError, goneOf, requestIdOf, type Gone, type Me } from './api'
 import { recordOf } from './audit'
-import { alertTargets, endedOf, readHolds, type HoldAction, type HoldDetail } from './hold'
+import { alertTargets, endedOf, readDetail, type HoldAction, type HoldDetail } from './hold'
 import { HoldCard, type HoldResult } from './HoldCard'
 import { receivedOf } from './reply'
 import { lineProgress } from './stages'
@@ -17,7 +17,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-type Detail = { requestId: string; pr: HoldDetail; partial: boolean; holds: Awaited<ReturnType<typeof readHolds>> }
+type Detail = Awaited<ReturnType<typeof readDetail>>
 
 export function HoldPanel({ me, source, changes, locked, saving, onSaving, onClose, onSignedOut }: Props) {
   const box = useRef<HTMLDialogElement>(null)
@@ -45,13 +45,7 @@ export function HoldPanel({ me, source, changes, locked, saving, onSaving, onClo
     setError(undefined)
     const load = async () => {
       const requestId = 'requestId' in source ? source.requestId : await requestIdOf(source.prNo, signal)
-      const { data: pr, partial } = await apiPart<HoldDetail>(`/purchase-requests/${encodeURIComponent(requestId)}`, { signal })
-      if (!pr.lines?.length || pr.lines.some((line) => typeof line.onHold !== 'boolean') ||
-        'lineId' in source && !pr.lines.some((line) => line.purchaseRequestLineId === source.lineId)) {
-        throw new ApiError('NOT_FOUND', '')
-      }
-      const holds = await readHolds(requestId, pr, signal)
-      return { requestId, pr, partial, holds }
+      return readDetail(requestId, signal, 'lineId' in source ? source.lineId : undefined)
     }
     load().then((next) => {
       if (stop.signal.aborted) return
