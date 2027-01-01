@@ -14,6 +14,19 @@ export const missedOf = (old: StageRead | undefined, prNo: string, code = ''): S
 }
 
 const BUYING = { RECOMMEND: '업체 추천', RFQ: '견적 요청', REPLY: '업체 회신', COMPARE: '견적 비교', ERP_TRANSFER: 'ERP 전송' }
+
+// U-021의 stage는 마지막으로 끝낸 단계. 추천이 끝나기 전에는 실행 상태를 함께 봄.
+export function lineProgress({ stage, evalRunStatus }: { stage?: string | null; evalRunStatus?: string | null }) {
+  if (stage === null) {
+    if (evalRunStatus === 'FAILED') return '업체 추천 실패'
+    if (evalRunStatus === 'STOPPED') return '업체 추천 중단'
+    if (evalRunStatus === 'DONE') return '업체 추천 완료'
+    if (evalRunStatus) return '업체 추천 진행 중'
+    return '업체 추천 완료 전'
+  }
+  const label = BUYING[stage as keyof typeof BUYING]
+  return label ? `${label} 완료` : '진행 단계를 확인할 수 없어요.'
+}
 // 구매요청 상태마다 끝낸 단계 수
 const REQUESTING: Record<string, number> = { DRAFTING: 0, ANSWER_WAIT: 0, CONFIRM_WAIT: 1, CORRECTION_WAIT: 1, SUBMITTING: 2, RESULT_WAIT: 2, REGISTERED: 3 }
 

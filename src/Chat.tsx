@@ -12,7 +12,7 @@ import { HoldCard } from './HoldCard'
 import { HoldPanel } from './HoldPanel'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { linkOf, titleOf, type ConversationSummary } from './conversations'
-import type { Aim } from './notifications'
+import type { Aim, AlertDetail } from './notifications'
 import { RecommendCard } from './RecommendCard'
 import { StageBar } from './StageBar'
 import { EDITABLE, FINAL, statusNow } from './stages'
@@ -36,6 +36,8 @@ type Props = {
   channel: Channel
   conversationId?: string // 없으면 새 대화
   aim?: Aim // 누른 알림이 가리키는 것
+  alertDetail?: AlertDetail
+  onCloseAlertDetail: () => void
   summary?: ConversationSummary | null // 없으면 찾는 중, null이면 불러오지 못함
   turns: number
   onCreated: (conversationId: string) => void
@@ -44,7 +46,7 @@ type Props = {
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, aim, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, aim, alertDetail, onCloseAlertDetail, summary, turns, onCreated, onTurnEnd, onDraftEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -329,6 +331,7 @@ export function Chat({ me, channel, conversationId, aim, summary, turns, onCreat
     return upToDate(drafts[d], versions.current.get(d)!)
   }
   const locked = phase !== 'idle' || saving || settling > 0
+  const shownDetail = alertDetail ?? detail
   const holdSaving = (on: boolean, refresh = true) => {
     setSaving(on)
     if (!on && refresh) tellHold()
@@ -349,7 +352,8 @@ export function Chat({ me, channel, conversationId, aim, summary, turns, onCreat
         </header>
       )}
       {auditing && linked && lineId && <AuditPanel me={me} prNo={linked} lineId={lineId} onClose={() => setAuditing(false)} onSignedOut={onSignedOut} />}
-      {detail && <HoldPanel me={me} source={detail} changes={holds} locked={locked} onSaving={holdSaving} onClose={() => setDetail(undefined)} onSignedOut={onSignedOut} />}
+      {shownDetail && <HoldPanel me={me} source={shownDetail} changes={holds} locked={locked} saving={saving}
+        onSaving={holdSaving} onClose={alertDetail ? onCloseAlertDetail : () => setDetail(undefined)} onSignedOut={onSignedOut} />}
       {metering && linked && lineId && <UsagePanel prNo={linked} lineId={lineId} onClose={() => setMetering(false)} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} tabIndex={-1} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
