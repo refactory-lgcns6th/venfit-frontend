@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react'
 import { TransferSection } from './TransferSection'
 
-type Props = { lineId: string; draftId: string; held: boolean; onClose: () => void; onSignedOut: () => void }
+type Props = { draftId: string; onClose: () => void; onSignedOut: () => void } &
+  ({ lineId: string; held: boolean } | { lineId?: never; held?: never })
 
 // 알림에서 바로 여는 ERP 전송 결과(U-097). 견적 비교 창을 거치지 않음
 export function TransferPanel({ lineId, draftId, held, onClose, onSignedOut }: Props) {

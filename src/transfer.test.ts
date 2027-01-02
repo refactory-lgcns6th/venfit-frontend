@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addableOf, keptOut, missingOf, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
+import { addableOf, keptOut, missingOf, openOf, readTransfers, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
 
 const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', rfqVendorId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
+
+test('품목을 고를 수 없는 알림은 해당 전송 결과만 조회함', async (t) => {
+  const result = { draftId: 'd/1', status: 'PARTIAL', receipts: [of({ status: 'UNKNOWN' })], excluded: [] }
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: string) => Response.json({ data: result }))
+  const signal = new AbortController().signal
+  assert.deepEqual(await readTransfers(undefined, 'd/1', signal), [result])
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls[0].arguments[0], '/api/v1/erp-transfers/d%2F1')
+  await assert.rejects(readTransfers(undefined, 'other', signal), { code: 'NOT_FOUND' })
+})
+
+test('품목이 정해진 대화에서는 기존 전송 이력을 최근 순으로 읽음', async (t) => {
+  const erpTransfers = [{ draftId: 'a' }, { draftId: 'b' }]
+  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json({
+    data: url.endsWith('/lines') ? { erpTransfers } : { draftId: url.split('/').at(-1), receipts: [], excluded: [] },
+  }))
+  const list = await readTransfers('lines', 'a', new AbortController().signal)
+  assert.deepEqual(list.map((t) => t.draftId), ['b', 'a'])
+})
 
 test('접수 결과를 구분하고, 확인하지 못한 것을 접수나 거절로 말하지 않음', () => {
   assert.equal(receiptOf(of({ matched: true, receiptNo: '8017', revision: 1 })), 'ERP가 접수했어요 · 접수번호 8017 · ERP 견적 1판')

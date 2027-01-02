@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
 import type { Quote } from './quote'
-import { aimOf, cursorAfter, detailOf, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, type Aim, type AlertDetail, type Notification } from './notifications'
+import { aimOf, cursorAfter, detailOf, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, transferFor, type Aim, type AlertDetail, type Notification } from './notifications'
+import { TransferPanel } from './TransferPanel'
 
 const RETRY = 10_000
 const TOAST = 7_000
@@ -22,6 +23,7 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState<string[]>([])
+  const [transfer, setTransfer] = useState<string>()
   const known = useRef(new Set<string>()) // 이미 받아 다시 띄우지 않을 알림
   const whole = useRef(new Set<string>()) // 온전히 받은 쪽의 알림. 일부만 받은 쪽은 사이가 비어 있을 수 있음
   const ready = useRef(false) // 첫 쪽을 온전히 받기 전의 알림은 새 알림으로 띄우지 않음
@@ -150,6 +152,13 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
       }) : undefined
       if (left()) return
       const { erpPrNo } = pr
+      const draftId = !found && !partial && transferFor(n, items.length)
+      if (draftId) {
+        panel.current!.hidePopover()
+        button.current!.focus()
+        setTransfer(draftId)
+        return
+      }
       if (found && !partial) {
         panel.current!.hidePopover()
         ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
@@ -169,6 +178,7 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
   return (
     <>
       <button type="button" className="new-btn alert-btn" popoverTarget="alerts" ref={button}>알림{unread > 0 && <span className="count">{unread}{moreUnread && cursor && '+'}<span className="sr">건 읽지 않음</span></span>}</button>
+      {transfer && <TransferPanel draftId={transfer} onClose={() => setTransfer(undefined)} onSignedOut={onSignedOut} />}
       <div id="alerts" className="alerts" popover="auto" ref={panel} tabIndex={-1} role="dialog" aria-label="알림" onBeforeToggle={(e) => {
         if (e.newState === 'closed') finding.current?.abort() // 토스트를 누르면 목록이 닫힌 뒤 새로 찾기 시작하므로 그보다 먼저 끊음
       }} onToggle={(e) => {
